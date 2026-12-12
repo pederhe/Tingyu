@@ -306,3 +306,76 @@ precondition(notified)
 let network = finish()
 precondition(network.pcmConfigs == 1 && network.started == 1 && network.played == 32112)
 print("Gapless mock passed: single-session PCM, three DoP rates, CUE, queue edits before/after commit, stale files and route changes.")
+
+// Buffer pressure follows time in audio frames rather than file size.
+var plan = BufferPlan(rate: 44100, capacity: 524288)
+precondition(plan.seconds == 3.5)
+precondition(plan.sample(delay: 0.2, frames: 4096, depleted: false) && plan.seconds == 5.0)
+precondition(plan.sample(delay: 0, frames: 4096, depleted: true) && plan.seconds == 6.5)
+precondition(plan.sample(delay: 3, frames: 4096, depleted: false) && plan.seconds == 8.0)
+for _ in 0..<200 { _ = plan.sample(delay: 0.001, frames: 44100, depleted: false) }
+precondition(plan.seconds == 2.5)
+var large = BufferPlan(rate: 705600, capacity: 4194304)
+_ = large.sample(delay: 3, frames: 4096, depleted: false)
+precondition(large.seconds > 5.9 && large.seconds < 6)
+
+enum Interruption { case resume, pause, replace, prolonged, disconnect, starve }
+func networkRead(_ behavior: Interruption) {
+    // The C fake returns short reads plus a transient failure mid-song.
+    // Every stereo sample is checked against an absolute source frame.
+    var t = longPCM
+    t.path = "/Volumes/Mock/retry.wav"; t.id = t.path; t.duration = 53200 / 44100.0
+    engine.nextTrack = { nil }
+    engine.onTransition = { _ in fatalError("Unexpected transition") }
+    fakeReset(333, 0, 0, false, false)
+    fakeNetwork(0, behavior == .prolonged ? 10 : 1, behavior == .replace)
+    var starts = 0, stopped = false
+    var problem: String?
+    engine.play(t, from: 333 / 44100.0, uid: "fake-usb", exclusive: true, match: true, dop: false,
+        onStart: { _, _, _ in starts += 1 },
+        onEnd: { reason in stopped = true; problem = reason })
+    waitUntil("retry state") { engine.bufferStatus?.retrying == true && starts > 0 }
+    let before = fakeStats().played
+    precondition(before > 0 && before < 53200)
+    switch behavior {
+    case .pause: engine.stop()
+    case .disconnect: fakeDisconnect()
+    case .starve: fakeStarve()
+    default: break
+    }
+    if behavior != .pause { waitUntil("recovery or safe stop") { stopped } }
+    let final = finish()
+    precondition(starts == 1 && final.started == 1 && final.network == 1 && final.pcmConfigs == 1)
+    precondition(final.pcmReaders <= 4 && engine.bufferStatus == nil)
+    if behavior == .resume {
+        precondition(problem == nil && final.played == 53200 - 333 && final.pcmReaders == 2)
+    } else {
+        precondition(final.played == before)
+        if behavior == .pause { precondition(!stopped) }
+        else { precondition(problem != nil) }
+        if behavior == .replace { precondition(final.pcmReaders == 1 && problem!.contains("更换")) }
+        if behavior == .prolonged { precondition(final.pcmReaders == 4) }
+    }
+}
+for action: Interruption in [.resume, .replace, .prolonged, .pause, .disconnect, .starve] { networkRead(action) }
+
+// The synthetic DSF is a local test file classified as remote by FakeBackend.
+// A transient preflight problem cannot acquire the device before validation.
+var simulated = normal
+simulated.path += ".net.dsf"; simulated.id = simulated.path
+try FileManager.default.copyItem(atPath: normal.path, toPath: simulated.path)
+for pause in [true, false] {
+    fakeReset(0, 0, 0, false, false)
+    fakeNetwork(1, 0, false)
+    var ended = false
+    engine.play(simulated, from: 0, uid: "fake-usb", exclusive: true, match: true, dop: true,
+        onStart: { _, _, _ in precondition(!pause) },
+        onEnd: { reason in precondition(reason == nil); ended = true })
+    waitUntil("DSD interrupted preflight") { engine.bufferStatus?.retrying == true }
+    precondition(fakeStats().opened == 0)
+    if pause { engine.stop() } else { waitUntil("DSD preflight completion") { ended } }
+    let outcome = finish()
+    assertNoPCM(outcome)
+    precondition(outcome.opened == (pause ? 0 : 1) && outcome.played == (pause ? 0 : frameCount))
+}
+print("Network mock passed: adaptive target, exact resume after partial reads, bounded retries, stamp mismatch, disconnect, pause and latched underrun.")

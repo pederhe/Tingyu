@@ -18,6 +18,14 @@
         )
     }
     extension Player {
+        func measureIdle() {
+            let start = metrics()
+            DispatchQueue.main.asyncAfter(deadline: .now() + 4.0) {
+                let end = metrics()
+                print("Idle over 4s: CPU %", 100 * (end.cpu-start.cpu)/(end.time-start.time), "footprint MB", end.memory)
+                NSApp.terminate(nil)
+            }
+        }
         func measure(_ file: String) {
             var devices = [AudioDeviceID](repeating: 0, count: 128)
             let n = tyDevices(&devices, 128)

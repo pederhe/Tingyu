@@ -119,6 +119,7 @@ extension Player {
     }
     func updateOrganization(_ change: (inout AlbumRules) -> Void) {
         change(&albumRules)
+        gradientKey = ""
         save()
         detail = nil
         recompute()
@@ -241,9 +242,10 @@ extension Player {
             menu.sub("整理专辑", grouping)
         }
         menu.option("选取本地封面…") { self.pickArtwork(a) }
-        if albumRules.covers[a.first.albumID] != nil {
+        let sourceKey = Album.sourceKey(a.first, albumRules)
+        if albumRules.covers[sourceKey] != nil {
             menu.option("恢复原封面") {
-                self.albumRules.covers[a.first.albumID] = nil
+                self.albumRules.covers[sourceKey] = nil
                 self.gradientKey = ""
                 self.save()
                 self.redraw()
@@ -280,6 +282,7 @@ enum LocalCover {
 }
 extension Player {
     func pickArtwork(_ a: Album) {
+        let sourceKey = Album.sourceKey(a.first, albumRules)
         let panel = NSOpenPanel()
         panel.allowedContentTypes = [.image]
         panel.prompt = "使用封面"
@@ -295,7 +298,7 @@ extension Player {
                         self.message("无法读取或保存这张封面")
                         return
                     }
-                    self.albumRules.covers[a.first.albumID] = key
+                    self.albumRules.covers[sourceKey] = key
                     self.cacheOverride(image, key)
                     self.save()
                 }

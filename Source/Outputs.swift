@@ -366,6 +366,10 @@ private final class OutputPanel: NSViewController, NSMenuDelegate {
         let tint = path.active ? linkBlue : pale
         let tagWidth = width(path.title, 11.5, .medium) + 19
         let tag = R(x: w - 21 - tagWidth, y: 246, width: tagWidth, height: 21)
+        if let b = player.engine.bufferStatus {
+            let caption = b.retrying ? "正在重读" : (b.target > 0 ? String(format: "缓冲 %.1f / %.1f 秒", b.buffered, b.target) : "正在预读")
+            label(caption, R(x: 112, y: 244, width: tag.minX-117, height: 25), 11, b.retrying ? .systemOrange : pale, .regular, .right)
+        }
         box(tag, 10.5, path.active ? accent.withAlphaComponent(0.105) : soft)
         label(path.title, tag, 11.5, tint, .medium, .center)
 

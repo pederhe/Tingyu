@@ -13,6 +13,7 @@ extension Player {
         } else {
             menu.option("添加NAS music") { self.addNAS() }
         }
+        menu.sub("NAS 与自动刷新", networkMenu())
         menu.option("添加试听曲") { self.demo() }
 
         if library.scanning || !library.roots.isEmpty {
@@ -59,6 +60,7 @@ extension Player {
         let menu = NSMenu()
         menu.option("音频输出…") { self.outputs() }
         menu.sub("曲库与来源", sourceMenu())
+        menu.sub("NAS 与自动刷新", networkMenu())
         menu.sep()
         let appearance = NSMenu()
         for (index, name) in ["跟随系统", "浅色", "深色"].enumerated() {
@@ -143,6 +145,7 @@ extension Player {
             message("音乐来源暂不可用，请重新连接后刷新曲库")
             return
         }
+        guard library.canAccess(t.path) else { message("请先重新连接原来的 NAS 共享。"); return }
         let url = URL(fileURLWithPath: t.path, isDirectory: false)
         NSWorkspace.shared.activateFileViewerSelecting([url])
     }

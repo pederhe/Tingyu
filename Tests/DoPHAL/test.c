@@ -235,6 +235,52 @@ static void seamTest(void) {
     free(io);
     tyDestroy(s);
 }
+static void networkTest(void) {
+    reset();
+    TYAudio *s=tyCreate();
+    tyNetwork(s,true);
+    assert(tyOpenDoP(s,10,"USB-TEST",705600)==0);
+    assert(s->capacity==4194304 && s->capacity*2*sizeof(uint16_t)==16*1024*1024);
+    const uint16_t item[]={0x1234,0x789a};
+    assert(tyWriteDoP(s,item,1)==1);
+    s->dop->preamble=0;
+    assert(tyBegin(s)==0);
+    renderFrames(1,2);
+    assert(output[0]==0x05123400);
+    // A short gap retains DoP carrier and can recover.
+    s->emptyFrames=1763998;
+    renderFrames(1,2);
+    assert(!tyStarved(s) && output[0]==0xfa696900);
+    assert(tyWriteDoP(s,item,1)==1);
+    renderFrames(1,2);
+    assert(!s->emptyFrames && output[0]==0x05123400);
+    s->emptyFrames=1763999;
+    renderFrames(1,2);
+    assert(tyStarved(s)&&tyHealth(s)==7&&tyPlayed(s)==2);
+    assert(!tyWriteDoP(s,item,1));
+    renderFrames(1,2);
+    assert(output[0]==0x05696900&&tyPlayed(s)==2);
+    restored(s);
+    s=tyCreate();
+    tyNetwork(s,true);
+    s->rate=192000;s->device=10;
+    planBuffer(s);
+    assert(s->capacity==2097152 && s->capacity*2*sizeof(float)==16*1024*1024);
+    s->ring=calloc(2*s->capacity,sizeof(float));
+    s->emptyFrames=479999;
+    float left=1,right=1;
+    AudioBufferList *io=calloc(1,sizeof(AudioBufferList)+sizeof(AudioBuffer));
+    io->mNumberBuffers=2;
+    io->mBuffers[0]=(AudioBuffer){1,sizeof(left),&left};
+    io->mBuffers[1]=(AudioBuffer){1,sizeof(right),&right};
+    AudioUnitRenderActionFlags flags=0;
+    assert(render(s,&flags,NULL,0,1,io)==noErr);
+    assert(tyStarved(s)&&tyHealth(s)==7&&left==0&&right==0);
+    const float pcm[]={0.75f,0.75f};
+    tyPut(s,pcm,1);
+    assert(tySubmitted(s)==0);
+    free(io);tyDestroy(s);
+}
 static void rejected(int code,const char *uid,double rate) {
     TYAudio *s=tyCreate();
     assert(tyOpenDoP(s,10,uid,rate)==code);
@@ -242,7 +288,7 @@ static void rejected(int code,const char *uid,double rate) {
     assert(!hal.writes&&!hal.hasProc);
 }
 int main(void) {
-    seamTest();
+    seamTest(); networkTest();
     packetTest(176400,false);packetTest(352800,true);packetTest(705600,false);
     reset();hal.transport=kAudioDeviceTransportTypeBuiltIn;rejected(5,"USB-TEST",176400);
     reset();rejected(1,"wrong",176400);
@@ -271,5 +317,5 @@ int main(void) {
     renderFrames(2,2);assert(!output[0]&&!output[3]);restored(s);
     reset();s=configure(176400);assert(tyBegin(s)==0);
     hal.client.mFormatFlags=9;assert(tyHealth(s)==4);restored(s);
-    puts("DoP HAL simulation passed for DSD64/128/256, packed 32 and high-aligned 24, idle and error paths, PCM/DoP gapless seams and revoked tails.");
+    puts("DoP HAL simulation passed for DSD64/128/256, packed 32 and high-aligned 24, idle and error paths, PCM/DoP gapless seams and revoked tails, bounded network rings and underrun stop.");
 }

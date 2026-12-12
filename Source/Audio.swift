@@ -56,6 +56,7 @@ private enum Hardware {
         return track.rate
     }
     static func message(_ code: Int32, direct: Bool = false) -> String {
+        if code == 7 { return "音乐读取中断，已停止。连接恢复后请按播放键继续。" }
         if direct {
             switch code {
             case 1: return "DX5 II 已断开或设备发生变化。直通已停止。"
@@ -100,6 +101,8 @@ final class AudioEngine {
         didSet { if let current = active, !current.direct { tyGain(current.output, volume) } }
     }
     var position: Double { active?.position ?? lastPosition }
+    // Main thread. No filesystem, decoder or driver queries.
+    var bufferStatus: (buffered: Double, target: Double, retrying: Bool)? { active?.bufferStatus }
     static func defaultUID() -> String { Hardware.identity(tyDefault())?.0 ?? "" }
     static func devices() -> [OutputDevice] {
         Hardware.ids().compactMap { id -> OutputDevice? in
@@ -121,6 +124,7 @@ final class AudioEngine {
         stop()
         let session = PlaySession(
             engine: self, from: from.isFinite ? max(0, from) : 0, direct: dop && track.isDSD,
+            network: tyVolumePath(track.path),
             onStart: onStart, onEnd: onEnd)
         active = session
         if !session.direct { tyGain(session.output, volume) }
@@ -163,6 +167,15 @@ private final class PlaySession {
     private var origin: UInt64 = 0
     private var offset: Double
     private var clockRate: Double = 0
+    private var network: Bool
+    private var targetSeconds = 0.0
+    private var retrying = false
+    var bufferStatus: (buffered: Double, target: Double, retrying: Bool)? {
+        guard network, !cancelled else { return nil }
+        let tail = tySubmitted(output), head = tyPlayed(output)
+        let time = clockRate > 0 && tail > head ? Double(tail - head) / clockRate : 0
+        return (time, targetSeconds, retrying)
+    }
     var position: Double {
         guard clockRate > 0 else { return offset }
         let n = tyPlayed(output)
@@ -178,25 +191,33 @@ private final class PlaySession {
     private var buffering = false
     private var lastFrame: UInt64 = 0
     private var lastProgress: UInt64 = 0
+    private let startupDeadline: DispatchTime
 
     init(
-        engine: AudioEngine, from: Double, direct: Bool, onStart: @escaping (String, Double, Bool) -> Void,
+        engine: AudioEngine, from: Double, direct: Bool, network: Bool, onStart: @escaping (String, Double, Bool) -> Void,
         onEnd: @escaping (String?) -> Void
     ) {
         self.engine = engine
         self.direct = direct
+        self.network = network
+        startupDeadline = .now() + (network ? 7 : 20)
         control = engine.control
         readers = engine.readers
         initialPosition = from
         offset = from
         self.onStart = onStart
         self.onEnd = onEnd
+        tyNetwork(output, network)
     }
     deinit { tyDestroy(output) }
     private var cancelled: Bool { tyCancelled(output) }
 
     func open(_ track: Track, uid: String, exclusive: Bool, match: Bool) {
         guard !cancelled else { return }
+        control.asyncAfter(deadline: startupDeadline) { [weak self] in
+            guard let self, !self.closed, !self.running else { return }
+            self.finish(Hardware.message(7))
+        }
         if direct {
             guard !uid.isEmpty && exclusive else {
                 finish("请在音频输出中明确选择 USB DX5 II 并开启独占。")
@@ -204,17 +225,11 @@ private final class PlaySession {
             }
             // Validate the actual file on a reader thread before taking ownership
             // of the DAC. A sleeping NAS must not delay pause or application exit.
-            control.asyncAfter(deadline: .now() + 20) { [weak self] in
-                guard let self, !self.closed, self.monitor == nil else { return }
-                self.finish("DSD 文件读取超时，请检查文件或 NAS 连接。")
-            }
             readers.addOperation { [self] in
                 guard !cancelled else { return }
                 do {
-                    let reader = try DoPReader(path: track.path, offset: track.start + initialPosition)
-                    guard reader.remainingFrames > 0,
-                        abs(track.rate - reader.rate * 16) < 0.1
-                    else { throw PlaybackFailure("DSD 音源已变化或没有可播放的数据，请刷新曲库。") }
+                    let reader = Feed(self, track: track, offset: initialPosition, rate: track.rate / 16)
+                    try reader.prepare()
                     let ready = control.sync { () -> Bool in
                         guard !closed, !cancelled else { return false }
                         guard let (id, key, name) = Hardware.route(uid), uid == key else {
@@ -229,7 +244,7 @@ private final class PlaySession {
                         monitorDevice(name, exclusive: true)
                         return true
                     }
-                    if ready && !cancelled { produce(track, rate: reader.rate, firstDSD: reader) }
+                    if ready && !cancelled { produce(track, rate: reader.rate, firstFeed: reader) }
                 } catch {
                     let reason = error.localizedDescription
                     control.async { [self] in finish(reason) }
@@ -282,7 +297,7 @@ private final class PlaySession {
                 if engine?.active === self, !cancelled { engine?.onBuffering?(waiting) }
             }
         }
-        if stalled > 20 && waiting {
+        if stalled > 3 && running && waiting {
             finish("暂时无法读取歌曲。请检查文件或 NAS 连接，恢复后可继续播放。")
         } else if stalled > 4 && running && !waiting {
             finish("输出设备已停止响应。请检查连接后重试。")
@@ -291,6 +306,10 @@ private final class PlaySession {
     private func begin() -> Bool {
         control.sync {
             guard !closed && !cancelled else { return false }
+            guard DispatchTime.now() < startupDeadline else {
+                finish(Hardware.message(7))
+                return false
+            }
             let code = tyBegin(output)
             guard code == 0 else {
                 finish(Hardware.message(code, direct: direct))
@@ -342,6 +361,7 @@ private final class PlaySession {
         pending = nil
         origin = join.frame
         offset = 0
+        network = tyVolumePath(join.item.path)
         engine?.onTransition?(join.item)
     }
     private func watchBoundary(_ frame: UInt64) {
@@ -381,7 +401,7 @@ private final class PlaySession {
 
     // One producer per session. None of the file, queue, or user-interface
     // checks below run on the real-time callback or hold the control queue.
-    private var producerStopped: Bool { cancelled || tyLimited(output) }
+    private var producerStopped: Bool { cancelled || tyLimited(output) || tyStarved(output) }
     private func peek(after previous: Track) -> Track? {
         DispatchQueue.main.sync {
             guard !producerStopped, let engine, engine.active === self, engine.onTransition != nil else { return nil }
@@ -418,30 +438,23 @@ private final class PlaySession {
             usleep(UInt32(min(100_000, max(2_000, left * 850_000))))
         }
     }
-    private func produce(_ first: Track, rate: Double, firstDSD: DoPReader? = nil) {
+    private func produce(_ first: Track, rate: Double, firstFeed: Feed? = nil) {
         let capacity = Int(tySpace(output))
         let block = SampleBlock(direct: direct, capacity: min(capacity / 2, max(16384, Int(rate * 0.40))))
         var track = first
         var started = false
         var fault: String?
+        var plan = BufferPlan(rate: rate, capacity: capacity)
         while !producerStopped {
             let boundary = tySubmitted(output)
-            let network = track.path.hasPrefix("/Volumes/")
+            let network = tyVolumePath(track.path)
             let prefill = min(capacity / 2, Int(rate * (network ? (direct ? 0.50 : 0.38) : 0.10)))
-            let target = min(UInt64(capacity), UInt64(rate * (network ? 5.0 : 1.25)))
+            if network { setTarget(plan.seconds) }
             do {
-                let stream = try TrackStream(
-                    track, from: started ? 0 : initialPosition, rate: rate, direct: direct,
-                    validated: started ? nil : firstDSD)
-                if let decoder = stream.helper {
-                    control.sync { if !closed { extra = decoder } }
-                }
-                defer {
-                    if let decoder = stream.helper {
-                        control.sync { if extra === decoder { extra = nil } }
-                        decoder.close()
-                    }
-                }
+                let stream = !started ? firstFeed ?? Feed(self, track: track, offset: initialPosition, rate: rate)
+                    : Feed(self, track: track, offset: 0, rate: rate)
+                defer { stream.close() }
+                try stream.prepare()
                 if started {
                     // Open the next file as soon as the current tail is buffered
                     // (up to several seconds early on the NAS). Decode privately,
@@ -461,12 +474,20 @@ private final class PlaySession {
                 while !producerStopped && stream.remaining > 0 {
                     let buffered = tySubmitted(output) - tyPlayed(output)
                     let available = Int(tySpace(output))
+                    let target = min(UInt64(capacity), UInt64(rate * (network ? plan.seconds : 1.25)))
                     if buffered >= target || available < 4096 {
                         usleep(40_000)
                         continue
                     }
+                    let before = DispatchTime.now().uptimeNanoseconds
                     let count = try stream.read(block, offset: 0, count: min(16384, available))
                     guard !producerStopped else { return }
+                    if network, count > 0 {
+                        let elapsed = Double(DispatchTime.now().uptimeNanoseconds - before) / 1e9
+                        if plan.sample(delay: elapsed, frames: count, depleted: started && buffered == 0) {
+                            setTarget(plan.seconds)
+                        }
+                    }
                     if count == 0 { break }
                     try block.submit(to: output, count: count)
                     if !started && tySubmitted(output) >= prefill {
@@ -478,7 +499,9 @@ private final class PlaySession {
                 // A speculative failure must not cut off the current song or
                 // blame an item no longer in the queue. After draining, normal
                 // track selection reopens and validates the current choice.
-                if boundary == 0 || tySubmitted(output) > boundary { fault = error.localizedDescription }
+                if boundary == 0 || tySubmitted(output) > boundary || error is NetworkFailure {
+                    fault = error.localizedDescription
+                }
                 break
             }
             guard !producerStopped else { return }
@@ -532,16 +555,16 @@ private final class TrackStream {
     private let ext: OpaquePointer?
     let helper: ExtraDecoder?
     private(set) var remaining: Int
-    init(_ track: Track, from: Double, rate: Double, direct: Bool, validated: DoPReader?) throws {
+    init(_ track: Track, from: Double, rate: Double, direct: Bool) throws {
         let offset = track.start + from
         let cue = track.id.hasPrefix(track.path + "#cue:")
         let length = cue ? max(0, track.duration - from) : 0
-        guard offset.isFinite, offset >= 0, offset < 1e9, !cue || (length.isFinite && length > 0 && length < 1e9)
+        guard rate.isFinite, rate > 0, rate <= 1_536_000, offset.isFinite, offset >= 0, offset < 1e9, !cue || (length.isFinite && length > 0 && length < 1e9)
         else { throw PlaybackFailure("曲目时间无效，请刷新曲库。") }
         // Round absolute positions to keep adjoining CUE indices consistent.
         remaining = cue ? Int(((track.start + track.duration) * rate).rounded() - (offset * rate).rounded()) : Int.max
         if direct {
-            let reader = try validated ?? DoPReader(path: track.path, offset: offset)
+            let reader = try DoPReader(path: track.path, offset: offset)
             guard reader.rate == rate, track.isDSD, abs(track.rate - rate * 16) < 0.1, reader.remainingFrames > 0
             else { throw PlaybackFailure("DSD 音源已变化或没有可播放的数据，请刷新曲库。") }
             remaining = min(remaining, Int(reader.remainingFrames))
@@ -556,7 +579,7 @@ private final class TrackStream {
             dsd = nil
             helper = nil
             ext = tyReadOpen(track.path, rate, offset)
-            if ext == nil { throw PlaybackFailure("无法打开歌曲。请检查文件、声道格式或 NAS 连接。") }
+            if ext == nil { throw SourceFailure.unavailable }
         }
     }
     deinit { if let ext { tyReadClose(ext) } }
@@ -572,8 +595,161 @@ private final class TrackStream {
             n = Int(tyRead(ext, pcm + 2 * offset, UInt32(request)))
         } else { throw PlaybackFailure("音频格式不一致。") }
         guard n >= 0, n <= request, dsd == nil || n > 0
-        else { throw PlaybackFailure("音频读取失败，请检查文件和网络连接。") }
+        else { throw SourceFailure.read }
         remaining = n > 0 ? remaining - n : 0
         return n
+    }
+}
+
+private enum SourceFailure: LocalizedError {
+    case unavailable, read
+    var errorDescription: String? {
+        self == .unavailable ? "无法打开歌曲。请检查文件、声道格式或 NAS 连接。" : "音频读取失败，请检查文件和网络连接。"
+    }
+}
+
+private enum NetworkFailure: LocalizedError {
+    case changed, disconnected
+    var errorDescription: String? {
+        self == .changed ? "音乐文件或挂载目录已更换，请刷新曲库后重新播放。" : Hardware.message(7)
+    }
+}
+
+// One bounded target for a continuous session. Grow quickly on slow reads,
+// then release the extra lead gradually after sustained smooth delivery.
+struct BufferPlan {
+    private let rate: Double
+    private let ceiling: Double
+    private(set) var seconds: Double
+    private var steady = 0.0
+    init(rate: Double, capacity: Int) {
+        self.rate = rate
+        ceiling = min(8.0, Double(capacity) / rate)
+        seconds = min(3.5, ceiling)
+    }
+    mutating func sample(delay: Double, frames: Int, depleted: Bool) -> Bool {
+        let previous = seconds
+        let audio = Double(frames) / rate
+        if depleted || delay > max(0.090, audio * 0.85) {
+            seconds = min(ceiling, max(seconds + 1.5, delay * 4.0))
+            steady = 0
+        } else {
+            steady += audio
+            if steady > 15 {
+                seconds = min(ceiling, max(2.5, seconds - 0.5))
+                steady = 0
+            }
+        }
+        return previous != seconds
+    }
+}
+
+extension PlaySession {
+    private func setTarget(_ value: Double) {
+        DispatchQueue.main.async { [weak self] in self?.targetSeconds = value }
+    }
+    private func setRetry(_ value: Bool) {
+        DispatchQueue.main.async { [weak self] in self?.retrying = value }
+    }
+
+    // One decoder at a time. Count frames delivered to the producer, never
+    // the reader's file cursor (a failed block can have been read in part).
+    private final class Feed {
+        unowned let owner: PlaySession
+        let track: Track
+        let offset: Double, rate: Double
+        let remote: Bool
+        private var stamp: TYStamp?
+        private var stream: TrackStream?
+        private var delivered = 0
+        private var budget = 6
+        var remaining: Int { stream?.remaining ?? 0 }
+
+        init(_ owner: PlaySession, track: Track, offset: Double, rate: Double) {
+            self.owner = owner
+            self.track = track
+            self.offset = offset
+            self.rate = rate
+            remote = tyVolumePath(track.path)
+        }
+
+        private func checkFile() throws {
+            guard remote else { return }
+            var current = TYStamp()
+            guard tyStamp(track.path, &current) else { throw SourceFailure.unavailable }
+            if let stamp {
+                guard current.volume == stamp.volume, current.inode == stamp.inode,
+                    current.bytes == stamp.bytes, current.modified == stamp.modified,
+                    current.nanos == stamp.nanos else { throw NetworkFailure.changed }
+            } else {
+                stamp = current
+            }
+        }
+        private func open() throws -> TrackStream {
+            try checkFile()
+            let from = delivered == 0 ? offset : offset + Double(delivered) / rate
+            let reader = try TrackStream(track, from: from, rate: rate, direct: owner.direct)
+            if budget < 6 { try checkFile() }
+            if let decoder = reader.helper {
+                owner.control.sync { if !owner.closed { owner.extra = decoder } }
+            }
+            stream = reader
+            return reader
+        }
+        func close() {
+            if let decoder = stream?.helper {
+                owner.control.sync { if owner.extra === decoder { owner.extra = nil } }
+                decoder.close()
+            }
+            stream = nil
+        }
+        private func withReader<T>(_ operation: (TrackStream) throws -> T) throws -> T {
+            var retries = 0
+            let deadline = DispatchTime.now() + 2.3
+            defer { if retries > 0 { owner.setRetry(false) } }
+            while !owner.producerStopped {
+                do {
+                    let decoder = try stream ?? open()
+                    guard !owner.producerStopped else { throw NetworkFailure.disconnected }
+                    let result = try operation(decoder)
+                    if retries > 0 {
+                        let valid = owner.control.sync { () -> Bool in
+                            guard !owner.closed, !owner.producerStopped else { return false }
+                            if owner.monitor == nil { return true }
+                            let status = tyHealth(owner.output)
+                            if status != 0 { owner.finish(Hardware.message(status, direct: owner.direct)) }
+                            return status == 0
+                        }
+                        if !valid { throw NetworkFailure.disconnected }
+                    }
+                    return result
+                } catch {
+                    guard remote, !owner.producerStopped,
+                        error is SourceFailure || DoPReader.interrupted(error)
+                        || (error as NSError).domain == "Tingyu.ExtraDecoder"
+                    else { throw error }
+                    close()
+                    guard retries < 3, budget > 0 else { throw NetworkFailure.disconnected }
+                    if retries == 0 { owner.setRetry(true) }
+                    let wait = [100, 250, 500][retries]
+                    retries += 1
+                    budget -= 1
+                    for _ in 0..<(wait / 25) {
+                        guard !owner.producerStopped, DispatchTime.now() < deadline
+                        else { throw NetworkFailure.disconnected }
+                        usleep(25_000)
+                    }
+                }
+            }
+            throw NetworkFailure.disconnected
+        }
+        func prepare() throws {
+            if stream == nil { try withReader { _ in } }
+        }
+        func read(_ block: SampleBlock, offset: Int, count: Int) throws -> Int {
+            let n = try withReader { try $0.read(block, offset: offset, count: count) }
+            delivered += n
+            return n
+        }
     }
 }

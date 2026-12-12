@@ -144,6 +144,7 @@ enum DoPPreflight {
 }
 extension Player {
     func inspectDoP(_ track: Track) {
+        guard library.canAccess(track.path) else { message("请先重新连接原来的 NAS 共享。"); return }
         guard !checkingDSD else {
             message("正在检查直通条件…")
             return

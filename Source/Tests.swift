@@ -189,7 +189,7 @@
                                 self.scroll.reflectScrolledClipView(self.scroll.contentView)
                                 self.window.displayIfNeeded()
                                 snap("songs")
-                                delay(1) { NSApp.terminate(nil) }
+                                delay(1) { self.measureIdle() }
                             }
                         }
                     }

@@ -1,4 +1,4 @@
-# 听屿 1.4
+# 听屿 1.5
 
 macOS 原生本地播放器。主界面为 AppKit，自定义列表按可见范围绘制。索引、网络文件读取、封面处理和解码都在后台运行。最低编译目标为 macOS 14，发行包包含 x86_64 和 arm64。
 
@@ -18,15 +18,18 @@ macOS 原生本地播放器。主界面为 AppKit，自定义列表按可见范�
 
 - Source/main.swift 和 Player.swift 管理窗口、键盘、媒体键、后台检索、队列和状态。
 - Browse.swift、Drawing.swift、Transport.swift、Menus.swift、Outputs.swift 实现浏览、播放控件及设备选择。
-- Library.swift 使用 SQLite 保存元数据并处理 CUE、增量扫描和本地缩略图。NAS.swift 识别 storage 的顶层共享 `smb://storage.example/music`，仅在用户主动添加 NAS 时发起挂载。识别时核对服务器和完整共享路径，同名子目录不会被当作该共享。
+- Library.swift 使用 SQLite 保存元数据并处理 CUE、增量扫描和本地缩略图。NAS.swift 识别 storage 的顶层共享 `smb://storage.example/music`，仅在用户主动添加 NAS、重试或启用自动重连时发起挂载。识别时核对服务器和完整共享路径，同名子目录不会被当作该共享。
 - Audio.c 的 PCM 路径使用 AUHAL，DoP 路径使用独占 AudioDeviceIOProc 和非混音整数格式。Audio.swift 管理播放会话、缓冲和设备恢复。Extra.swift 驱动独立的 PCM 解码进程。
 - DoP.swift 读取双声道未压缩 DSF 和 DSDIFF，处理位序、分块、尾部填充和定位。直通模式只向明确选中的 USB DX5 II 输出，支持 DSD64、128、256。C 回调为每帧添加交替标记，预热和缓冲不足时使用 DSD 空闲码。直通绕过软件音量，标记和载荷依据 [DoP 1.1 标准](https://dsd-guide.com/sites/default/files/white-papers/DoP_openStandard_1v1.pdf#page=2)。
 - Resources 包含封面、图标和三首合成的短样曲。运行 `swift Tools/Icon.swift input.png Resources/Mist.icns` 可重新打包「A1 雾蓝」图标。边栏使用与应用相同的图标。
 - Helpers 含两个已编译的 FFmpeg 组件。ThirdParty 包含对应原版源码、许可和重建脚本。可先运行 ./ThirdParty/build-codecs.sh 重新构建，再运行 ./build.sh 重新打包。
-
 - Albums.swift 为多碟专辑和发行版本提供展示分组、独立封面与本地覆盖设置。
+- NetworkMenu.swift 和 NAS.swift 负责已授权共享的校验、可选的静默重连和按时刷新。Audio.swift 在文件读取线程测量延迟并调整目标缓冲。实时回调不访问网络。
+- OutputPath.swift 根据已启动的设备会话显示实际处理过程，并为 DSD 文件提供只读预检。
 
 ## 验证
+
+`Tests/Network/run.sh` 使用模拟挂载表测试离线恢复、重试退避和同名宗卷，不会真正挂载目录。
 
 `Tests/Albums/run.sh` 使用合成目录验证封面优先级和旧索引兼容性。
 

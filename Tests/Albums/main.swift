@@ -1,6 +1,5 @@
 
 // No mount table, user preferences, NAS or real music files.
-enum NAS { static var mounted: String? { nil } }
 let temp = URL(fileURLWithPath: CommandLine.arguments[1], isDirectory: true).standardizedFileURL.resolvingSymlinksInPath()
 let root = temp.appendingPathComponent("两岸与潮声", isDirectory: true)
 let fm = FileManager.default

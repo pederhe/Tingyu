@@ -168,6 +168,11 @@ private struct DSDLayout {
 /// oldest bit t0 is bit 15 of each numeric UInt16. Only the output callback
 /// adds marker bytes so that silence and audio use the same marker sequence.
 final class DoPReader {
+    static func interrupted(_ error: Error) -> Bool {
+        if case DSDReadError.unavailable = error { return true }
+        return false
+    }
+
     private let file: DSDFile
     private let layout: DSDLayout
     let rate: Double

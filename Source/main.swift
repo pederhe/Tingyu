@@ -87,7 +87,11 @@ extension Player {
                 self?.redraw()
             }
         }
-        setupMedia()
+        #if DEBUG
+            if ProcessInfo.processInfo.environment["TINGYU_TEST"] == nil { setupMedia() }
+        #else
+            setupMedia()
+        #endif
         NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] e in
             guard let s = self, NSApp.keyWindow === s.window, !(s.window.firstResponder is NSTextView),
                 e.modifierFlags.intersection([.command, .control, .option]).isEmpty

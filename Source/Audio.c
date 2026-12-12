@@ -10,6 +10,18 @@
 #include <unistd.h>
 #include <limits.h>
 #include <strings.h>
+#include <sys/stat.h>
+
+bool tyVolumePath(const char *path) {
+    return path && !strncmp(path,"/Volumes/",9);
+}
+bool tyStamp(const char *path,TYStamp *stamp) {
+    struct stat f;
+    if (!path || !stamp || stat(path,&f) || !S_ISREG(f.st_mode)) return false;
+    *stamp=(TYStamp){(uint64_t)f.st_dev,f.st_ino,(uint64_t)f.st_size,
+        (uint64_t)f.st_mtimespec.tv_sec,(uint64_t)f.st_mtimespec.tv_nsec};
+    return true;
+}
 
 static AudioObjectPropertyAddress address(AudioObjectPropertySelector prop) {
     return (AudioObjectPropertyAddress){prop,kAudioObjectPropertyScopeGlobal,kAudioObjectPropertyElementMain};
@@ -123,7 +135,9 @@ struct TYAudio {
     TYDoP *dop;
     uint32_t device;
     double oldRate,rate;
-    bool hog,needRestore,started;
+    bool hog,needRestore,started,network;
+    uint32_t emptyFrames;
+    _Atomic(bool) starved;
     float *ring;
     uint32_t capacity,mask;
     uint32_t tailMS;
@@ -138,9 +152,20 @@ struct TYAudio {
 TYAudio *tyCreate(void) {
     TYAudio *s=calloc(1,sizeof(*s));
     if (!s) return NULL;
+    atomic_init(&s->starved,false);
     atomic_init(&s->cancelled,false);atomic_init(&s->formatFault,false);
     atomic_init(&s->limit,0);atomic_init(&s->gain,0);atomic_init(&s->head,0);atomic_init(&s->tail,0);
     return s;
+}
+void tyNetwork(TYAudio *s,bool network) {s->network=network;}
+bool tyStarved(TYAudio *s) {return atomic_load(&s->starved);}
+// Callback-local clock. Latch a long underrun while the driver is still
+// running, so even a late read between two control polls cannot resume.
+static void underrun(TYAudio *s,uint32_t actual,uint32_t requested) {
+    if (actual>0) s->emptyFrames=0;
+    if (actual>=requested || s->rate<=0 || tyStarved(s)) return;
+    s->emptyFrames+=requested-actual;
+    if (s->emptyFrames>=(uint32_t)(s->rate*2.5)) atomic_store(&s->starved,true);
 }
 void tyCancel(TYAudio *s) {atomic_store(&s->cancelled,true);}
 bool tyCancelled(TYAudio *s){return atomic_load(&s->cancelled);}
@@ -160,7 +185,7 @@ uint64_t tySubmitted(TYAudio *s){return atomic_load(&s->tail);}
 uint32_t tyTailMS(TYAudio *s){return s->tailMS;}
 uint32_t tySpace(TYAudio *s) {return s->capacity-(uint32_t)(tySubmitted(s)-tyPlayed(s));}
 void tyPut(TYAudio *s,const float *src,uint32_t frames) {
-    if (s->dop) return;
+    if (s->dop || tyCancelled(s) || tyStarved(s)) return;
     uint64_t tail=tySubmitted(s);
     uint32_t i=tail&s->mask;
     if (frames>tySpace(s)) return;
@@ -177,7 +202,8 @@ static OSStatus render(void *ctx,AudioUnitRenderActionFlags *flags,const AudioTi
     uint64_t end=renderEnd(s,head);
     UInt32 available=(UInt32)(end-head);
     if(available>n)available=n;
-    if(atomic_load_explicit(&s->cancelled,memory_order_relaxed))available=0;
+    if(atomic_load_explicit(&s->cancelled,memory_order_relaxed)||tyStarved(s))available=0;
+    underrun(s,available,n);
     if(!io || io->mNumberBuffers!=2 || !io->mBuffers[0].mData || !io->mBuffers[1].mData ||
        io->mBuffers[0].mDataByteSize<sizeof(float)*n || io->mBuffers[1].mDataByteSize<sizeof(float)*n){
         atomic_store(&s->formatFault,true);
@@ -356,7 +382,7 @@ static int checkDoP(TYAudio *s) {
 }
 
 uint32_t tyWriteDoP(TYAudio *s,const uint16_t *src,uint32_t frames) {
-    if (!s || !s->dop || !s->dop->words || !src || !frames || tyCancelled(s) ||
+    if (!s || !s->dop || !s->dop->words || !src || !frames || tyCancelled(s) || tyStarved(s) ||
         atomic_load(&s->formatFault) || frames>tySpace(s)) return 0;
     uint64_t tail=tySubmitted(s);
     uint32_t i=tail&s->mask;
@@ -390,10 +416,11 @@ static OSStatus renderDoP(AudioDeviceID d,const AudioTimeStamp *now,
     uint64_t head=atomic_load_explicit(&s->head,memory_order_relaxed);
     uint64_t end=renderEnd(s,head);
     uint64_t initial=head;
-    bool send=atomic_load_explicit(&p->ready,memory_order_acquire) &&
+    bool send=!tyStarved(s) && atomic_load_explicit(&p->ready,memory_order_acquire) &&
               !atomic_load_explicit(&s->cancelled,memory_order_relaxed);
     uint32_t *out=io->mBuffers[0].mData;
     UInt32 frames=io->mBuffers[0].mDataByteSize/8;
+    uint32_t preamble=p->preamble>frames?frames:p->preamble;
     uint32_t marker=p->marker;
     for (UInt32 j=0;j<frames;j++) {
         // 0x69 is balanced DSD idle. Startup, underrun and normal stop must
@@ -413,6 +440,7 @@ static OSStatus renderDoP(AudioDeviceID d,const AudioTimeStamp *now,
         zeroBuffers(io);
         return noErr;
     }
+    if (send) underrun(s,(uint32_t)(head-initial),frames-preamble);
     p->marker=marker;
     if (head!=initial) atomic_store_explicit(&s->head,head,memory_order_release);
     return noErr;
@@ -475,7 +503,10 @@ static void closeDoP(TYAudio *s) {
 }
 
 static void planBuffer(TYAudio *s) {
-    uint32_t target=(uint32_t)fmin(s->rate*5.,1048576.);
+    // Power-of-two SPSC ring, capped at 16 MiB for network sources. At
+    // DSD256 this holds ~5.94 seconds, without unpacking a whole track.
+    const double maxFrames=s->network?(s->dop?4194304.:2097152.):1048576.;
+    uint32_t target=(uint32_t)fmin(s->rate*(s->network?8.:5.),maxFrames);
     s->capacity=65536;
     while (s->capacity<target) s->capacity*=2;
     s->mask=s->capacity-1;
@@ -585,6 +616,7 @@ int tyConfigure(TYAudio *s,uint32_t d,const char *uid,double requested,bool excl
 }
 double tyOutputRate(TYAudio *s){return s->rate;}
 int tyHealth(TYAudio *s) {
+    if (tyStarved(s)) return 7;
     if (s->dop) {
         if (!s->dop->proc) return 1;
         int rc=checkDoP(s);
@@ -606,7 +638,7 @@ int tyBegin(TYAudio *s) {
     if(AudioOutputUnitStart(s->au)!=noErr)return 3;
     s->started=true;return 0;
 }
-struct TYPCM { ExtAudioFileRef file; UInt32 channels; };
+struct TYPCM { ExtAudioFileRef file; UInt32 channels; SInt64 expected; };
 TYPCM *tyReadOpen(const char *path,double outputRate,double absOffset){
     if(!path || !isfinite(absOffset) || absOffset<0 || !isfinite(outputRate))return NULL;
     TYPCM *src=calloc(1,sizeof(*src));
@@ -621,6 +653,15 @@ TYPCM *tyReadOpen(const char *path,double outputRate,double absOffset){
     UInt32 ch=asbd.mChannelsPerFrame;
     if(ch!=1 && ch!=2)goto fail;
     src->channels=ch;
+    // An interrupted SMB read may report success with zero frames. Check
+    // exact lengths only for formats that do not have codec padding or SRC.
+    if (tyVolumePath(path) && asbd.mSampleRate==outputRate &&
+        (asbd.mFormatID==kAudioFormatLinearPCM || asbd.mFormatID==kAudioFormatFLAC ||
+         asbd.mFormatID==kAudioFormatAppleLossless)) {
+        SInt64 length=0;UInt32 bytes=sizeof(length);
+        if (ExtAudioFileGetProperty(src->file,kExtAudioFileProperty_FileLengthFrames,&bytes,&length)==noErr
+            && length>0) src->expected=length-llround(absOffset*asbd.mSampleRate);
+    }
     AudioStreamBasicDescription client={.mSampleRate=outputRate,.mFormatID=kAudioFormatLinearPCM,.mFormatFlags=kAudioFormatFlagsNativeFloatPacked,
         .mBitsPerChannel=32,.mChannelsPerFrame=ch,.mBytesPerFrame=ch*4,.mFramesPerPacket=1,.mBytesPerPacket=ch*4};
     if(ExtAudioFileSetProperty(src->file,kExtAudioFileProperty_ClientDataFormat,sizeof(client),&client)!=noErr)goto fail;
@@ -633,6 +674,8 @@ int tyRead(TYPCM *d,float *buf,uint32_t count){
     AudioBufferList io={.mNumberBuffers=1,.mBuffers={{d->channels,count*d->channels*4,buf}}};
     UInt32 n=count;
     if(ExtAudioFileRead(d->file,&n,&io)!=noErr || n>count)return -1;
+    if(!n && d->expected>0)return -1;
+    if(d->expected>0)d->expected-=n;
     if(d->channels==1)
         for(UInt32 i=n;i>0;i--) buf[2*i-1]=buf[2*i-2]=buf[i-1];
     return (int)n;

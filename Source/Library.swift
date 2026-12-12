@@ -71,6 +71,7 @@ private struct IndexEntry {
 private struct LibraryOptions: Codable {
     var roots = [String]()
     var hidden = Set<String>()
+    var network: NASOptions?
     func contains(_ path: String) -> Bool {
         roots.contains { $0 == path || path.hasPrefix($0 == "/" ? "/" : $0 + "/") }
     }
@@ -862,6 +863,23 @@ private final class ScanJob {
     private let now = Date().timeIntervalSince1970
     private var seen = Set<String>()
     private var root = ""
+    var protectedRoots = Set<String>()
+    private var verifyingVolume: String?
+    private var mountLost = false
+    private var lastCheck: TimeInterval = 0
+    private func verifyMount() -> Bool {
+        guard let volume = verifyingVolume else { return true }
+        if mountLost { return false }
+        let now = ProcessInfo.processInfo.systemUptime
+        if now - lastCheck > 1 {
+            lastCheck = now
+            if NAS.mounts.state(volume) != .online {
+                mountLost = true
+                missing.insert(root)
+            }
+        }
+        return !mountLost
+    }
     private let fm = FileManager.default
     private let keys: Set<URLResourceKey> = [
         .isDirectoryKey, .isRegularFileKey, .isSymbolicLinkKey, .isPackageKey, .fileSizeKey, .contentModificationDateKey,
@@ -894,7 +912,7 @@ private final class ScanJob {
     }
     private func inspect(_ url: URL, _ cue: [TrackParser.Cue], _ suffix: String, shared: String = "") {
         notify()
-        guard !stopped else { return }
+        guard !stopped, verifyMount() else { return }
         let path = url.path
         guard seen.insert(path).inserted else { return }
         count += 1
@@ -932,6 +950,7 @@ private final class ScanJob {
     // Read only trees explicitly selected by the user. In particular never
     // traverse package contents, directory symlinks, or CUE path references.
     private func folder(_ dir: URL, shared: String) -> [(URL, String)] {
+        guard verifyMount() else { return [] }
         if lowImpact {
             Thread.sleep(forTimeInterval: 0.015)
             if stopped { return [] }
@@ -999,6 +1018,12 @@ private final class ScanJob {
     }
     private func visit(_ path: String) {
         root = path
+        verifyingVolume = protectedRoots.first { $0 == path || path.hasPrefix($0 + "/") }
+        mountLost = false
+        if let volume = verifyingVolume, NAS.mounts.state(volume) != .online {
+            missing.insert(path)
+            return
+        }
         let location = URL(fileURLWithPath: path, isDirectory: false)
         guard let props = try? location.resourceValues(forKeys: keys), props.isSymbolicLink != true else {
             missing.insert(path)
@@ -1043,6 +1068,14 @@ private final class ScanJob {
             autoreleasepool { visit(path) }
         }
         guard !stopped else { return }
+        // A vanished mount can leave a readable but empty mountpoint behind.
+        // Verify the exact SMB share a second time before removing any entries.
+        if !protectedRoots.isEmpty {
+            let table = NAS.mounts
+            for path in protectedRoots where table.state(path) != .online {
+                missing.formUnion(roots.filter { $0 == path || $0.hasPrefix(path + "/") })
+            }
+        }
         // Incomplete walks and disconnected roots never purge cached items.
         let offline = LibraryOptions(roots: Array(missing))
         let cueDirs = Set(
@@ -1081,7 +1114,21 @@ final class Library {
     private(set) var scanning = false
     var changed: (() -> Void)?
     var hiddenCount: Int { options.hidden.count }
-    var playing = false { didSet { active?.lowImpact = playing } }
+    private var maintenance = NASMaintenance()
+    private var maintenanceTimer: Timer?
+    private var automaticScan = false
+    private(set) var reconnecting = false
+    private(set) var network = NASOptions()
+    var playing = false {
+        didSet {
+            active?.lowImpact = playing
+            if playing, automaticScan, let job = active, !job.stopped {
+                maintenance.waitingForIdle = true
+                job.cancel()
+                scheduleTimer()
+            }
+        }
+    }
 
     init(directory: URL) {
         self.directory = directory
@@ -1089,31 +1136,121 @@ final class Library {
         try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         options = (try? JSONDecoder().decode(LibraryOptions.self, from: Data(contentsOf: optionsURL))) ?? LibraryOptions()
         thumbs = LibraryArtwork(directory: directory)
-        let center = NSWorkspace.shared.notificationCenter
-        for name in [NSWorkspace.didMountNotification, NSWorkspace.didUnmountNotification] {
-            let token = center.addObserver(forName: name, object: nil, queue: .main) { [weak self] note in
-                guard let self, self.loaded, let volume = note.userInfo?[NSWorkspace.volumeURLUserInfoKey] as? URL else {
-                    return
+        network = options.network ?? NASOptions()
+        rememberNetwork(migration: options.network == nil)
+        #if !NAS_OFFLINE_TEST
+            let center = NSWorkspace.shared.notificationCenter
+            for name in [NSWorkspace.didMountNotification, NSWorkspace.didUnmountNotification] {
+                let token = center.addObserver(forName: name, object: nil, queue: .main) { [weak self] note in
+                    guard let volume = note.userInfo?[NSWorkspace.volumeURLUserInfoKey] as? URL else { return }
+                    self?.volumeChanged(volume.path, mounted: name == NSWorkspace.didMountNotification)
                 }
-                let path = volume.path
-                let matching = self.roots.filter { $0 == path || $0.hasPrefix(path + "/") }
-                guard !matching.isEmpty else { return }
-                if name == NSWorkspace.didMountNotification {
-                    self.refresh()
-                } else {
-                    self.offline.formUnion(matching)
-                    self.status = "\(self.offline.count) 个来源暂不可用"
-                    self.changed?()
-                }
+                observers.append(token)
             }
-            observers.append(token)
+        #endif
+    }
+    private func volumeChanged(_ path: String, mounted: Bool) {
+        guard loaded else { return }
+        let matching = roots.filter { $0 == path || $0.hasPrefix(path + "/") }
+        guard !matching.isEmpty else { return }
+        if mounted {
+            rememberNetwork()
+            maintenance.connected()
+            checkMaintenance()
+        } else {
+            active?.cancel()
+            maintenance.waitingForIdle = false
+            if network.protected.contains(path) { maintenance.disconnected() }
+            offline.formUnion(matching)
+            status = "\(offline.count) 个来源暂不可用"
+            changed?()
         }
     }
     deinit {
         active?.cancel()
+        maintenanceTimer?.invalidate()
         for token in observers { NSWorkspace.shared.notificationCenter.removeObserver(token) }
     }
+    private func rememberNetwork(migration: Bool = false, selection: Set<String> = []) {
+        let old = network
+        network.reconcile(roots, NAS.mounts, migration: migration, selection: selection)
+        if old != network || (migration && !roots.isEmpty) { saveOptions() }
+        if old.minutes != network.minutes { maintenance.schedule(network.minutes) }
+        scheduleTimer()
+    }
+    func canAccess(_ path: String) -> Bool {
+        guard let root = network.protected.first(where: { $0 == path || path.hasPrefix($0 + "/") }) else { return true }
+        return NAS.mounts.state(root) == .online
+    }
+    func setAutoReconnect(_ on: Bool) {
+        network.reconnect = on && !network.bound.isEmpty
+        saveOptions()
+        scheduleTimer()
+    }
+    func setScanMinutes(_ minutes: Int) {
+        guard NASOptions.intervals.contains(minutes), !roots.isEmpty else { return }
+        network.minutes = minutes
+        maintenance.schedule(minutes)
+        saveOptions()
+        scheduleTimer()
+    }
+    private func scheduleTimer() {
+        guard loaded, network.active || maintenance.waitingForIdle else {
+            maintenanceTimer?.invalidate()
+            maintenanceTimer = nil
+            return
+        }
+        guard maintenanceTimer == nil else { return }
+        maintenanceTimer = Timer.scheduledTimer(withTimeInterval: 30, repeats: true) { [weak self] _ in
+            self?.checkMaintenance()
+        }
+        maintenanceTimer?.tolerance = 5
+    }
+    private func checkMaintenance() {
+        let busy = playing || scanning || reconnecting
+        let action = maintenance.action(options: network, mounts: busy ? NAS.Mounts() : NAS.mounts, busy: busy)
+        switch action {
+        case .none: break
+        case .refresh: refresh(automatic: true)
+        case .connect: retryNAS()
+        }
+        scheduleTimer()
+    }
+    // Never switches to another local mountpoint or appends a new source.
+    func retryNAS(_ result: ((String) -> Void)? = nil) {
+        guard !reconnecting else { result?("正在重连 NAS…"); return }
+        let selected = network.bound
+        guard !selected.isEmpty else { result?("请先添加NAS music。"); return }
+        let table = NAS.mounts
+        if selected.contains(where: { table.state($0) == .online }) {
+            let busy = playing || scanning
+            maintenance.connected()
+            checkMaintenance()
+            result?(busy ? "已连接，空闲时刷新曲库。" : "已连接NAS music。")
+            return
+        }
+        guard selected.allSatisfy({ table.state($0) == .absent }) else {
+            result?("挂载位置有冲突或暂不可用，已保留原曲库。")
+            return
+        }
+        reconnecting = true
+        maintenance.attempted()
+        NAS.connect(allowFinder: false) { [weak self] path in
+            guard let self else { return }
+            self.reconnecting = false
+            guard self.network.bound == selected else { return }
+            guard let path, selected.contains(path), NAS.mounts.state(path) == .online else {
+                result?(path == nil ? "未能静默重连，请先在访达连接NAS music。" : "挂载位置已变化，已保留原曲库。")
+                return
+            }
+            // didMount may already have requested the same scan.
+            if !self.scanning || self.offline.contains(path) { self.maintenance.connected() }
+            self.checkMaintenance()
+            result?("已连接NAS music。")
+        }
+    }
     private func saveOptions() {
+        options.network = network
         let url = optionsURL
         let value = options
         storage.async { [weak self] in
@@ -1143,6 +1280,7 @@ final class Library {
     func load() {
         guard !loaded else { return }
         loaded = true
+        scheduleTimer()
         let directory = directory
         let index = index
         let generation = revision
@@ -1168,15 +1306,20 @@ final class Library {
             let p = url.standardizedFileURL.path
             if unique.insert(p).inserted { options.roots.append(p) }
         }
+        rememberNetwork(selection: Set(urls.filter(\.isFileURL).map { $0.standardizedFileURL.path }))
         saveOptions()
         if !loaded { load() } else { refresh() }
     }
-    func refresh() {
+    func refresh() { refresh(automatic: false) }
+    private func refresh(automatic: Bool) {
         if !loaded {
             load()
             return
         }
         active?.cancel()
+        maintenance.waitingForIdle = false
+        maintenance.schedule(network.minutes)
+        automaticScan = automatic
         scanning = true
         status = "正在检查音乐来源…"
         let target = roots
@@ -1195,25 +1338,28 @@ final class Library {
             }
         }
         job.lowImpact = playing
+        job.protectedRoots = network.protected
         active = job
         changed?()
         queue.async { [weak self] in
-            guard !job.stopped else { return }
-            job.run(target)
+            if !job.stopped { job.run(target) }
             let rows = index.snapshot()
             let warning = index.warning
             DispatchQueue.main.async {
                 guard let self, self.active === job else { return }
                 self.active = nil
                 self.scanning = false
+                self.automaticScan = false
                 self.source = rows
                 self.visible()
                 if !self.offline.isSubset(of: job.missing) { self.thumbs.retryMissing() }
                 self.offline = job.stopped ? self.offline.union(job.missing) : job.missing
                 self.thumbs.clear(job.invalidated)
                 var issues = [String]()
-                if job.stopped { issues.append("扫描已停止") }
-                if !job.missing.isEmpty { issues.append("\(job.missing.count) 个来源暂不可用") }
+                if job.stopped {
+                    issues.append(self.maintenance.waitingForIdle ? "播放结束后刷新曲库" : "扫描已停止")
+                }
+                if !self.offline.isEmpty { issues.append("\(self.offline.count) 个来源暂不可用") }
                 if job.skipped > 0 { issues.append("\(job.skipped) 个文件未识别") }
                 if warning { issues.append("本地索引无法完整保存") }
                 if rows.isEmpty && !target.isEmpty && issues.isEmpty { issues.append("未找到支持的音乐文件") }
@@ -1224,6 +1370,7 @@ final class Library {
     }
     func cancel() {
         guard let active else { return }
+        maintenance.waitingForIdle = false
         active.cancel()
         status = "正在停止扫描…"
         changed?()
@@ -1233,6 +1380,7 @@ final class Library {
         revision += 1
         options.roots.removeAll { $0 == root }
         offline.remove(root)
+        rememberNetwork()
         saveOptions()
         if options.roots.isEmpty {
             source = []
@@ -1241,7 +1389,7 @@ final class Library {
         refresh()
     }
     func art(_ track: Track, completion: @escaping (NSImage?) -> Void) {
-        let local = offline.contains { $0 == track.path || track.path.hasPrefix($0 + "/") }
+        let local = !canAccess(track.path) || offline.contains { $0 == track.path || track.path.hasPrefix($0 + "/") }
         thumbs.get(track, localOnly: local, roots: roots, completion: completion)
     }
     func cachedArt(_ track: Track) -> NSImage? { thumbs.cached(track) }

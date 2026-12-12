@@ -190,6 +190,15 @@ final class Player: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSearchF
         if !library.scanning {
             missing = []
             nasPath = NAS.mounted
+            // A warm scan returns the same immutable snapshot if no files
+            // changed. Do not rebuild the search keys or all 50k rows twice.
+            let old = catalog.byID.entries
+            let fresh = library.tracks
+            if !pendingRestore, queue.isEmpty, !fresh.isEmpty, old.count == fresh.count,
+                old.withUnsafeBufferPointer({ a in fresh.withUnsafeBufferPointer { b in a.baseAddress == b.baseAddress } }) {
+                redraw()
+                return
+            }
         }
         recompute(index: true)
     }
@@ -297,20 +306,32 @@ final class Player: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSearchF
                     }
                 }
                 if needsIndex && ready && !s.queue.isEmpty {
-                    let keep = s.queue.filter { result.byID[$0.id] != nil }
-                    if keep.count != s.queue.count {
-                        if let i = keep.firstIndex(where: { $0.id == s.now?.id }) {
-                            s.cursor = i
-                        } else {
-                            s.pause()
-                            s.cursor = 0
-                            s.position = 0
-                            s.now = keep.first
-                            s.preview = nil
+                    let updated = s.queue.compactMap { result.byID[$0.id] }
+                    let removed = updated.count != s.queue.count
+                    let offset = removed ? s.queue.prefix(max(0, s.cursor)).reduce(0) {
+                        $0 + (result.byID[$1.id] == nil ? 0 : 1)
+                    } : s.cursor
+                    if updated.indices.contains(offset), updated[offset].id == s.now?.id {
+                        s.cursor = offset
+                        if !s.playing {
+                            s.now = updated[offset]
+                            s.position = min(s.position, updated[offset].duration)
                         }
-                        s.setQueue(keep)
-                        if mode == 7 { s.recompute() }
+                    } else {
+                        s.pause()
+                        s.cursor = 0
+                        s.position = 0
+                        s.now = updated.first
+                        s.preview = nil
                     }
+                    if removed {
+                        s.historyBack.removeAll()
+                        s.setQueue(updated)
+                    } else {
+                        s.queue = updated
+                        s.engine.queueChanged()
+                    }
+                    if mode == 7 { s.recompute() }
                 }
                 s.layout()
                 if s.followQueue && mode == 7 {
@@ -323,7 +344,9 @@ final class Player: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSearchF
         builder.async(execute: job)
     }
     func art(_ t: Track) -> NSImage? {
-        if let key = prefs.organization?.covers[t.albumID], let image = overrideArt(key) { return image }
+        if let rules = prefs.organization, !rules.covers.isEmpty,
+            let key = rules.covers[Album.sourceKey(t, rules)] ?? rules.covers[t.albumID],
+            let image = overrideArt(key) { return image }
         if let i = library.cachedArt(t) { return i }
         if missing.contains(t.artworkID) || thumbnails.contains(t.artworkID) { return nil }
         thumbnails.insert(t.artworkID)
@@ -423,6 +446,16 @@ final class Player: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSearchF
     }
     func start(_ t: Track, _ from: Double = 0) {
         guard !confirmingDoP else { return }
+        guard library.canAccess(t.path) else {
+            pause()
+            now = t
+            position = from
+            preview = nil
+            message("请重新连接原来的NAS music 共享，再按播放。", seconds: 8)
+            save()
+            redraw()
+            return
+        }
         let direct = prefs.dop && t.isDSD
         if direct && (!dopConfirmed || prefs.gain <= 0) {
             pause()
@@ -551,9 +584,12 @@ final class Player: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSearchF
     }
     func queueNext() -> Track? {
         guard playing, !prefs.shuffle, !queue.isEmpty else { return nil }
-        if prefs.loop == 2 { return now }
-        if cursor + 1 < queue.count { return queue[cursor + 1] }
-        return prefs.loop == 1 ? queue.first : nil
+        let next: Track?
+        if prefs.loop == 2 { next = now }
+        else if cursor + 1 < queue.count { next = queue[cursor + 1] }
+        else { next = prefs.loop == 1 ? queue.first : nil }
+        guard let t = next, library.canAccess(t.path) else { return nil }
+        return t
     }
     func enqueue(_ list: [Track], next: Bool = false) {
         guard !list.isEmpty else { return }

@@ -12,7 +12,15 @@ bool tyIdentity(uint32_t id, char *uid, char *name, uint32_t bytes);
 bool tySupports(uint32_t id, double rate);
 double tyRate(uint32_t id);
 
+// Reader thread only. Do not compare credentials or copy audio into the cache.
+typedef struct { uint64_t volume, inode, bytes, modified, nanos; } TYStamp;
+bool tyVolumePath(const char *path);
+bool tyStamp(const char *path, TYStamp *stamp);
+
 TYAudio *tyCreate(void);
+// Call once before setting up AudioUnit or DoP.
+void tyNetwork(TYAudio *s, bool network);
+bool tyStarved(TYAudio *s);
 void tyDestroy(TYAudio *s);
 void tyCancel(TYAudio *s);
 bool tyCancelled(TYAudio *s);
