@@ -133,16 +133,27 @@ struct TYAudio {
     _Atomic(bool) formatFault;
     _Atomic(uint64_t) head;
     _Atomic(uint64_t) tail;
+    _Atomic(uint64_t) limit;
 };
 TYAudio *tyCreate(void) {
     TYAudio *s=calloc(1,sizeof(*s));
     if (!s) return NULL;
     atomic_init(&s->cancelled,false);atomic_init(&s->formatFault,false);
-    atomic_init(&s->gain,0);atomic_init(&s->head,0);atomic_init(&s->tail,0);
+    atomic_init(&s->limit,0);atomic_init(&s->gain,0);atomic_init(&s->head,0);atomic_init(&s->tail,0);
     return s;
 }
 void tyCancel(TYAudio *s) {atomic_store(&s->cancelled,true);}
 bool tyCancelled(TYAudio *s){return atomic_load(&s->cancelled);}
+void tyLimit(TYAudio *s, uint64_t end) {atomic_store(&s->limit,end);}
+bool tyLimited(TYAudio *s) {return atomic_load(&s->limit)!=0;}
+// A pending song can be revoked after decoding. Never move either ring
+// cursor backwards or discard the end of the song that is still audible.
+static uint64_t renderEnd(TYAudio *s,uint64_t head) {
+    uint64_t end=atomic_load_explicit(&s->tail,memory_order_acquire);
+    uint64_t limit=atomic_load_explicit(&s->limit,memory_order_acquire);
+    if (limit && limit<end) return limit>head?limit:head;
+    return end;
+}
 void tyGain(TYAudio *s,float v) {atomic_store(&s->gain,fmaxf(0,fminf(v,1)));}
 uint64_t tyPlayed(TYAudio *s){return atomic_load(&s->head);}
 uint64_t tySubmitted(TYAudio *s){return atomic_load(&s->tail);}
@@ -163,7 +174,7 @@ static OSStatus render(void *ctx,AudioUnitRenderActionFlags *flags,const AudioTi
     (void)ts;(void)bus;
     TYAudio *s=ctx;
     uint64_t head=atomic_load_explicit(&s->head,memory_order_relaxed);
-    uint64_t end=atomic_load_explicit(&s->tail,memory_order_acquire);
+    uint64_t end=renderEnd(s,head);
     UInt32 available=(UInt32)(end-head);
     if(available>n)available=n;
     if(atomic_load_explicit(&s->cancelled,memory_order_relaxed))available=0;
@@ -377,7 +388,7 @@ static OSStatus renderDoP(AudioDeviceID d,const AudioTimeStamp *now,
         return noErr;
     }
     uint64_t head=atomic_load_explicit(&s->head,memory_order_relaxed);
-    uint64_t end=atomic_load_explicit(&s->tail,memory_order_acquire);
+    uint64_t end=renderEnd(s,head);
     uint64_t initial=head;
     bool send=atomic_load_explicit(&p->ready,memory_order_acquire) &&
               !atomic_load_explicit(&s->cancelled,memory_order_relaxed);

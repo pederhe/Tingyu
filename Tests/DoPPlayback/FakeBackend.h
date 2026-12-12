@@ -9,5 +9,6 @@ typedef struct {
 } Stats;
 void fakeReset(uint64_t firstFrame, int openError, int beginError, bool stall, bool failWrite);
 void fakeAdvance(uint64_t frames);
+void fakePeriod(uint64_t len);
 void fakeDisconnect(void);
 Stats fakeStats(void);

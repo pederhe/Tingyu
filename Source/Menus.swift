@@ -115,6 +115,7 @@ extension Player {
             }
         }
         menu.sep()
+        if t.isDSD { menu.option("检查 DSD 直通条件…") { self.inspectDoP(t) } }
         menu.option("在访达中显示") { self.revealSong(t) }
         menu.option("在曲库中隐藏") {
             self.library.hide(t)

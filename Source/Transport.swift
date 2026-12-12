@@ -18,6 +18,7 @@ extension Player {
         }
         b(0, "shuffle", "随机播放", prefs.shuffle) {
             self.prefs.shuffle.toggle()
+            self.engine.queueChanged()
             self.historyBack = []
             self.save()
             self.redraw()
@@ -27,6 +28,7 @@ extension Player {
         b(3, large ? "forward.end.fill" : "forward.fill", "下一首") { self.next() }
         b(4, prefs.loop == 2 ? "repeat.1" : "repeat", ["顺序播放", "列表循环", "单曲循环"][prefs.loop], prefs.loop != 0) {
             self.prefs.loop = (self.prefs.loop + 1) % 3
+            self.engine.queueChanged()
             self.save()
             self.redraw()
             self.message(["顺序播放", "列表循环", "单曲循环"][self.prefs.loop], seconds: 1.3)
@@ -85,7 +87,7 @@ extension Player {
             side = mini ? 44 : 38
             text = art + side + 11
             queue = width - (mini ? 98 : 95)
-            divider = queue - (showDevice ? 170 : 50)
+            divider = queue - (showDevice ? (width >= 745 ? 194 : 170) : 50)
         }
     }
     // Keep time updates on their own small layer, separate from the album
@@ -163,7 +165,7 @@ extension Player {
             box(R(x: right, y: y - 14, width: 1, height: 28), 0, edge)
         }
         let deviceIcon = R(x: right + 9, y: y - 17, width: 32, height: 34)
-        c.button("hifispeaker", deviceIcon, 16, ink, "音频输出") { self.outputs() }
+        c.button("hifispeaker", deviceIcon, 16, dopActive ? linkBlue : ink, "音频输出与信号路径") { self.outputs() }
         if strip.showDevice {
             let title = device.replacingOccurrences(of: "TOPPING ", with: "", options: [.caseInsensitive])
             let tx = right + 44
@@ -173,11 +175,20 @@ extension Player {
             let nameWidth = min(width(title, 12, .medium) + 1, available - modeWidth)
             label(title, R(x: tx, y: y - 19, width: nameWidth, height: 20), 12, ink, .medium)
             label(mode, R(x: tx + nameWidth, y: y - 19, width: modeWidth, height: 20), 12, ink, .medium)
-            let desc = usesDoP
-                ? (dopActive ? ((now?.format ?? "DSD") + " · DoP") : "DSD 直通待机")
-                : (actualRate > 0 ? "PCM · " + hz(actualRate) : "音频输出")
-            label(desc, R(x: tx, y: y, width: available, height: 19), 11, pale)
-            c.tap(R(x: tx - 3, y: y - 22, width: available + 8, height: 44), device + " · " + outText) { self.outputs() }
+            var desc = actualRate > 0 ? "PCM · " + hz(actualRate) : "音频输出"
+            if let t = now, t.isDSD {
+                if usesDoP {
+                    desc = dopActive ? t.format + " → DoP" : "DSD 直通待机"
+                } else {
+                    let conversion = t.format + " → PCM"
+                    let detail = conversion + " " + hz(actualRate)
+                    desc = actualRate > 0 && width(detail, 11) + 1 <= available ? detail : conversion
+                }
+            }
+            label(desc, R(x: tx, y: y, width: available, height: 19), 11, dopActive ? linkBlue : pale)
+            c.tap(R(x: tx - 3, y: y - 22, width: available + 8, height: 44), device + " · " + desc + " · 信号路径") {
+                self.outputs()
+            }
         }
         c.button("list.bullet", R(x: q, y: y - 17, width: 32, height: 34), 15, section == 7 ? accent : ink, "播放队列") {
             self.showQueue()

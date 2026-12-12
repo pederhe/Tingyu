@@ -72,8 +72,8 @@ private final class OutputToggle: NSButton {
 
 private final class OutputPanel: NSViewController, NSMenuDelegate {
     private weak var player: Player?
-    private let surface = Surface(frame: R(x: 0, y: 0, width: 352, height: 456))
-    private let picker = NSPopUpButton(frame: R(x: 108, y: 66, width: 226, height: 28), pullsDown: false)
+    private let surface = Surface(frame: R(x: 0, y: 0, width: 368, height: 510))
+    private let picker = NSPopUpButton(frame: R(x: 110, y: 54, width: 240, height: 28), pullsDown: false)
     private let exclusive = OutputToggle(), match = OutputToggle(), dop = OutputToggle()
     private var timer: Timer?
     private var updating = false, tracking = false, ready = false, pausedForChange = false
@@ -108,7 +108,7 @@ private final class OutputPanel: NSViewController, NSMenuDelegate {
         let close = NSButton(
             image: NSImage(systemSymbolName: "xmark", accessibilityDescription: "关闭")!,
             target: self, action: #selector(dismissPanel))
-        close.frame = R(x: 309, y: 15, width: 25, height: 25)
+        close.frame = R(x: 325, y: 11, width: 25, height: 25)
         close.contentTintColor = .secondaryLabelColor
         close.isBordered = false
         close.toolTip = "关闭"
@@ -127,7 +127,7 @@ private final class OutputPanel: NSViewController, NSMenuDelegate {
         surface.addSubview(picker)
 
         func addSwitch(_ button: OutputToggle, _ title: String, _ y: CGFloat) {
-            button.frame = R(x: 21, y: y, width: 310, height: 46)
+            button.frame = R(x: 21, y: y, width: 326, height: 46)
             button.setButtonType(.toggle)
             button.isBordered = false
             button.title = title
@@ -136,10 +136,32 @@ private final class OutputPanel: NSViewController, NSMenuDelegate {
             button.action = #selector(changeMode(_:))
             surface.addSubview(button)
         }
-        addSwitch(exclusive, "独占输出", 107)
-        addSwitch(match, "跟随歌曲采样率", 161)
-        addSwitch(dop, "DSD 直通（DoP）", 215)
+        addSwitch(exclusive, "独占输出", 88)
+        addSwitch(match, "跟随歌曲采样率", 136)
+        addSwitch(dop, "DSD 直通（DoP）", 184)
+        let info = NSButton(image: NSImage(systemSymbolName: "info.circle", accessibilityDescription: "如何核对音频信号路径")!,
+                            target: self, action: #selector(explainPath))
+        info.isBordered = false
+        info.frame = R(x: 85, y: 245, width: 23, height: 23)
+        info.contentTintColor = .secondaryLabelColor
+        info.toolTip = "如何核对音频信号路径"
+        surface.addSubview(info)
         updateMode()
+    }
+
+    @objc private func explainPath() {
+        dismissPanel()
+        let alert = NSAlert()
+        alert.messageText = "如何核对信号路径"
+        alert.informativeText = """
+            听屿按输出设备记住独占、采样率跟随和软件音量。切换设备后要重新确认 DSD 直通。
+
+            PCM 的「32 位浮点」是听屿内部的处理格式。即使独占、采样率匹配且软件增益为 0 dB，也无法据此确认设备收到的每一位都与原文件一致。
+
+            DoP 用整数帧传送 DSD。听屿核对了主机端的独占、整数格式和载波采样率，无法回读 DAC 数据。176.4 kHz 等载波数字本身不能证明直通。请看 DX5 II 面板是否显示 DSD，若持续显示 PCM 或有杂音，请立即暂停。
+            """
+        alert.addButton(withTitle: "知道了")
+        alert.runModal()
     }
 
     override func viewWillAppear() {
@@ -255,12 +277,25 @@ private final class OutputPanel: NSViewController, NSMenuDelegate {
             updatePicker()
             return
         }
-        let name = uid.isEmpty ? "" : item.title
-        apply(player) {
-            $0.uid = uid
-            $0.name = name
-            $0.dop = false
+        let name = uid.isEmpty ? "系统默认" : item.title
+        let previous = player.prefs.uid
+        let gain = player.prefs.gain
+        var louder = false
+        if let saved = player.prefs.outputProfiles?[uid]?.boundedGain, gain > 0, saved > gain {
+            player.pause()
+            dismissPanel()
+            let alert = NSAlert()
+            alert.alertStyle = .warning
+            alert.messageText = "切换到“\(name)”时使用哪个音量？"
+            alert.informativeText = "这台设备上次的听屿音量更高。若要恢复，请先摘下耳机并调低耳放音量。切换后保持暂停。"
+            alert.addButton(withTitle: "保持当前音量 \(OutputPath.percent(gain))").keyEquivalent = "\r"
+            alert.addButton(withTitle: "恢复至 \(OutputPath.percent(saved))")
+            louder = alert.runModal() == .alertSecondButtonReturn
+            guard player.prefs.uid == previous, player.prefs.gain == gain else { return }
         }
+        apply(player) { $0.switchOutput(to: uid, name: name, allowLouder: louder) }
+        player.engine.volume = player.prefs.gain
+        player.message("已切换到\(name) · 听屿音量 \(OutputPath.percent(player.prefs.gain))")
         picker.toolTip = item.title
     }
     private func confirmDoP(_ player: Player) {
@@ -277,7 +312,7 @@ private final class OutputPanel: NSViewController, NSMenuDelegate {
         DispatchQueue.global(qos: .userInitiated).async {
             let available = AudioEngine.devices().contains { $0.uid == uid && $0.supportsDoP }
             DispatchQueue.main.async {
-                guard let player = self.player, player.prefs.uid == uid else { return }
+                guard let player = self.player, player.prefs.uid == uid, !player.playing else { return }
                 guard available else {
                     player.message("DX5 II 已断开或不支持直通，未开启 DoP。")
                     return
@@ -316,54 +351,43 @@ private final class OutputPanel: NSViewController, NSMenuDelegate {
 
     private func draw(_ view: Surface) {
         guard let player else { return }
-        let active = player.playing && !player.starting && player.actualRate > 0
         let selected = device(player.prefs.uid)
-        let unavailable = ready && selected == nil && !active
-        let song = player.now
-        let dsd = song?.isDSD == true
-        let matching = active && !dsd && abs(player.actualRate - (song?.rate ?? 0)) < 0.1
+        let path = OutputPath(player, selected: selected, unavailable: ready && selected == nil,
+                              pausedForChange: pausedForChange)
         let w = view.bounds.width
         (dark ? rgb(0x262629, 0.86) : rgb(0xF9F9FB, 0.80)).setFill()
         view.bounds.fill()
-        icon("waveform", R(x: 20, y: 15, width: 20, height: 25), 15, accent, .semibold)
-        label("输出设置", R(x: 48, y: 15, width: 170, height: 25), 15, ink, .semibold)
-        for y: CGFloat in [54, 275, 412] { box(R(x: 20, y: y, width: w - 40, height: 0.7), 0, edge) }
-        label("输出设备", R(x: 21, y: 67, width: 80, height: 26), 13, ink, .medium)
-        func row(_ key: String, _ value: String, _ y: CGFloat, _ color: Color = ink) {
-            label(key, R(x: 21, y: y, width: 78, height: 24), 12, pale)
-            label(value, R(x: 100, y: y, width: w - 121, height: 24), 12, color, .medium, .right)
+        icon("waveform", R(x: 20, y: 11, width: 20, height: 25), 15, accent, .semibold)
+        label("输出设置", R(x: 48, y: 11, width: 122, height: 25), 15, ink, .semibold)
+        label("按设备记忆", R(x: 183, y: 11, width: 128, height: 25), 11, pale, .regular, .right)
+        for y: CGFloat in [46, 236, 448] { box(R(x: 20, y: y, width: w - 40, height: 0.7), 0, edge) }
+        label("输出设备", R(x: 21, y: 55, width: 80, height: 26), 13, ink, .medium)
+        label("信号路径", R(x: 21, y: 244, width: 65, height: 25), 14, ink, .semibold)
+        let tint = path.active ? linkBlue : pale
+        let tagWidth = width(path.title, 11.5, .medium) + 19
+        let tag = R(x: w - 21 - tagWidth, y: 246, width: tagWidth, height: 21)
+        box(tag, 10.5, path.active ? accent.withAlphaComponent(0.105) : soft)
+        label(path.title, tag, 11.5, tint, .medium, .center)
+
+        let rows = [
+            ("music.note", "源文件", path.source),
+            ("waveform.path", "音频处理", path.processing),
+            (path.direct ? "lock.fill" : "speaker.wave.2", "软件音量", path.level),
+            ("arrow.up.arrow.down", "实际传输", path.stream),
+            ("hifispeaker", path.active ? "输出设备" : "所选设备", path.device)
+        ]
+        for (i, row) in rows.enumerated() {
+            let y = CGFloat(289 + i * 35)
+            if i != rows.count - 1 {
+                box(R(x: 31.5, y: y + 11, width: 1, height: 13), 0, edge)
+            }
+            icon(row.0, R(x: 21, y: y - 11, width: 22, height: 22), 13, tint)
+            label(row.1, R(x: 52, y: y - 12, width: 66, height: 24), 12, pale)
+            let color = path.active && (i == 1 || i == 3) ? linkBlue : ink
+            label(row.2, R(x: 116, y: y - 12, width: w - 137, height: 24), 12.5, color, .medium, .right)
         }
-        let name = active ? player.deviceName : (selected?.name ?? (unavailable ? "未连接" : "—"))
-        let mode = active ? (player.realHog ? " · 独占" : " · 共享") : ""
-        row(active ? "正在使用" : "所选设备", name + mode, 284, unavailable ? .systemOrange : ink)
-        row("源文件", song?.pretty ?? "—", 316)
-        let waiting = player.starting ? "正在准备…" : (song == nil ? "未播放" : "已暂停")
-        if active && player.dopActive {
-            row("实际输出", "DSD 直通（DoP）", 348, linkBlue)
-            row("载波采样率", hz(player.actualRate), 380)
-        } else {
-            row("实际输出", active ? "PCM · " + hz(player.actualRate) : waiting, 348, active ? ink : pale)
-            let rate = active ? (dsd ? "DSD 转 PCM" : (matching ? "匹配" : "已重采样")) : "—"
-            row("采样率", rate, 380, matching ? linkBlue : (active ? ink : pale))
-        }
-        let hint: String
-        if unavailable {
-            hint = "请重新连接设备或选择其他输出。"
-        } else if active && player.dopActive {
-            hint = "DX5 II 面板应显示 DSD，请用耳放调节音量。"
-        } else if player.usesDoP {
-            hint = player.prefs.gain == 0 ? "已静音，DSD 直通暂不可用。" : "请先调低耳放音量，再播放 DSD。"
-        } else if pausedForChange && !player.playing {
-            hint = "已暂停。确认设备和音量后，按播放键继续。"
-        } else if dsd {
-            hint = "DSD 文件将解码为 PCM 输出。"
-        } else if active {
-            hint = "更改输出设备或模式时，音乐会暂停。"
-        } else if let d = selected {
-            hint = "设备当前采样率  " + hz(d.rate)
-        } else {
-            hint = "播放后可查看实际输出格式。"
-        }
-        label(hint, R(x: 16, y: 420, width: w - 32, height: 25), 11.5, pale, .regular, .center)
+        label("Bit-Perfect", R(x: 21, y: 455, width: 105, height: 23), 12, ink, .semibold)
+        label(path.verification, R(x: 128, y: 455, width: w - 149, height: 23), 12, ink, .medium, .right)
+        label(path.note, R(x: 21, y: 478, width: w - 42, height: 20), 11.5, pale)
     }
 }

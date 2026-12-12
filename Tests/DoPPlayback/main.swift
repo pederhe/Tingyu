@@ -172,3 +172,137 @@ let stats = finish()
 precondition(started && stats.opened == 0 && stats.pcmConfigs == 1 && stats.pcmReaders == 1 && stats.pcmWrites == 1)
 precondition(stats.frames == 512 && stats.gains > 0)
 print("Simulated playback passed: exact stereo words, DSD64/128/256 via DoP, seeks, CUE, rejection without fallback, cancellation, disconnect, PCM/DSD boundaries. No hardware used.")
+
+// Back-to-back files: per-file DSD bytes restart after an odd number of
+// frames. A single session must own exactly one start and one route setup.
+func pair(_ a: Track, _ b: Track, firstFrames: Int, nextFrames: Int, offset: Int = 0) {
+    let direct = a.isDSD
+    let rate = direct ? a.rate / 16 : a.rate
+    fakeReset(UInt64(offset), 0, 0, false, false)
+    fakePeriod(UInt64(frameCount))
+    var upcoming: Track? = b
+    var events = [String]()
+    engine.nextTrack = { upcoming }
+    engine.onTransition = { item in
+        precondition(Thread.isMainThread && item.id == b.id && upcoming != nil)
+        precondition(fakeStats().played > firstFrames)
+        upcoming = nil
+        events.append("transition")
+    }
+    engine.play(a, from: Double(offset) / rate, uid: "fake-usb", exclusive: true, match: true, dop: direct,
+        onStart: { _, actual, _ in precondition(actual == rate); events.append("start") },
+        onEnd: { message in precondition(message == nil); events.append("end") })
+    waitUntil("pair") { events.last == "end" }
+    precondition(events == ["start", "transition", "end"])
+    precondition(abs(engine.position - Double(nextFrames) / rate) < 1e-8)
+    let stats = finish()
+    precondition(stats.started == 1 && stats.frames == firstFrames + nextFrames && stats.frames == stats.played)
+    if direct {
+        assertNoPCM(stats)
+        precondition(stats.opened == 1 && stats.gains == 0)
+    } else {
+        precondition(stats.opened == 0 && stats.pcmConfigs == 1 && stats.pcmReaders == 2 && stats.gains == 1)
+    }
+}
+for rate in [176400, 352800, 705600] {
+    let a = try makeTrack(rate)
+    var b = a
+    b.path += ".second.dsf"
+    b.id = b.path
+    try FileManager.default.copyItem(atPath: a.path, toPath: b.path)
+    pair(a, b, firstFrames: frameCount - 29, nextFrames: frameCount, offset: 29)
+}
+var firstIndex = normal
+firstIndex.id = normal.path + "#cue:1"
+firstIndex.duration = 3721 / 176400.0
+pair(firstIndex, cue, firstFrames: 3721, nextFrames: 33982)
+var flac = pcm
+flac.path = "second.flac"; flac.id = flac.path
+pair(pcm, flac, firstFrames: 512, nextFrames: 512)
+flac.id = flac.path + "#cue:2"
+flac.start = 301 / 44100.0; flac.duration = 159 / 44100.0
+pair(pcm, flac, firstFrames: 512, nextFrames: 159)
+
+// Revoke before and after speculative data has reached the ring. The tail
+// of the current song must survive, but no stale item gets a transition.
+func changeQueue(_ afterCommit: Bool, direct: Bool) {
+    let a = direct ? firstIndex : pcm
+    let b = direct ? cue : flac
+    let end: UInt64 = direct ? 3721 : 512
+    fakeReset(0, 0, 0, true, false)
+    var reads = 0
+    var done = false
+    var upcoming: Track? = b
+    engine.nextTrack = {
+        reads += 1
+        if !afterCommit && reads == 2 { upcoming = nil }
+        return upcoming
+    }
+    engine.onTransition = { _ in fatalError("Removed queue item played") }
+    engine.play(a, from: 0, uid: "fake-usb", exclusive: true, match: true, dop: direct,
+        onStart: { _, _, _ in }, onEnd: { message in precondition(message == nil); done = true })
+    waitUntil("staged audio while previous is still playing") {
+        reads >= 2 && (!afterCommit || fakeStats().frames > end)
+    }
+    if afterCommit {
+        upcoming = nil
+        engine.queueChanged()
+    }
+    precondition(engine.position == 0)
+    fakeAdvance(fakeStats().frames)
+    waitUntil("edited end") { done }
+    let stats = finish()
+    precondition(stats.played == end && stats.started == 1)
+    if !afterCommit { precondition(stats.frames == end) }
+}
+for direct in [false, true] {
+    changeQueue(false, direct: direct)
+    changeQueue(true, direct: direct)
+}
+
+engine.onTransition = { _ in fatalError("Incompatible or malformed file was joined") }
+var changed = try makeTrack(352800)
+changed.rate = normal.rate
+for candidate in [missing, stale, changed, try makeTrack(352800)] {
+    engine.nextTrack = { candidate }
+    checkDirect(normal, offset: 0, expected: frameCount)
+}
+// Changes to the physical route between primary and speculative reads
+// must be caught even when the entire song fits inside one buffer.
+var disconnected = false
+fakeReset(0, 0, 0, false, false)
+engine.nextTrack = { fakeDisconnect(); return cue }
+engine.play(firstIndex, from: 0, uid: "fake-usb", exclusive: true, match: true, dop: true,
+    onStart: { _, _, _ in }, onEnd: { message in precondition(message != nil); disconnected = true })
+waitUntil("disconnect before handoff") { disconnected }
+let lost = finish()
+assertNoPCM(lost)
+precondition(lost.frames == 3721 && lost.started == 1)
+// A virtual SMB file with 716 ms still queued: the second decoder is open
+// early but none of its PCM has yet been published. No real volume is touched.
+var longPCM = pcm
+longPCM.path = "/Volumes/Mock/long.wav"; longPCM.id = longPCM.path
+longPCM.duration = 31600 / 44100.0
+fakeReset(0, 0, 0, true, false)
+var offer: Track? = pcm
+var notified = false
+var completed = false
+engine.nextTrack = { offer }
+engine.onTransition = { track in
+    precondition(track.id == pcm.id && !notified)
+    notified = true
+    offer = nil
+}
+engine.play(longPCM, from: 0, uid: "fake-usb", exclusive: true, match: true,
+    onStart: { _, _, _ in }, onEnd: { message in precondition(message == nil); completed = true })
+waitUntil("early network prefetch") { fakeStats().pcmReaders == 2 }
+precondition(!notified && fakeStats().frames == 31600 && fakeStats().played == 0)
+fakeAdvance(30000)
+waitUntil("committed prefix") { fakeStats().frames == 31600 + 512 }
+precondition(!notified)
+fakeAdvance(1600 + 512)
+waitUntil("network handoff") { completed }
+precondition(notified)
+let network = finish()
+precondition(network.pcmConfigs == 1 && network.started == 1 && network.played == 32112)
+print("Gapless mock passed: single-session PCM, three DoP rates, CUE, queue edits before/after commit, stale files and route changes.")

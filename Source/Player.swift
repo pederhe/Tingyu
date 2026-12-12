@@ -16,6 +16,7 @@ struct Settings: Codable {
     var organization: AlbumRules?
     var recentGrid: Bool?
     var gain: Float = 0.25
+    var outputProfiles: [String: OutputProfile]?
     var liked = Set<String>(), lists: [ListInfo] = [], history: [String] = []
     var queue: [String] = [], current = "", seconds = 0.0, queueCursor: Int?
     var shuffle = false, loop = 0, sort = 0, grid = true, style = 0
@@ -107,7 +108,7 @@ final class Player: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSearchF
     let settingsURL = homeDir.appendingPathComponent("Settings.json")
     var prefs = Settings(), catalog = Catalog()
     var position = 0.0, actualRate = 0.0, starting = false, buffering = false, playing = false, realHog = false
-    var dopConfirmed = false
+    var dopConfirmed = false, checkingDSD = false
     private var confirmingDoP = false
     var usesDoP: Bool { prefs.dop && now?.isDSD == true }
     var dopActive: Bool { usesDoP && realHog && playing && !starting && actualRate > 0 }
@@ -164,6 +165,7 @@ final class Player: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSearchF
     func setQueue(_ items: [Track]) {
         queue = items
         prefs.queue = items.map(\.id)
+        engine.queueChanged()
         save()
     }
     func message(_ text: String, seconds: Double = 4) {

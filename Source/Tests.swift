@@ -58,6 +58,8 @@
                     precondition(Set(sources.map(\.format)) == Set(["DSD64", "DSD128", "DSD256"]))
                     for t in sources {
                         let reader = try! DoPReader(path: t.path, offset: 0)
+                        let (rate, device) = try! DoPPreflight.inspect(t, uid: "")
+                        precondition(rate == reader.rate && !device)
                         precondition(t.isDSD && t.rate == reader.rate * 16)
                         precondition(abs(Double(reader.totalFrames) / reader.rate - t.duration) < 0.012)
                     }
@@ -74,6 +76,26 @@
                     legacy.removeValue(forKey: "directDSD")
                     let decoded = try! JSONDecoder().decode(Settings.self, from: JSONSerialization.data(withJSONObject: legacy))
                     precondition(!decoded.dop && decoded.gain == original.gain)
+                    var profiles = decoded
+                    profiles.uid = "test.dx5"
+                    profiles.gain = 0.8
+                    profiles.match = false
+                    profiles.exclusive = true
+                    profiles.dop = true
+                    profiles.switchOutput(to: "test.phones", name: "移动耳机")
+                    precondition(!profiles.dop && !profiles.exclusive && profiles.match && profiles.gain == 0.25)
+                    profiles = try! JSONDecoder().decode(Settings.self, from: JSONEncoder().encode(profiles))
+                    var safe = profiles
+                    safe.switchOutput(to: "test.dx5", name: "DX5 II")
+                    precondition(!safe.dop && safe.exclusive && !safe.match && safe.gain == 0.25)
+                    safe = profiles
+                    safe.gain = 0
+                    safe.switchOutput(to: "test.dx5", name: "DX5 II", allowLouder: true)
+                    precondition(!safe.dop && safe.gain == 0)
+                    profiles.switchOutput(to: "test.dx5", name: "DX5 II", allowLouder: true)
+                    precondition(!profiles.dop && profiles.gain == 0.8 && profiles.exclusive && !profiles.match)
+                    profiles.switchOutput(to: "", name: "系统默认")
+                    precondition(profiles.name.isEmpty && !profiles.dop && profiles.gain == 0.25)
                     self.prefs.uid = "test.dx5"
                     self.prefs.name = "DX5 II"
                     self.prefs.exclusive = true
@@ -93,6 +115,28 @@
                         v.removeFromSuperview()
                     }
                     panel("dop-off")
+                    func path() -> OutputPath {
+                        OutputPath(self, selected: nil, unavailable: false, pausedForChange: false)
+                    }
+                    precondition(!path().active && path().verification == "尚未输出")
+                    self.deviceName = "DX5 II"
+                    self.realHog = true
+                    self.playing = true
+                    self.actualRate = 176400
+                    precondition(!path().direct && path().processing.contains("DSD 转 PCM"))
+                    panel("dop-pcm")
+                    snap("dop-pcm-bar", self.bar)
+                    self.now = Track(path: "/example/album.wav", title: "试音", artist: "试听", album: "合成",
+                                     format: "WAV", rate: 96000, bits: 24, duration: 104)
+                    precondition(!path().direct && path().processing.contains("重采样"))
+                    panel("resampled")
+                    self.actualRate = 96000
+                    precondition(path().verification == "音频已处理")
+                    self.prefs.gain = 1
+                    precondition(path().verification == "端到端未验证")
+                    panel("pcm-matched")
+                    self.prefs.gain = 0.25
+                    self.now = t
                     self.prefs.dop = true
                     let persisted = try! JSONDecoder().decode(Settings.self, from: JSONEncoder().encode(self.prefs))
                     precondition(persisted.dop && !self.dopConfirmed)
@@ -100,7 +144,8 @@
                     self.realHog = true
                     self.playing = true
                     self.actualRate = 352800
-                    precondition(self.dopActive && self.volumeLocked)
+                    precondition(self.dopActive && self.volumeLocked && path().direct)
+                    precondition(path().stream.contains("载波") && path().level.contains("旁路"))
                     self.redraw()
                     snap("dop-bar", self.bar)
                     panel("dop-on")

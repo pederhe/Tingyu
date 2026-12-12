@@ -16,6 +16,9 @@ TYAudio *tyCreate(void);
 void tyDestroy(TYAudio *s);
 void tyCancel(TYAudio *s);
 bool tyCancelled(TYAudio *s);
+// Queue edit: limit this session to the current item's already-submitted end.
+void tyLimit(TYAudio *s, uint64_t end);
+bool tyLimited(TYAudio *s);
 void tyGain(TYAudio *s, float v);
 // 0 success. 1 device unavailable, 2 hog unavailable, 3 AU unavailable, 4 bad configuration.
 int tyConfigure(TYAudio *s,uint32_t device,const char *uid,double requested,bool exclusive,bool match);

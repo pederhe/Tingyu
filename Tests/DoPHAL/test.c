@@ -182,6 +182,59 @@ static void packetTest(double rate, bool aligned24) {
     assert(tyWriteDoP(s,words,1)==0);
     restored(s);
 }
+static void seamTest(void) {
+    // A single render callback spans the end of the first song (odd length).
+    // The next song resumes the same marker phase with no inserted idle.
+    reset();
+    TYAudio *s=configure(176400);
+    const uint16_t a[]={0x1234,0xabcd,0xfedc,0x4567,0x0000,0xffff};
+    const uint16_t b[]={0x4567,0x789a,0x5478,0xa5b6};
+    assert(tyWriteDoP(s,a,3)==3);
+    s->dop->preamble=0;
+    assert(tyBegin(s)==0);
+    assert(tyWriteDoP(s,b,2)==2);
+    renderFrames(5,2);
+    assert(tyPlayed(s)==5);
+    assert(output[4]==0x05000000&&output[5]==0x05ffff00);
+    assert(output[6]==0xfa456700&&output[7]==0xfa789a00);
+    assert(output[8]==0x05547800&&output[9]==0x05a5b600);
+    assert(tyWriteDoP(s,a,3)==3);
+    assert(tyWriteDoP(s,b,2)==2);
+    tyLimit(s,8);
+    renderFrames(5,2);
+    assert(tyPlayed(s)==8&&tySubmitted(s)==10&&tyLimited(s));
+    assert(output[4]==0xfa000000&&output[5]==0xfaffff00);
+    assert(output[6]==0x05696900&&output[7]==0x05696900);
+    assert(output[8]==0xfa696900&&output[9]==0xfa696900);
+    renderFrames(2,2);
+    assert(tyPlayed(s)==8&&output[0]==0x05696900);
+    restored(s);
+
+    // Stereo PCM uses the same limit. Exercise a seam across ring wrap.
+    s=tyCreate();s->capacity=8;s->mask=7;
+    s->ring=calloc(16,sizeof(float));s->smooth=1.0f;tyGain(s,1.0f);
+    atomic_store(&s->head,6);atomic_store(&s->tail,6);
+    const float first[]={0.1f,0.2f,0.3f,0.4f,0.5f,0.6f};
+    const float second[]={0.7f,0.8f,0.9f,1.0f};
+    float left[5],right[5];
+    AudioBufferList *io=calloc(1,sizeof(AudioBufferList)+sizeof(AudioBuffer));
+    io->mNumberBuffers=2;
+    io->mBuffers[0]=(AudioBuffer){1,sizeof(left),left};
+    io->mBuffers[1]=(AudioBuffer){1,sizeof(right),right};
+    AudioUnitRenderActionFlags flags=0;
+    for(int revoked=0;revoked<2;revoked++) {
+        tyPut(s,first,3);
+        uint64_t boundary=tySubmitted(s);
+        tyPut(s,second,2);
+        if(revoked) tyLimit(s,boundary);
+        assert(render(s,&flags,NULL,0,5,io)==noErr);
+        assert(tyPlayed(s)==boundary+(revoked?0:2));
+        assert(left[2]==0.5f&&right[2]==0.6f);
+        assert(left[3]==(revoked?0.0f:0.7f)&&right[4]==(revoked?0.0f:1.0f));
+    }
+    free(io);
+    tyDestroy(s);
+}
 static void rejected(int code,const char *uid,double rate) {
     TYAudio *s=tyCreate();
     assert(tyOpenDoP(s,10,uid,rate)==code);
@@ -189,6 +242,7 @@ static void rejected(int code,const char *uid,double rate) {
     assert(!hal.writes&&!hal.hasProc);
 }
 int main(void) {
+    seamTest();
     packetTest(176400,false);packetTest(352800,true);packetTest(705600,false);
     reset();hal.transport=kAudioDeviceTransportTypeBuiltIn;rejected(5,"USB-TEST",176400);
     reset();rejected(1,"wrong",176400);
@@ -217,5 +271,5 @@ int main(void) {
     renderFrames(2,2);assert(!output[0]&&!output[3]);restored(s);
     reset();s=configure(176400);assert(tyBegin(s)==0);
     hal.client.mFormatFlags=9;assert(tyHealth(s)==4);restored(s);
-    puts("DoP HAL simulation passed for DSD64/128/256, packed 32 and high-aligned 24, idle and error paths.");
+    puts("DoP HAL simulation passed for DSD64/128/256, packed 32 and high-aligned 24, idle and error paths, PCM/DoP gapless seams and revoked tails.");
 }

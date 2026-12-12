@@ -5,21 +5,22 @@
 #include <string.h>
 
 struct TYAudio { int flag; };
-struct TYPCM { bool read; };
+struct TYPCM { uint32_t remaining; };
 static pthread_mutex_t mutex = PTHREAD_MUTEX_INITIALIZER;
 #define LOCK() pthread_mutex_lock(&mutex)
 #define UNLOCK() pthread_mutex_unlock(&mutex)
 static Stats stats;
 static int rejectOpen, rejectBegin;
 static bool held, shortWrite, detached;
-static uint64_t start;
-enum { capacity = 32768 };
+static uint64_t start, limit, period;
+enum { capacity = 65536 };
 
 void fakeReset(uint64_t firstFrame, int openError, int beginError, bool stall, bool failWrite) {
     LOCK();
     assert(stats.created == stats.destroyed);
     stats = (Stats){0};
     start = firstFrame;
+    limit = period = 0;
     rejectOpen = openError;
     rejectBegin = beginError;
     held = stall;
@@ -31,6 +32,7 @@ void fakeAdvance(uint64_t n) {
     LOCK();
     assert(held && stats.started && stats.played + n <= stats.frames);
     stats.played += n;
+    if (limit && stats.played>limit) stats.played=limit;
     UNLOCK();
 }
 void fakeDisconnect(void) { LOCK(); detached = true; UNLOCK(); }
@@ -63,6 +65,9 @@ void tyDestroy(TYAudio *s) {
 }
 void tyCancel(TYAudio *s) { LOCK(); stats.cancelled++; UNLOCK(); }
 bool tyCancelled(TYAudio *s) { return fakeStats().cancelled != 0; }
+void tyLimit(TYAudio *s, uint64_t end) { LOCK(); limit=end; UNLOCK(); }
+bool tyLimited(TYAudio *s) { LOCK(); bool active=limit!=0; UNLOCK(); return active; }
+void fakePeriod(uint64_t len) { LOCK(); period=len; UNLOCK(); }
 void tyGain(TYAudio *s, float v) { LOCK(); stats.gains++; UNLOCK(); }
 int tyConfigure(TYAudio *s, uint32_t device, const char *uid, double rate, bool exclusive, bool match) {
     LOCK(); stats.pcmConfigs++; stats.rate = rate; UNLOCK();
@@ -83,6 +88,7 @@ uint32_t tyWriteDoP(TYAudio *s, const uint16_t *data, uint32_t n) {
     if (shortWrite) { UNLOCK(); return n - 1; }
     for (uint64_t i = 0; i < n; i++) {
         uint64_t frame = start + i + stats.frames;
+        if (period) frame %= period;
         if (data[2 * i] != (uint16_t)(0x1234 + frame * 37) ||
             data[2 * i + 1] != (uint16_t)(0xAC83 + frame * 61)) ++stats.rejectedSamples;
     }
@@ -113,19 +119,26 @@ uint32_t tySpace(TYAudio *s) {
     return (uint32_t)(capacity - (s0.frames - s0.played));
 }
 void tyPut(TYAudio *s, const float *src, uint32_t frames) {
-    LOCK(); stats.pcmWrites++; stats.frames += frames; UNLOCK();
+    LOCK();
+    assert(!stats.opened && frames <= capacity - (stats.frames - stats.played));
+    stats.pcmWrites++;
+    stats.frames += frames;
+    if (!held && stats.started) stats.played = stats.frames;
+    UNLOCK();
 }
 uint32_t tyTailMS(TYAudio *s) { return 30; }
 
 TYPCM *tyReadOpen(const char *path, double outputRate, double absoluteOffset) {
     LOCK(); stats.pcmReaders++; UNLOCK();
-    return calloc(1, sizeof(TYPCM));
+    TYPCM *reader=calloc(1,sizeof(TYPCM));
+    reader->remaining=!strcmp(path,"/Volumes/Mock/long.wav")?31600:512;
+    return reader;
 }
 int tyRead(TYPCM *d, float *out, uint32_t count) {
-    if (d->read) return 0;
-    d->read = true;
-    assert(count >= 512);
-    memset(out, 0, 512 * 2 * sizeof(float));
-    return 512;
+    if (!d->remaining) return 0;
+    unsigned n=count<d->remaining?count:d->remaining;
+    d->remaining-=n;
+    memset(out, 0, n * 2 * sizeof(float));
+    return (int)n;
 }
 void tyReadClose(TYPCM *d) { free(d); }
