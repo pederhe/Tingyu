@@ -70,10 +70,10 @@ extension Player {
                 box(R(x: x, y: 43, width: 94, height: 35), 18, soft, edge)
                 for i in 0...1 {
                     let a = R(x: x + 3 + CGFloat(i) * 44, y: 46, width: 44, height: 29)
-                    if prefs.grid == (i == 0) { box(a, 15, dark ? rgb(0x505055) : .white, shadow: 3) }
+                    if grid == (i == 0) { box(a, 15, dark ? rgb(0x505055) : .white, shadow: 3) }
                     icon(i == 0 ? "square.grid.2x2" : "list.bullet", a, 15)
                     c.tap(a, i == 0 ? "专辑墙" : "歌曲列表") {
-                        self.prefs.grid = i == 0
+                        self.grid = i == 0
                         self.save()
                         self.recompute(top: true)
                     }
@@ -231,7 +231,7 @@ extension Player {
                 let x = CGFloat(col) * (t + gap)
                 let y = 5 + CGFloat(line) * (t + 79)
                 let r = R(x: x, y: y, width: t, height: t)
-                cover(a.first, r, 10, 3)
+                cover(a.coverTrack, r, 10, 3)
                 let menu = { self.albumMenu(a) }
                 if c.hover == c.hits.count {
                     box(r, 10, rgb(0, 0.10))
@@ -241,12 +241,12 @@ extension Player {
                 }
                 label(a.title, R(x: x, y: y + t + 6, width: t - 30, height: 26), 16, ink, .semibold)
                 label(
-                    section == 2 ? "\(a.songs.count) 首歌曲" : a.first.albumArtist,
+                    section == 2 ? "\(a.songs.count) 首歌曲" : a.first.albumArtist + a.discCaption + a.versionCaption,
                     R(x: x, y: y + t + 31, width: t - 4, height: 21), 14, pale)
                 c.tap(R(x: x, y: y, width: t, height: t + 55), a.title, menu: menu) {
                     let p = c.convert(self.window.mouseLocationOutsideOfEventStream, from: nil)
                     if R(x: x + 9, y: y + t - 54, width: 45, height: 45).contains(p) {
-                        self.play(a.songs.sorted(by: trackOrder), 0)
+                        self.play(a.songs, 0)
                     } else {
                         self.viewAlbum(a)
                     }
@@ -299,16 +299,25 @@ extension Player {
         let w = c.bounds.width
         let wide = w >= 660
         if let t = items.first, rowTop > 100 && c.visibleRect.minY < 180 {
-            cover(t, R(x: 5, y: 5, width: 132, height: 132), 10, 6)
+            cover(detail?.coverTrack ?? t, R(x: 5, y: 5, width: 132, height: 132), 10, 6)
             let name = detail?.title ?? (folder.isEmpty ? "全部音乐" : leaf(folder))
             label(name, R(x: 159, y: 5, width: w - 163, height: 42), 25, ink, .bold)
             let desc =
                 detail != nil && section != 2 ? t.albumArtist + "    ·    " + (t.year > 0 ? "\(t.year)    ·    " : "") : ""
-            label(desc + "\(items.count) 首歌曲", R(x: 160, y: 49, width: w - 165, height: 28), 14, pale)
+            let extra =
+                detail?.edition.map { e in
+                    (detail?.discCaption ?? "") + "    ·    " + (albumRules.labels[e.id] ?? e.first.pretty)
+                } ?? ""
+            label(desc + "\(items.count) 首歌曲" + extra, R(x: 160, y: 49, width: w - 165, height: 28), 14, pale)
             c.pill("播放全部", "play.fill", R(x: 160, y: 91, width: 109, height: 34), primary: true) { self.play(items, 0) }
             c.pill("加入队列", "text.badge.plus", R(x: 279, y: 91, width: 111, height: 34)) { self.enqueue(items) }
             c.button("ellipsis", R(x: 399, y: 91, width: 33, height: 33), 15, ink, "更多操作") {
-                self.albumMenu(Album(first: t, songs: items, title: name))
+                self.albumMenu(self.detail ?? Album(first: t, songs: items, title: name))
+            }
+            if let a = detail, a.versions.count > 1 {
+                c.pill("\(a.versions.count) 个版本", "square.stack", R(x: 443, y: 91, width: 115, height: 34)) {
+                    self.versionsMenu(a).show()
+                }
             }
         }
         let y = rowTop - 32
@@ -318,9 +327,10 @@ extension Player {
         label("文件规格", R(x: fmt, y: y, width: 111, height: 31), 12, pale)
         icon("clock", R(x: w - 91, y: y, width: 46, height: 31), 12, pale)
         box(R(x: 0, y: rowTop - 1, width: w, height: 1), 0, edge)
-        for i in rows(c, rowTop, 52, items.count) {
+        let discs = detail?.discs ?? []
+        func drawSong(_ i: Int, start: CGFloat, number: Int) {
             let t = items[i]
-            let r = R(x: 0, y: rowTop + CGFloat(i) * 52, width: w, height: 51)
+            let r = R(x: 0, y: start, width: w, height: 51)
             let active = now?.id == t.id && (section != 7 || cursor == i)
             let color = ink
             let left: CGFloat = detail == nil && treeW == 0 ? 99 : 53
@@ -329,11 +339,13 @@ extension Player {
             if active || c.hover == c.hits.count {
                 icon(active && playing ? "waveform" : "play.fill", n, 14, active ? accent : color)
             } else {
-                label("\(i+1)", n, 11, pale, .regular, .center, true)
+                label("\(number)", n, 11, pale, .regular, .center, true)
             }
             if left > 60 { cover(t, R(x: 51, y: r.minY + 6, width: 39, height: 39), 5) }
             let tw = fmt - left - 51
-            label(t.title, R(x: left, y: r.minY + 4, width: tw, height: 22), 14, color, active ? .semibold : .medium)
+            label(
+                detail?.edition == nil ? t.title : t.displayTitle, R(x: left, y: r.minY + 4, width: tw, height: 22), 14,
+                color, active ? .semibold : .medium)
             label(
                 t.artist + (detail == nil && treeW == 0 ? "  ·  " + t.album : ""),
                 R(x: left, y: r.minY + 25, width: tw, height: 19), 12, pale)
@@ -357,5 +369,33 @@ extension Player {
             ) { self.like(t) }
             c.button("ellipsis", R(x: w - 34, y: r.minY + 10, width: 33, height: 31), 13, pale, "歌曲操作", menu)
         }
+        if discs.count > 1 {
+            for (index, d) in discs.enumerated() {
+                let y = rowTop + CGFloat(d.range.lowerBound) * 52 + CGFloat(index) * 48
+                let first = items[d.range.lowerBound]
+                if y + CGFloat(d.range.count) * 52 + 48 < c.visibleRect.minY { continue }
+                if y > c.visibleRect.maxY { break }
+                if y + 48 >= c.visibleRect.minY {
+                    let rect = R(x: 0, y: y + 5, width: w, height: 38)
+                    box(rect, 7, soft)
+                    cover(first, R(x: 12, y: y + 10, width: 28, height: 28), 4)
+                    label("CD \(d.number)", R(x: 55, y: y, width: 84, height: 48), 14, ink, .semibold)
+                    label("\(d.range.count) 首", R(x: 133, y: y, width: 104, height: 48), 12, pale)
+                    c.button("play.circle", R(x: w - 39, y: y + 6, width: 34, height: 36), 18, linkBlue, "播放 CD \(d.number)")
+                    {
+                        self.play(Array(items[d.range]), 0)
+                    }
+                }
+                for offset in rows(c, y + 48, 52, d.range.count) {
+                    drawSong(d.range.lowerBound + offset, start: y + 48 + CGFloat(offset) * 52, number: offset + 1)
+                }
+            }
+        } else {
+            for i in rows(c, rowTop, 52, items.count) { drawSong(i, start: rowTop + CGFloat(i) * 52, number: i + 1) }
+        }
+    }
+    var discHeaderHeight: CGFloat {
+        let n = detail?.discs.count ?? 0
+        return n > 1 ? CGFloat(n) * 48 : 0
     }
 }

@@ -1,4 +1,4 @@
-# 听屿 1.2
+# 听屿 1.3
 
 macOS 原生本地播放器。主界面为 AppKit，自定义列表按可见范围绘制。索引、网络文件读取、封面处理和解码都在后台运行。最低编译目标为 macOS 14，发行包包含 x86_64 和 arm64。
 
@@ -24,7 +24,11 @@ macOS 原生本地播放器。主界面为 AppKit，自定义列表按可见范�
 - Resources 包含封面、图标和三首合成的短样曲。运行 `swift Tools/Icon.swift input.png Resources/Mist.icns` 可重新打包「A1 雾蓝」图标。边栏使用与应用相同的图标。
 - Helpers 含两个已编译的 FFmpeg 组件。ThirdParty 包含对应原版源码、许可和重建脚本。可先运行 ./ThirdParty/build-codecs.sh 重新构建，再运行 ./build.sh 重新打包。
 
+- Albums.swift 为多碟专辑和发行版本提供展示分组、独立封面与本地覆盖设置。
+
 ## 验证
+
+`Tests/Albums/run.sh` 使用合成目录验证封面优先级和旧索引兼容性。
 
 依次运行 `Tests/DoP/run.sh`、`Tests/DoPHAL/run.sh`、`Tests/DoPPlayback/run.sh` 可在离线环境验证文件解析、传输标记、异常恢复和播放会话。以上三个脚本不向音频设备发送数据。
 

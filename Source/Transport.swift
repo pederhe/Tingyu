@@ -195,7 +195,7 @@ extension Player {
         }
     }
     func palette(_ t: Track) -> [Color] {
-        if gradientKey == t.albumID && !gradient.isEmpty { return gradient }
+        if gradientKey == t.artworkID && !gradient.isEmpty { return gradient }
         guard let image = art(t) else { return [rgb(0x594551), rgb(0x20324B), rgb(0x192233)] }
         var repr = R(origin: .zero, size: image.size)
         guard let cg = image.cgImage(forProposedRect: &repr, context: nil, hints: nil) else {
@@ -228,7 +228,7 @@ extension Player {
                 return saturation(a) < saturation(b)
             } ?? 34
         gradient = [sample(highlight, 0.42), sample(20, 0.24), sample(1, 0.12)]
-        gradientKey = t.albumID
+        gradientKey = t.artworkID
         return gradient
     }
     func listening(_ c: Surface, _ t: Track) {

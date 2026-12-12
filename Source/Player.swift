@@ -13,6 +13,8 @@ struct Settings: Codable {
         get { directDSD == true }
         set { directDSD = newValue }
     }
+    var organization: AlbumRules?
+    var recentGrid: Bool?
     var gain: Float = 0.25
     var liked = Set<String>(), lists: [ListInfo] = [], history: [String] = []
     var queue: [String] = [], current = "", seconds = 0.0, queueCursor: Int?
@@ -22,6 +24,8 @@ struct Album {
     var first: Track
     var songs: [Track]
     var title: String
+    var versions = [Edition]()
+    var choice = "", familyID = ""
 }
 func trackOrder(_ a: Track, _ b: Track) -> Bool {
     if a.disc != b.disc { return a.disc < b.disc }
@@ -121,7 +125,16 @@ final class Player: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSearchF
     var title: String {
         section >= 8 && prefs.lists.indices.contains(section - 8) ? prefs.lists[section - 8].name : views[min(section, 7)]
     }
-    var albums: Bool { section < 3 && detail == nil && (prefs.grid || section == 2) }
+    let customArt: NSCache<NSString, NSImage> = {
+        let cache = NSCache<NSString, NSImage>()
+        cache.totalCostLimit = 14 * 1024 * 1024
+        return cache
+    }()
+    var grid: Bool {
+        get { section == 0 ? (prefs.recentGrid ?? true) : prefs.grid }
+        set { if section == 0 { prefs.recentGrid = newValue } else { prefs.grid = newValue } }
+    }
+    var albums: Bool { section < 3 && detail == nil && (grid || section == 2) }
     var elapsed: Double { preview ?? ((playing && !starting) ? engine.position : position) }
     var device: String { deviceName.isEmpty ? (prefs.name.isEmpty ? "系统默认" : prefs.name) : deviceName }
     var outText: String { playing && !starting ? (realHog ? "独占" : "共享") : (prefs.exclusive ? "独占待机" : "共享") }
@@ -234,18 +247,7 @@ final class Player: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSearchF
                 list = result.byID.matching(list, q, path: mode == 4, all: mode < 4)
             }
             if mode < 3 {
-                var groups = [String: [Track]]()
-                var keys = [String]()
-                for t in list {
-                    let key = mode == 2 ? t.artist : t.albumID
-                    if groups[key] == nil { keys.append(key) }
-                    groups[key, default: []].append(t)
-                }
-                result.albums = keys.map { k in
-                    let entries = groups[k]!
-                    let a = entries.first!
-                    return Album(first: a, songs: entries, title: mode == 2 ? a.artist : a.album)
-                }
+                result.albums = Album.organize(list, rules: state.organization ?? AlbumRules(), artists: mode == 2)
                 if mode == 2 || (mode == 1 && state.sort > 0) {
                     result.albums.sort { a, b in
                         if mode == 1 && state.sort == 3 && a.first.year != b.first.year {
@@ -256,7 +258,7 @@ final class Player: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSearchF
                         return x.localizedStandardCompare(y) == .orderedAscending
                     }
                 }
-                if mode == 1 && !state.grid { list = result.albums.flatMap { $0.songs.sorted(by: trackOrder) } }
+                if mode == 1 && !state.grid { list = result.albums.flatMap { $0.versions.flatMap(\.songs) } }
             } else if mode == 3 || mode == 4 {
                 if mode == 4 || state.sort > 0 {
                     list.sort { a, b in
@@ -272,8 +274,8 @@ final class Player: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSearchF
                 guard let s = self, s.version == token else { return }
                 s.catalog = result
                 if let d = s.detail, needsIndex {
-                    s.detail = result.albums.first { mode == 2 ? $0.title == d.title : $0.first.albumID == d.first.albumID }
-                    if mode != 2 { s.detail?.songs.sort(by: trackOrder) }
+                    s.detail = result.albums.first { mode == 2 ? $0.title == d.title : $0.familyID == d.familyID || $0.versions.contains { $0.id == d.choice } }
+                    if mode != 2 { s.detail?.choose(d.choice) }
                 }
                 if s.pendingRestore && (ready || result.byID[state.current] != nil || (state.queue.isEmpty && !data.isEmpty))
                 {
@@ -319,17 +321,18 @@ final class Player: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSearchF
         builder.async(execute: job)
     }
     func art(_ t: Track) -> NSImage? {
+        if let key = prefs.organization?.covers[t.albumID], let image = overrideArt(key) { return image }
         if let i = library.cachedArt(t) { return i }
-        if missing.contains(t.albumID) || thumbnails.contains(t.albumID) { return nil }
-        thumbnails.insert(t.albumID)
+        if missing.contains(t.artworkID) || thumbnails.contains(t.artworkID) { return nil }
+        thumbnails.insert(t.artworkID)
         library.art(t) { [weak self] image in
             guard let s = self else { return }
-            s.thumbnails.remove(t.albumID)
+            s.thumbnails.remove(t.artworkID)
             if image == nil {
-                s.missing.insert(t.albumID)
+                s.missing.insert(t.artworkID)
                 return
             }
-            if s.now?.albumID == t.albumID { s.gradientKey = "" }
+            if s.now?.artworkID == t.artworkID { s.gradientKey = "" }
             if !s.artRefresh {
                 s.artRefresh = true
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.035) {
@@ -372,7 +375,7 @@ final class Player: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSearchF
     }
     func viewAlbum(_ a: Album) {
         var d = a
-        if section != 2 { d.songs.sort(by: trackOrder) }
+        if section != 2 && d.versions.isEmpty { d.songs.sort(by: trackOrder) }
         albumScroll = scroll.contentView.bounds.origin
         detail = d
         scroll.contentView.scroll(to: .zero)

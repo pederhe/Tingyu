@@ -1,0 +1,125 @@
+
+// No mount table, user preferences, NAS or real music files.
+enum NAS { static var mounted: String? { nil } }
+let temp = URL(fileURLWithPath: CommandLine.arguments[1], isDirectory: true).standardizedFileURL.resolvingSymlinksInPath()
+let root = temp.appendingPathComponent("两岸与潮声", isDirectory: true)
+let fm = FileManager.default
+func mkdir(_ d: URL) throws { try fm.createDirectory(at: d, withIntermediateDirectories: true) }
+func le<T: FixedWidthInteger>(_ x: T) -> Data { withUnsafeBytes(of: x.littleEndian) { Data($0) } }
+func be<T: FixedWidthInteger>(_ x: T) -> Data { withUnsafeBytes(of: x.bigEndian) { Data($0) } }
+func text(_ s: String) -> Data { Data(s.utf8) }
+func image(_ width: Int, _ format: String = "public.jpeg") -> Data {
+    let g = CGContext(data: nil, width: width, height: 12, bitsPerComponent: 8, bytesPerRow: 0,
+        space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)!
+    let data = CFDataCreateMutable(nil, 0)!
+    let dest = CGImageDestinationCreateWithData(data, format as CFString, 1, nil)!
+    CGImageDestinationAddImage(dest, g.makeImage()!, nil)
+    precondition(CGImageDestinationFinalize(dest))
+    return data as Data
+}
+func sync(_ n: Int) -> Data { Data([21,14,7,0].map { UInt8((n >> $0) & 127) }) }
+func id3(_ picture: Data, _ version: UInt8) -> Data {
+    let data = Data([0]) + text("image/jpeg") + Data([0,3,0]) + picture
+    let size = version == 4 ? sync(data.count) : be(UInt32(data.count))
+    let frame = text("APIC") + size + Data([0,0]) + data
+    return text("ID3") + Data([version, 0, 0]) + sync(frame.count) + frame
+}
+func chunk(_ key: String, _ content: Data) -> Data {
+    text(key) + le(UInt32(content.count)) + content + Data(repeating: 0, count: content.count % 2)
+}
+func wave(_ tag: Data? = nil) -> Data {
+    let fmt = Data([1,0,2,0]) + le(UInt32(44100)) + le(UInt32(176400)) + Data([4,0,16,0])
+    var data = text("WAVE") + chunk("fmt ", fmt) + chunk("data", Data(repeating: 0, count: 44100*4))
+    if let tag { data += chunk("id3 ", tag) }
+    return chunk("RIFF", data)
+}
+func inspectTags() throws {
+    let jpeg = image(23)
+    let d = temp.appendingPathComponent("t.dsf")
+    let w = temp.appendingPathComponent("t.wav")
+    let f = temp.appendingPathComponent("t.dff")
+    let header = text("DSD ") + Data(repeating: 0, count: 16) + le(UInt64(92)) + Data(repeating: 0, count: 64)
+    try (header + id3(jpeg, 4)).write(to: d)
+    try wave(id3(jpeg, 3)).write(to: w)
+    let body = id3(jpeg, 3)
+    let riff = text("FRM8") + be(UInt64(body.count + 16)) + text("DSD ") + text("ID3 ") + be(UInt64(body.count))
+    try (riff + body).write(to: f)
+    for path in [d, w, f] { precondition(TrackParser.embedded(path) == jpeg) }
+    try (header + id3(jpeg, 4).dropLast()).write(to: d)
+    precondition(TrackParser.embedded(d) == nil)
+    try (text("DSD ") + Data(repeating: 255, count: 24)).write(to: d)
+    precondition(TrackParser.embedded(d) == nil)
+}
+func exercise() throws {
+    try inspectTags()
+    let cover = root.appendingPathComponent("cover.jpg")
+    let cd1 = root.appendingPathComponent("CD1")
+    let cd2 = root.appendingPathComponent("CD2")
+    for (n, d) in [cd1, cd2].enumerated() {
+        try mkdir(d)
+        try wave().write(to: d.appendingPathComponent("01.wav"))
+        let cue = "TITLE \"两岸与潮声 CD\(n+1)\"\nFILE \"01.wav\" WAVE\nTRACK 01 AUDIO\nINDEX 01 00:00:00\n"
+        try text(cue).write(to: d.appendingPathComponent("tracks.cue"))
+    }
+    try image(31).write(to: cover)
+    try image(22).write(to: cd2.appendingPathComponent("folder.jpg"))
+    let index = LibraryIndex()
+    index.open(temp)
+    let scan = ScanJob(index) { _,_ in }
+    scan.run([root.path])
+    let songs = index.snapshot().sorted { $0.disc < $1.disc }
+    precondition(songs.count == 2 && songs.map(\.disc) == [1,2])
+    let a = songs[0], b = songs[1]
+    precondition(a.albumID == b.albumID && a.album == "两岸与潮声")
+    precondition(a.id != b.id && a.id == a.path + "#cue:1" && a.number == 1)
+    precondition(a.artworkID != b.artworkID && a.albumCoverTrack.artworkID == b.albumCoverTrack.artworkID)
+    let cache = LibraryArtwork(directory: temp)
+    func width(_ track: Track, from: URL = root, via: LibraryArtwork = cache) -> Int? {
+        var done = false
+        var answer: Int?
+        via.get(track, localOnly: false, roots: [from.path]) { im in
+            if let im { answer = Int(im.size.width) }
+            done = true
+        }
+        let until = Date(timeIntervalSinceNow: 4)
+        while !done && Date() < until { RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.01)) }
+        withExtendedLifetime(via) {}
+        precondition(done)
+        return answer
+    }
+    let scoped = LibraryArtwork(directory: temp.appendingPathComponent("private"))
+    precondition(width(a, from: cd1, via: scoped) == nil)
+    precondition(width(a) == 31 && width(b) == 22 && width(b.albumCoverTrack) == 31)
+    try image(39, "public.png").write(to: cover, options: .atomic)
+    let refresh = ScanJob(index) { _,_ in }
+    refresh.run([root.path])
+    cache.clear(refresh.invalidated)
+    precondition(width(a) == 39 && width(b) == 22 && width(b.albumCoverTrack) == 39)
+    try fm.removeItem(at: cover)
+    try fm.createSymbolicLink(at: cover, withDestinationURL: cd2.appendingPathComponent("folder.jpg"))
+    let symlink = ScanJob(index) { _,_ in }
+    symlink.run([root.path])
+    cache.clear(symlink.invalidated)
+    precondition(width(a) == nil)
+    // Legacy tags normalize even without a mounted disc.
+    for (i,t) in songs.enumerated() {
+        var old = t
+        old.album += " (Disc \(i+1))"
+        old.albumID = old.path + old.album
+        old.setArtwork = nil
+        index.save(old.path, IndexEntry(version: "legacy", tracks: [old]))
+    }
+    index.flush()
+    try fm.removeItem(at: root)
+    let restored = LibraryIndex()
+    restored.open(temp)
+    let loaded = restored.snapshot()
+    precondition(loaded.count == 2 && loaded.allSatisfy { $0.albumID == a.albumID })
+    var version = [a]
+    version[0].album = "两岸与潮声 [Remaster] CD1"
+    version[0].setArtwork = nil
+    TrackParser.organizeDiscs(&version)
+    precondition(version[0].album != a.album && version[0].albumID != a.albumID)
+}
+try exercise()
+print("Album tests passed: CUE, multi-disc grouping, legacy cache, shared and per-disc artwork, refresh, scopes, symlinks and WAV/DSF/DFF APIC.")

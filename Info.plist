@@ -1,23 +1,65 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<plist version="1.0"><dict>
-<key>CFBundleExecutable</key><string>Tingyu</string>
-<key>CFBundleIdentifier</key><string>app.tingyu.privateplayer</string>
-<key>CFBundleDisplayName</key><string>听屿</string>
-<key>CFBundleName</key><string>听屿</string>
-<key>CFBundlePackageType</key><string>APPL</string>
-<key>CFBundleVersion</key><string>5</string>
-<key>CFBundleShortVersionString</key><string>1.2</string>
-<key>CFBundleIconFile</key><string>Mist</string>
-<key>LSMinimumSystemVersion</key><string>14.0</string>
-<key>NSHighResolutionCapable</key><true/>
-<key>NSPrincipalClass</key><string>NSApplication</string>
-<key>NSLocalNetworkUsageDescription</key><string>用于连接你选择的局域网音乐目录。</string>
-<key>NSNetworkVolumesUsageDescription</key><string>读取你选择的共享音乐目录，索引保存在本机。</string>
-<key>NSRemovableVolumesUsageDescription</key><string>读取你选择的音乐文件。</string>
-<key>CFBundleDevelopmentRegion</key><string>zh_CN</string>
-<key>CFBundleLocalizations</key><array><string>zh-Hans</string></array>
-<key>CFBundleDocumentTypes</key><array><dict>
-<key>CFBundleTypeName</key><string>音乐文件</string><key>CFBundleTypeRole</key><string>Viewer</string><key>LSHandlerRank</key><string>Alternate</string>
-<key>CFBundleTypeExtensions</key><array><string>flac</string><string>m4a</string><string>wav</string><string>mp3</string><string>aiff</string><string>aif</string><string>ape</string><string>dsf</string><string>dff</string><string>cue</string><string>aac</string></array>
-</dict></array></dict></plist>
+<plist version="1.0">
+<dict>
+	<key>CFBundleDevelopmentRegion</key>
+	<string>zh_CN</string>
+	<key>CFBundleDisplayName</key>
+	<string>听屿</string>
+	<key>CFBundleDocumentTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleTypeExtensions</key>
+			<array>
+				<string>flac</string>
+				<string>m4a</string>
+				<string>wav</string>
+				<string>mp3</string>
+				<string>aiff</string>
+				<string>aif</string>
+				<string>ape</string>
+				<string>dsf</string>
+				<string>dff</string>
+				<string>cue</string>
+				<string>aac</string>
+			</array>
+			<key>CFBundleTypeName</key>
+			<string>音乐文件</string>
+			<key>CFBundleTypeRole</key>
+			<string>Viewer</string>
+			<key>LSHandlerRank</key>
+			<string>Alternate</string>
+		</dict>
+	</array>
+	<key>CFBundleExecutable</key>
+	<string>Tingyu</string>
+	<key>CFBundleIconFile</key>
+	<string>Mist</string>
+	<key>CFBundleIdentifier</key>
+	<string>app.tingyu.privateplayer</string>
+	<key>CFBundleLocalizations</key>
+	<array>
+		<string>zh-Hans</string>
+	</array>
+	<key>CFBundleName</key>
+	<string>听屿</string>
+	<key>CFBundlePackageType</key>
+	<string>APPL</string>
+	<key>CFBundleShortVersionString</key>
+	<string>1.3</string>
+	<key>CFBundleVersion</key>
+	<string>6</string>
+	<key>LSMinimumSystemVersion</key>
+	<string>14.0</string>
+	<key>NSHighResolutionCapable</key>
+	<true/>
+	<key>NSLocalNetworkUsageDescription</key>
+	<string>用于连接你选择的局域网音乐目录。</string>
+	<key>NSNetworkVolumesUsageDescription</key>
+	<string>读取你选择的共享音乐目录，索引保存在本机。</string>
+	<key>NSPrincipalClass</key>
+	<string>NSApplication</string>
+	<key>NSRemovableVolumesUsageDescription</key>
+	<string>读取你选择的音乐文件。</string>
+</dict>
+</plist>

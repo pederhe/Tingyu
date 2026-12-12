@@ -22,11 +22,35 @@
             var timeout = 0
             func wait(_ cond: @escaping () -> Bool, _ run: @escaping () -> Void) {
                 timeout += 1
-                if timeout > 450 { fatalError("timeout \(self.library.status) \(self.catalog.display.count)") }
+                if timeout > 1200 { fatalError("timeout \(self.library.status) \(self.catalog.display.count)") }
                 if cond() { run() } else { delay(0.02) { wait(cond, run) } }
             }
             let t0 = ProcessInfo.processInfo.systemUptime
             print("ready \(t0-began)")
+            checkAlbums()
+            if env["CHECK_DISCS"] != nil {
+                wait({ !self.library.scanning && self.catalog.display.count == 32 }) {
+                    precondition(self.catalog.albums.count == 1)
+                    self.prefs.style = 1
+                    self.applyAppearance()
+                    let album = self.catalog.albums[0]
+                    precondition(album.discs.map { $0.range.count } == [16,16])
+                    let cover = album.first.albumCoverTrack
+                    let keys = [cover,album.songs[0],album.songs[16]]
+                    keys.forEach { _ = self.art($0) }
+                    wait({ keys.allSatisfy { self.art($0) != nil } }) {
+                        snap("wall")
+                        self.viewAlbum(album)
+                        snap("double")
+                        self.scroll.contentView.scroll(to: P(x: 0, y: 885))
+                        self.scroll.reflectScrolledClipView(self.scroll.contentView)
+                        snap("second")
+                        print("Two discs, 16 + 16, shared and per-disc pictures decoded. No playback.")
+                        NSApp.terminate(nil)
+                    }
+                }
+                return true
+            }
             if let directory = env["DOP_INDEX"] {
                 self.library.add([URL(fileURLWithPath: directory, isDirectory: true)])
                 wait({ !self.library.scanning && self.catalog.display.count == 3 }) {

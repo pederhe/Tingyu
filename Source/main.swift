@@ -324,7 +324,7 @@ extension Player {
             scroll.frame = R(x: left + treeW, y: sy, width: max(1, w - left - treeW - 34), height: sh)
             page.setFrameSize(NSSize(width: scroll.frame.width, height: max(page.frame.height, sh)))
             let lines = CGFloat((catalog.albums.count + cols - 1) / cols)
-            let ph = albums ? lines * (tile + 79) + 8 : rowTop + CGFloat(selected.count) * 52 + 12
+            let ph = albums ? lines * (tile + 79) + 8 : rowTop + CGFloat(selected.count) * 52 + discHeaderHeight + 12
             page.setFrameSize(NSSize(width: scroll.frame.width, height: max(sh, ph)))
         }
         if mini {

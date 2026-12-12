@@ -125,7 +125,7 @@ extension Player {
 
     func albumMenu(_ a: Album) {
         guard !a.songs.isEmpty else { return }
-        let songs = section == 2 ? a.songs : a.songs.sorted(by: trackOrder)
+        let songs = section == 2 || !a.versions.isEmpty ? a.songs : a.songs.sorted(by: trackOrder)
         let menu = NSMenu()
         menu.option("播放全部") { self.play(songs, 0) }
         menu.option("接下来播放") { self.enqueue(songs, next: true) }
@@ -133,6 +133,7 @@ extension Player {
         menu.sep()
         menu.sub("添加到歌单", playlistMenu(songs))
         menu.option("在访达中显示") { self.revealSong(a.first) }
+        organizationMenu(a, menu)
         menu.show()
     }
 

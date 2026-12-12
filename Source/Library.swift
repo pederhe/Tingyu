@@ -23,6 +23,20 @@ struct Track: Codable {
     var albumArtist: String
     var disc: Int
     var year: Int
+    // nil for a normal album, false for a disc, true only in an album-wall
+    // request. Old JSON rows omit this field. Album grouping and audio IDs
+    // stay independent of the cover used by the current view.
+    fileprivate var setArtwork: Bool?
+    var artworkID: String {
+        guard let setArtwork else { return albumID }
+        return albumID + "\u{1e}" + (setArtwork ? "set" : "disc\(disc)")
+    }
+    var albumCoverTrack: Track {
+        guard setArtwork != nil else { return self }
+        var copy = self
+        copy.setArtwork = true
+        return copy
+    }
 
     init(
         path: String, title: String, artist: String, album: String, format: String, rate: Double, bits: Int,
@@ -96,7 +110,9 @@ private final class LibraryIndex {
                     let data = Data(
                         bytesNoCopy: UnsafeMutableRawPointer(mutating: raw), count: Int(sqlite3_column_bytes(query, 2)),
                         deallocator: .none)
-                    if let value = try? decoder.decode([Track].self, from: data) {
+                    if var value = try? decoder.decode([Track].self, from: data) {
+                        // Group existing 1.2 entries while offline, with no new audio I/O.
+                        TrackParser.organizeDiscs(&value)
                         files[String(cString: name)] = IndexEntry(version: String(cString: stamp), tracks: value)
                     }
                 }
@@ -170,10 +186,35 @@ private enum TrackParser {
         "flac", "m4a", "mp3", "wav", "wave", "aif", "aiff", "aifc", "aac", "caf", "ape", "dsf", "dff", "alac",
     ]
     static let pictureExtensions: Set<String> = ["jpg", "jpeg", "png", "webp", "heic"]
-    static let namedArt = ["cover", "folder", "front", "album", "artwork", "封面", "专辑封面"]
+    static let namedArt = ["cover", "folder", "front", "album", "albumart", "artwork", "封面", "专辑封面"]
     static let timeExp = try! NSRegularExpression(pattern: #"^([0-9]+):([0-9]{1,2}):([0-9]{1,2})"#)
     static let fileNumber = try! NSRegularExpression(pattern: #"^([0-9]{1,3})(?:[\s._、-]+)(.+)$"#)
-    static let discName = try! NSRegularExpression(pattern: #"(?i)^(?:cd|disc|disk)[\s_-]*([0-9]{1,2})$"#)
+    static let discName = try! NSRegularExpression(pattern: #"(?i)^(?:cd|disc|disk)[\s_-]*([0-9]{1,3})$"#)
+    private static let discSuffix = try! NSRegularExpression(
+        pattern: #"(?i)^(.+?)(?:[\s._:·–—-]+|[\s._:·–—-]*[\[(（【])\s*(?:cd|disc|disk)[\s_-]*([0-9]{1,3})\s*[\])）】]?$"#)
+    static func discFolder(_ name: String) -> Int? {
+        guard (3...16).contains(name.utf8.count), name.last?.isNumber == true,
+            let raw = match(discName, name)?.first, let n = Int(raw), n > 0 else { return nil }
+        return n
+    }
+    static func organizeDiscs(_ tracks: inout [Track]) {
+        guard tracks.first?.setArtwork == nil, let path = tracks.first?.path, let slash = path.lastIndex(of: "/") else { return }
+        let folder = path[..<slash]
+        guard folder.last?.isNumber == true, let base = folder.lastIndex(of: "/"),
+            let n = discFolder(String(folder[folder.index(after: base)...])) else { return }
+        let albumRoot = String(folder[..<base])
+        for i in tracks.indices {
+            // A CD folder is stronger evidence than a stale 1/1 disc tag.
+            // Strip only the matching disc suffix, never an edition/remaster label.
+            let name = tracks[i].album
+            if let parts = match(discSuffix, name), Int(parts[1]) == n, !clean(parts[0]).isEmpty {
+                tracks[i].album = clean(parts[0])
+            }
+            tracks[i].albumID = albumRoot + "\u{1f}" + tracks[i].album
+            tracks[i].disc = n
+            tracks[i].setArtwork = false
+        }
+    }
     static func match(_ re: NSRegularExpression, _ s: String) -> [String]? {
         let ns = s as NSString
         guard let m = re.firstMatch(in: s, range: NSRange(location: 0, length: ns.length)) else { return nil }
@@ -393,8 +434,8 @@ private enum TrackParser {
         }
         var folder = url.deletingLastPathComponent()
         var disc = meta.int(["discnumber", "disc"])
-        if let n = match(discName, folder.lastPathComponent)?.first {
-            if disc == 0 { disc = Int(n) ?? 1 }
+        if let n = discFolder(folder.lastPathComponent) {
+            disc = n
             folder = folder.deletingLastPathComponent()
         }
         let album = meta.tag["album"] ?? folder.lastPathComponent
@@ -407,7 +448,10 @@ private enum TrackParser {
     }
 
     static func embedded(_ url: URL) -> Data? {
-        if url.pathExtension.lowercased() == "flac", let d = flac(url, readingCover: true).1 { return d }
+        let ext = url.pathExtension.lowercased()
+        if ext == "flac", let d = flac(url, readingCover: true).1 { return d }
+        if ext == "dsf" || ext == "dff" { return AttachedPicture.load(url, ext: ext) }
+        if ext == "wav" || ext == "wave", let d = AttachedPicture.load(url, ext: ext) { return d }
         var f: AudioFileID?
         guard AudioFileOpenURL(url as CFURL, .readPermission, 0, &f) == noErr, let af = f else { return nil }
         defer { AudioFileClose(af) }
@@ -531,12 +575,92 @@ private enum TrackParser {
     }
 }
 
+// AudioFile does not expose artwork for DSD or some RIFF/ID3 files.
+// Follow metadata offsets only and never read a URL stored in a picture tag.
+private enum AttachedPicture {
+    static func load(_ url: URL, ext: String) -> Data? {
+        guard let file = try? FileHandle(forReadingFrom: url) else { return nil }
+        defer { try? file.close() }
+        guard let size = try? file.seekToEnd() else { return nil }
+        func read(_ offset: UInt64, _ length: Int) -> Data? {
+            guard offset <= size, UInt64(length) <= size - offset,
+                (try? file.seek(toOffset: offset)) != nil,
+                let d = try? file.read(upToCount: length), d.count == length else { return nil }
+            return d
+        }
+        func tag(_ offset: UInt64, _ length: UInt64) -> Data? {
+            guard length >= 10, let h = read(offset, 10), h.starts(with: "ID3".utf8),
+                h[3] == 3 || h[3] == 4, h[5] & 0xc0 == 0,
+                let n = number(h, at: 6, syncSafe: true), n > 10, n <= 32 * 1024 * 1024,
+                UInt64(n) <= length - 10, let frames = read(offset + 10, n) else { return nil }
+            return picture(frames, version: h[3])
+        }
+        if ext == "dsf" {
+            guard let h = read(0, 28), h.starts(with: "DSD ".utf8) else { return nil }
+            let offset = UInt64(littleEndian: h.withUnsafeBytes { $0.loadUnaligned(fromByteOffset: 20, as: UInt64.self) })
+            guard offset >= 92, offset < size else { return nil }
+            return tag(offset, size - offset)
+        }
+        let dff = ext == "dff"
+        guard let h = read(0, dff ? 16 : 12), h.starts(with: (dff ? "FRM8" : "RIFF").utf8),
+            h.suffix(4).elementsEqual((dff ? "DSD " : "WAVE").utf8) else { return nil }
+        var pos = UInt64(h.count)
+        for _ in 0..<128 {
+            guard let header = read(pos, dff ? 12 : 8) else { return nil }
+            let length: UInt64 = header.withUnsafeBytes {
+                dff ? UInt64(bigEndian: $0.loadUnaligned(fromByteOffset: 4, as: UInt64.self))
+                    : UInt64(UInt32(littleEndian: $0.loadUnaligned(fromByteOffset: 4, as: UInt32.self)))
+            }
+            pos += UInt64(header.count)
+            guard length <= size - pos else { return nil }
+            if header.starts(with: "id3 ".utf8) || header.starts(with: "ID3 ".utf8) { return tag(pos, length) }
+            pos += length + length % 2
+            if pos >= size { break }
+        }
+        return nil
+    }
+    private static func number(_ d: Data, at index: Int, syncSafe: Bool) -> Int? {
+        var n = 0
+        for byte in d[index..<(index + 4)] {
+            if syncSafe && byte >= 128 { return nil }
+            n = n * (syncSafe ? 128 : 256) + Int(byte)
+        }
+        return n
+    }
+    private static func picture(_ d: Data, version: UInt8) -> Data? {
+        var p = 0
+        var alternate: Range<Int>?
+        for _ in 0..<4096 {
+            guard p + 10 <= d.count, d[p] != 0,
+                let n = number(d, at: p + 4, syncSafe: version == 4), n > 0, n <= d.count - p - 10 else { break }
+            let start = p + 10, end = start + n
+            defer { p = end }
+            guard d[p..<(p + 4)].elementsEqual("APIC".utf8), d[p + 9] == 0, n > 6, d[start] <= 3,
+                let mimeEnd = d[(start + 1)..<end].firstIndex(of: 0), mimeEnd + 2 < end,
+                !d[(start + 1)..<mimeEnd].elementsEqual("-->".utf8) else { continue }
+            let utf16 = d[start] == 1 || d[start] == 2
+            var i = mimeEnd + 2
+            while i < end && (d[i] != 0 || (utf16 && (i + 1 >= end || d[i + 1] != 0))) {
+                i += utf16 ? 2 : 1
+            }
+            i += utf16 ? 2 : 1
+            guard i < end else { continue }
+            if d[mimeEnd + 1] == 3 { return d.subdata(in: i..<end) }
+            if alternate == nil { alternate = i..<end }
+        }
+        return alternate.map { d.subdata(in: $0) }
+    }
+}
+
 private final class LibraryArtwork {
     private let folder: URL
     private let cache = NSCache<NSString, NSImage>()
     private var missing = [String: Date]()
     private var inFlight = [String: [(NSImage?) -> Void]]()
-    private var pending = [(Track, Bool)]()
+    private var pending = [(Track, Bool, [String])]()
+    // Refresh may overlap a background thumbnail decode. Do not publish
+    // a stale answer or serve yesterday's JPEG after an invalidation.
+    private var retry = Set<String>()
     private var running = 0
     private let io = OperationQueue()
     init(directory: URL) {
@@ -567,44 +691,67 @@ private final class LibraryArtwork {
         for key in keys {
             cache.removeObject(forKey: key as NSString)
             missing[key] = nil
+            if inFlight[key] != nil { retry.insert(key) }
         }
         guard !keys.isEmpty else { return }
-        io.addOperation { [weak self] in
+        // Fence reads on this I/O queue only. No file removal on the UI thread.
+        io.addBarrierBlock { [weak self] in
             guard let self else { return }
             for key in keys { try? FileManager.default.removeItem(at: self.keyURL(key)) }
         }
     }
     func retryMissing() { missing.removeAll() }
-    private func load(_ track: Track, localOnly: Bool) -> CGImage? {
-        let file = keyURL(track.albumID)
-        if FileManager.default.fileExists(atPath: file.path), let image = Self.read(file) { return image }
+    private static func images(in directory: URL, roots: [String]) -> [URL] {
+        guard roots.contains(where: { directory.path == $0 || directory.path.hasPrefix($0 == "/" ? "/" : $0 + "/") }),
+            let properties = try? directory.resourceValues(forKeys: [.isDirectoryKey, .isSymbolicLinkKey]),
+            properties.isDirectory == true, properties.isSymbolicLink == false else { return [] }
+        let keys: Set<URLResourceKey> = [.isRegularFileKey, .isSymbolicLinkKey, .fileSizeKey]
+        let items = (try? FileManager.default.contentsOfDirectory(
+            at: directory, includingPropertiesForKeys: Array(keys), options: .skipsHiddenFiles)) ?? []
+        return items.filter {
+            guard TrackParser.pictureExtensions.contains($0.pathExtension.lowercased()),
+                let properties = try? $0.resourceValues(forKeys: keys), let size = properties.fileSize,
+                size > 0 && size <= 32 * 1024 * 1024 else { return false }
+            return properties.isRegularFile == true && properties.isSymbolicLink == false
+        }.sorted { $0.lastPathComponent < $1.lastPathComponent }
+    }
+    private static func preferred(_ images: [URL], extra: [String] = []) -> CGImage? {
+        for label in TrackParser.namedArt + extra {
+            for item in images where item.deletingPathExtension().lastPathComponent.lowercased() == label {
+                if let image = read(item) { return image }
+            }
+        }
+        return nil
+    }
+    private func load(_ track: Track, localOnly: Bool, roots: [String]) -> CGImage? {
+        let file = keyURL(track.artworkID)
+        let fm = FileManager.default
+        if fm.fileExists(atPath: file.path), let image = Self.read(file) { return image }
         guard !localOnly else { return nil }
         let url = URL(fileURLWithPath: track.path, isDirectory: false)
         let parent = url.deletingLastPathComponent()
-        let fm = FileManager.default
-        var full: CGImage?
-        let searchURLs =
-            (try? fm.contentsOfDirectory(
-                at: parent, includingPropertiesForKeys: [.isRegularFileKey, .isSymbolicLinkKey], options: .skipsHiddenFiles))?
-            .filter {
-                TrackParser.pictureExtensions.contains($0.pathExtension.lowercased())
-                    && (try? $0.resourceValues(forKeys: [.isSymbolicLinkKey]).isSymbolicLink) == false
-            } ?? []
-        // Prefer a user-supplied album image. Only consider a same-stem sidecar
-        // if no explicit album-level cover is present.
-        for label in TrackParser.namedArt + [url.deletingPathExtension().lastPathComponent.lowercased()] {
-            if let item = searchURLs.first(where: { $0.deletingPathExtension().lastPathComponent.lowercased() == label }),
-                let image = Self.read(item)
-            {
-                full = image
-                break
+        guard let props = try? url.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey]),
+            props.isRegularFile == true, props.isSymbolicLink == false else { return nil }
+        func sharedImage() -> CGImage? {
+            guard track.setArtwork != nil, TrackParser.discFolder(parent.lastPathComponent) != nil else { return nil }
+            let album = parent.deletingLastPathComponent()
+            let images = Self.images(in: album, roots: roots)
+            return Self.preferred(images, extra: [album.lastPathComponent.lowercased(), track.album.lowercased()])
+        }
+        // The album wall prefers the box cover. During playback the disc's
+        // own cover or embedded image wins. Only CD folders can look up one level.
+        var full = track.setArtwork == true ? sharedImage() : nil
+        if full == nil {
+            let images = Self.images(in: parent, roots: roots)
+            full = Self.preferred(images, extra: [url.deletingPathExtension().lastPathComponent.lowercased(),
+                                                 track.album.lowercased()])
+            if full == nil, let data = TrackParser.embedded(url), data.count <= 32 * 1024 * 1024 {
+                full = Self.thumbnail(
+                    CGImageSourceCreateWithData(data as CFData, [kCGImageSourceShouldCache: false] as CFDictionary))
             }
+            if full == nil && track.setArtwork == false { full = sharedImage() }
+            if full == nil, images.count == 1 { full = Self.read(images[0]) }
         }
-        if full == nil, let data = TrackParser.embedded(url), data.count <= 32 * 1024 * 1024 {
-            full = Self.thumbnail(
-                CGImageSourceCreateWithData(data as CFData, [kCGImageSourceShouldCache: false] as CFDictionary))
-        }
-        if full == nil, searchURLs.count == 1 { full = Self.read(searchURLs[0]) }
         guard let image = full else { return nil }
         try? fm.createDirectory(at: folder, withIntermediateDirectories: true)
         if let data = CFDataCreateMutable(nil, 0),
@@ -615,9 +762,9 @@ private final class LibraryArtwork {
         }
         return image
     }
-    func cached(_ track: Track) -> NSImage? { cache.object(forKey: track.albumID as NSString) }
-    func get(_ track: Track, localOnly: Bool, completion: @escaping (NSImage?) -> Void) {
-        let key = track.albumID
+    func cached(_ track: Track) -> NSImage? { cache.object(forKey: track.artworkID as NSString) }
+    func get(_ track: Track, localOnly: Bool, roots: [String], completion: @escaping (NSImage?) -> Void) {
+        let key = track.artworkID
         if let existing = cached(track) {
             DispatchQueue.main.async { completion(existing) }
             return
@@ -628,9 +775,9 @@ private final class LibraryArtwork {
         }
         if inFlight[key] != nil {
             inFlight[key]?.append(completion)
-            if let i = pending.firstIndex(where: { $0.0.albumID == key }) {
+            if let i = pending.firstIndex(where: { $0.0.artworkID == key }) {
                 pending.remove(at: i)
-                pending.append((track, localOnly))
+                pending.append((track, localOnly, roots))
             }
             return
         }
@@ -638,21 +785,28 @@ private final class LibraryArtwork {
         // Evict old *queued* requests rather than dropping the visible ones.
         if pending.count >= 64 {
             let old = pending.removeFirst()
-            let callbacks = inFlight.removeValue(forKey: old.0.albumID) ?? []
+            retry.remove(old.0.artworkID)
+            let callbacks = inFlight.removeValue(forKey: old.0.artworkID) ?? []
             DispatchQueue.main.async { for callback in callbacks { callback(nil) } }
         }
         inFlight[key] = [completion]
-        pending.append((track, localOnly))
+        pending.append((track, localOnly, roots))
         startNext()
     }
     private func startNext() {
-        guard running < 3, let (track, localOnly) = pending.popLast() else { return }
+        guard running < 3, let (track, localOnly, roots) = pending.popLast() else { return }
         running += 1
-        let key = track.albumID
+        let key = track.artworkID
         io.addOperation { [weak self] in
             guard let self else { return }
-            let image = autoreleasepool { self.load(track, localOnly: localOnly) }
+            let image = autoreleasepool { self.load(track, localOnly: localOnly, roots: roots) }
             DispatchQueue.main.async {
+                if self.retry.remove(key) != nil {
+                    self.running -= 1
+                    self.pending.append((track, localOnly, roots))
+                    self.startNext()
+                    return
+                }
                 let value = image.map { NSImage(cgImage: $0, size: NSSize(width: $0.width, height: $0.height)) }
                 if let item = value, let image {
                     self.cache.setObject(item, forKey: key as NSString, cost: image.bytesPerRow * image.height)
@@ -732,7 +886,13 @@ private final class ScanJob {
         else { return nil }
         return String(size) + "/" + String(changed.timeIntervalSince1970.bitPattern)
     }
-    private func inspect(_ url: URL, _ cue: [TrackParser.Cue], _ suffix: String, _ force: Bool = false) {
+    private func invalidate(_ tracks: [Track]) {
+        for t in tracks {
+            invalidated.insert(t.artworkID)
+            invalidated.insert(t.albumCoverTrack.artworkID)
+        }
+    }
+    private func inspect(_ url: URL, _ cue: [TrackParser.Cue], _ suffix: String, shared: String = "") {
         notify()
         guard !stopped else { return }
         let path = url.path
@@ -743,8 +903,15 @@ private final class ScanJob {
             missing.insert(root)
             return
         }
-        let version = fileStamp + suffix
-        guard force || old?.version != version else { return }
+        let audioStamp = fileStamp + suffix
+        let version = audioStamp + shared
+        guard old?.version != version else { return }
+        // A changed box cover does not warrant opening each audio file again.
+        if let old, old.version.prefix(while: { $0 != ":" }) == audioStamp {
+            invalidate(old.tracks)
+            index.save(path, IndexEntry(version: version, tracks: old.tracks))
+            return
+        }
         if lowImpact {
             Thread.sleep(forTimeInterval: 0.03)
             if stopped { return }
@@ -753,17 +920,18 @@ private final class ScanJob {
             skipped += 1
             return
         }
-        let updated = TrackParser.split(base, cues: cue)
-        if let prior = old?.tracks.first?.albumID {
-            invalidated.insert(prior)
-            invalidated.insert(updated[0].albumID)
+        var updated = TrackParser.split(base, cues: cue)
+        TrackParser.organizeDiscs(&updated)
+        if let old {
+            invalidate(old.tracks)
+            invalidate(updated)
         }
         index.save(path, IndexEntry(version: version, tracks: updated))
         dirty += 1
     }
     // Read only trees explicitly selected by the user. In particular never
     // traverse package contents, directory symlinks, or CUE path references.
-    private func folder(_ dir: URL) -> [URL] {
+    private func folder(_ dir: URL, shared: String) -> [(URL, String)] {
         if lowImpact {
             Thread.sleep(forTimeInterval: 0.015)
             if stopped { return [] }
@@ -801,7 +969,20 @@ private final class ScanJob {
                 related.append(item.lastPathComponent + (stamp(item) ?? ""))
             }
         }
-        guard !audio.isEmpty else { return dirs }
+        // Reuse this enumeration for CD1, CD2, etc. The signature stops
+        // after one level and never requires a walk above the selected root.
+        var parentStamp: String?
+        let children = dirs.map { folder -> (URL, String) in
+            guard !related.isEmpty, TrackParser.discFolder(folder.lastPathComponent) != nil else {
+                return (folder, "")
+            }
+            if parentStamp == nil {
+                let data = Data(related.sorted().joined(separator: "\u{1f}").utf8)
+                parentStamp = ":" + SHA256.hash(data: data).description.suffix(24)
+            }
+            return (folder, parentStamp ?? "")
+        }
+        guard !audio.isEmpty else { return children }
         let suffix =
             related.isEmpty
             ? "" : String(SHA256.hash(data: Data(related.sorted().joined(separator: "\u{1f}").utf8)).description.suffix(24))
@@ -812,9 +993,9 @@ private final class ScanJob {
         }
         for item in audio {
             if stopped { break }
-            autoreleasepool { inspect(item, split[item.path] ?? [], suffix) }
+            autoreleasepool { inspect(item, split[item.path] ?? [], suffix, shared: shared) }
         }
-        return dirs
+        return children
     }
     private func visit(_ path: String) {
         root = path
@@ -824,9 +1005,9 @@ private final class ScanJob {
             return
         }
         if props.isDirectory == true {
-            var stack = [location.appendingPathComponent("", isDirectory: true)]
-            while let dir = stack.popLast(), !stopped {
-                let children = autoreleasepool { folder(dir) }
+            var stack = [(location.appendingPathComponent("", isDirectory: true), "")]
+            while let (dir, shared) = stack.popLast(), !stopped {
+                let children = autoreleasepool { folder(dir, shared: shared) }
                 stack.append(contentsOf: children)
             }
         } else if location.pathExtension.lowercased() == "cue" {
@@ -1061,7 +1242,7 @@ final class Library {
     }
     func art(_ track: Track, completion: @escaping (NSImage?) -> Void) {
         let local = offline.contains { $0 == track.path || track.path.hasPrefix($0 + "/") }
-        thumbs.get(track, localOnly: local, completion: completion)
+        thumbs.get(track, localOnly: local, roots: roots, completion: completion)
     }
     func cachedArt(_ track: Track) -> NSImage? { thumbs.cached(track) }
 }
