@@ -1,0 +1,49 @@
+# macOS, Xcode and local builds
+.DS_Store
+._*
+*.xcuserstate
+xcuserdata/
+DerivedData/
+.build/
+*.app/
+*.dSYM/
+*.o
+/build/
+/build-tests.*/
+/benchbuild/
+/check[0-9]*/
+/release*/
+/ffbuild/
+/.sign.*/
+/Tests/DoPHAL/offline.*/
+*.log
+*.zip
+*.dmg
+
+# Local settings, device state and credentials
+.env
+.env.*
+*.pem
+*.p12
+*.key
+Settings.json
+sources.json
+*.sqlite
+*.sqlite-*
+Artwork/
+
+# Keep personal music out of Git. The bundled demos are synthetic.
+*.[Ff][Ll][Aa][Cc]
+*.[Ww][Aa][Vv]
+*.[Aa][Ii][Ff]*
+*.[Dd][Ss][Ff]
+*.[Dd][Ff][Ff]
+*.[Aa][Pp][Ee]
+*.[Mm]4[Aa]
+*.[Mm][Pp]3
+*.[Aa][Aa][Cc]
+*.[Cc][Uu][Ee]
+*.iso
+!/Resources/Demo/Still in Bloom/Calla.flac
+!/Resources/Demo/余温/迟来的夏天.flac
+!/Resources/Demo/潮汐之间/远岸.flac

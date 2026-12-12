@@ -1,0 +1,174 @@
+import Foundation
+
+// Real playback engine and DSD reader, minimal library type. There is no
+// hardware, NAS, media service or real output device in this test program.
+struct Track {
+    var path: String
+    var id: String
+    var rate: Double
+    var duration: Double
+    var start: Double = 0
+    var format = "DSD"
+    var bits = 1
+}
+
+let scratch = URL(fileURLWithPath: CommandLine.arguments[1], isDirectory: true)
+let frameCount = 87319
+func makeTrack(_ carrier: Int) throws -> Track {
+    let file = scratch.appendingPathComponent("test-\(carrier).dsf")
+    let blocks = (frameCount + 2047) / 2048
+    func le<T: FixedWidthInteger>(_ value: T) -> Data { withUnsafeBytes(of: value.littleEndian) { Data($0) } }
+    var data = Data("DSD ".utf8) + le(UInt64(28)) + le(UInt64(92 + blocks * 8192)) + le(UInt64(0))
+    data += Data("fmt ".utf8) + le(UInt64(52))
+    for value: UInt32 in [1, 0, 2, 2, UInt32(carrier * 16), 8] { data += le(value) }
+    data += le(UInt64(frameCount * 16)) + le(UInt32(4096)) + le(UInt32(0))
+    data += Data("data".utf8) + le(UInt64(12 + blocks * 8192))
+    for block in 0..<blocks {
+        for right in [false, true] {
+            for i in 0..<2048 {
+                let j = block * 2048 + i
+                let sample = (right ? 0xAC83 + 61 * j : 0x1234 + 37 * j)
+                data.append(UInt8(truncatingIfNeeded: sample >> 8))
+                data.append(UInt8(truncatingIfNeeded: sample))
+            }
+        }
+    }
+    try data.write(to: file)
+    return Track(path: file.path, id: file.path, rate: Double(carrier * 16), duration: Double(frameCount) / Double(carrier))
+}
+
+func waitUntil(_ name: String, _ condition: () -> Bool) {
+    let limit = ProcessInfo.processInfo.systemUptime + 3
+    while !condition() {
+        if ProcessInfo.processInfo.systemUptime > limit { fatalError("Timed out waiting for " + name) }
+        RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.002))
+    }
+}
+let engine = AudioEngine()
+func finish() -> Stats {
+    engine.shutdown()
+    waitUntil("session release") { fakeStats().created == 1 && fakeStats().destroyed == 1 }
+    let stats = fakeStats()
+    precondition(stats.closed == 1 && stats.rejectedSamples == 0)
+    return stats
+}
+func assertNoPCM(_ s: Stats) {
+    precondition(s.pcmConfigs == 0 && s.pcmReaders == 0 && s.pcmWrites == 0)
+}
+
+let devices = AudioEngine.devices()
+precondition(devices.count == 2 && devices[0].supportsDoP && !devices[1].supportsDoP)
+let normal = try makeTrack(176400)
+let pcm = Track(path: "fake.wav", id: "p", rate: 44100, duration: 512 / 44100.0, format: "WAV", bits: 16)
+engine.onTransition = { _ in fatalError("DoP must not share a PCM session") }
+engine.nextTrack = { pcm }
+
+func checkDirect(_ track: Track, offset: Int, expected: Int) {
+    let carrier = track.rate / 16
+    let skip = Int((track.start * carrier).rounded()) + offset
+    fakeReset(UInt64(skip), 0, 0, false, false)
+    var events = [String]()
+    engine.play(track, from: Double(offset) / carrier, uid: "fake-usb", exclusive: true, match: false, dop: true,
+        onStart: { name, rate, exclusive in
+            precondition(Thread.isMainThread && name == "DX5 II" && rate == carrier && exclusive)
+            events.append("start")
+        }, onEnd: { error in
+            precondition(Thread.isMainThread && error == nil)
+            events.append("end")
+        })
+    waitUntil("direct completion") { events.last == "end" }
+    precondition(events == ["start", "end"])
+    precondition(abs(engine.position - Double(offset + expected) / carrier) < 1e-8)
+    let stats = finish()
+    assertNoPCM(stats)
+    precondition(stats.rate == carrier && stats.opened == 1 && stats.started == 1)
+    precondition(stats.frames == expected && stats.played == expected && stats.gains == 0)
+}
+checkDirect(normal, offset: 0, expected: frameCount)
+checkDirect(try makeTrack(352800), offset: 2051, expected: frameCount - 2051)
+checkDirect(try makeTrack(705600), offset: frameCount - 1, expected: 1)
+var cue = normal
+cue.start = 3721 / 176400.0
+cue.id = cue.path + "#cue:2"
+cue.duration = 33982 / 176400.0
+checkDirect(cue, offset: 111, expected: 33982 - 111)
+
+func checkFailure(_ track: Track, uid: String = "fake-usb", exclusive: Bool = true,
+                  offset: Double = 0, open: Int32 = 0, begin: Int32 = 0, failWrite: Bool = false,
+                  beforeRoute: Bool = false) {
+    fakeReset(0, open, begin, false, failWrite)
+    var reason: String?
+    engine.play(track, from: offset, uid: uid, exclusive: exclusive, match: true, dop: true,
+        onStart: { _, _, _ in fatalError("Failed route unexpectedly started") },
+        onEnd: { error in
+            precondition(reason == nil && error?.isEmpty == false)
+            reason = error
+        })
+    waitUntil("failure callback") { reason != nil }
+    let s = finish()
+    assertNoPCM(s)
+    if beforeRoute { precondition(s.opened == 0) }
+    precondition(s.started == (begin == 0 ? 0 : 1))
+    if begin == 0 { precondition(s.frames == 0) }
+}
+checkFailure(normal, uid: "", beforeRoute: true)
+checkFailure(normal, uid: "missing", beforeRoute: true)
+checkFailure(normal, uid: "other")
+checkFailure(normal, exclusive: false, beforeRoute: true)
+checkFailure(normal, offset: normal.duration, beforeRoute: true)
+var stale = normal
+stale.rate *= 2
+checkFailure(stale, beforeRoute: true)
+var missing = normal
+missing.path += ".missing.dsf"
+checkFailure(missing, beforeRoute: true)
+try Data("bad DSD header".utf8).write(to: URL(fileURLWithPath: missing.path))
+checkFailure(missing, beforeRoute: true)
+checkFailure(try makeTrack(1411200), beforeRoute: true)
+for code: Int32 in [1, 2, 3, 4, 5, 6] { checkFailure(normal, open: code) }
+checkFailure(normal, begin: 4)
+checkFailure(normal, failWrite: true)
+
+func checkStall(detach: Bool) {
+    fakeReset(103, 0, 0, true, false)
+    var started = false, ended = false
+    engine.play(normal, from: 103 / 176400.0, uid: "fake-usb", exclusive: true, match: true, dop: true,
+        onStart: { _, _, _ in started = true },
+        onEnd: { error in
+            precondition(detach && error?.isEmpty == false)
+            ended = true
+        })
+    waitUntil("held output") { started }
+    fakeAdvance(149)
+    precondition(abs(engine.position - 252 / 176400.0) < 1e-8)
+    engine.volume = 0.8
+    if detach {
+        fakeDisconnect()
+        waitUntil("lost route") { ended }
+    } else {
+        engine.stop()
+    }
+    let stats = finish()
+    assertNoPCM(stats)
+    precondition(stats.cancelled > 0 && stats.gains == 0 && stats.played == 149 && stats.frames < frameCount)
+    precondition(ended == detach)
+}
+checkStall(detach: false)
+checkStall(detach: true)
+checkDirect(normal, offset: 252, expected: frameCount - 252)
+
+// Same nominal metadata rate deliberately forces the PCM queue's media-type
+// guard to do the work. It must not decode a DSD track as the next PCM item.
+var next = normal
+next.rate = pcm.rate
+engine.nextTrack = { next }
+fakeReset(0, 0, 0, false, false)
+var started = false, ended = false
+engine.play(pcm, from: 0, uid: "fake-usb", exclusive: true, match: true, dop: true,
+    onStart: { _, rate, _ in precondition(rate == pcm.rate); started = true },
+    onEnd: { message in precondition(message == nil); ended = true })
+waitUntil("PCM boundary") { ended }
+let stats = finish()
+precondition(started && stats.opened == 0 && stats.pcmConfigs == 1 && stats.pcmReaders == 1 && stats.pcmWrites == 1)
+precondition(stats.frames == 512 && stats.gains > 0)
+print("Simulated playback passed: exact stereo words, DSD64/128/256 via DoP, seeks, CUE, rejection without fallback, cancellation, disconnect, PCM/DSD boundaries. No hardware used.")

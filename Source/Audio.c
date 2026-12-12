@@ -1,0 +1,633 @@
+// Tingyu - Core Audio device ownership and output. No Objective-C/Swift or I/O on
+// the real-time HAL render thread. Single producer, single consumer ring in frames.
+#include "Audio.h"
+#include <CoreAudio/CoreAudio.h>
+#include <AudioToolbox/AudioToolbox.h>
+#include <stdatomic.h>
+#include <math.h>
+#include <stdlib.h>
+#include <string.h>
+#include <unistd.h>
+#include <limits.h>
+#include <strings.h>
+
+static AudioObjectPropertyAddress address(AudioObjectPropertySelector prop) {
+    return (AudioObjectPropertyAddress){prop,kAudioObjectPropertyScopeGlobal,kAudioObjectPropertyElementMain};
+}
+static bool readValue(AudioObjectID d,AudioObjectPropertySelector prop,void *v,UInt32 size) {
+    AudioObjectPropertyAddress p=address(prop);
+    return AudioObjectGetPropertyData(d,&p,0,NULL,&size,v)==noErr;
+}
+static bool writeValue(AudioObjectID d,AudioObjectPropertySelector prop,void *v,UInt32 size) {
+    AudioObjectPropertyAddress p=address(prop);
+    return AudioObjectSetPropertyData(d,&p,0,NULL,size,v)==noErr;
+}
+static UInt32 readU32(uint32_t d,AudioObjectPropertySelector prop,UInt32 fallback) {
+    UInt32 value;
+    return readValue(d,prop,&value,sizeof(value)) ? value : fallback;
+}
+static pid_t owner(uint32_t d) {
+    pid_t value;
+    return readValue(d,kAudioDevicePropertyHogMode,&value,sizeof(value))?value:-2;
+}
+static void moveHog(uint32_t d, bool want) {
+    // Hog setters are TOGGLES on macOS. Never toggle somebody else's lock.
+    pid_t pid=owner(d);
+    if ((want && pid==-1) || (!want && pid==getpid())) {
+        pid_t value=want?getpid():-1;
+        writeValue(d,kAudioDevicePropertyHogMode,&value,sizeof(value));
+    }
+}
+static bool deviceString(uint32_t d,AudioObjectPropertySelector prop,char *dst,uint32_t n) {
+    CFStringRef value=NULL;
+    if (!readValue(d,prop,&value,sizeof(value)) || !value) return false;
+    bool ok=CFStringGetCString(value,dst,n,kCFStringEncodingUTF8);
+    CFRelease(value);
+    return ok;
+}
+static UInt32 channels(uint32_t d) {
+    AudioObjectPropertyAddress prop={kAudioDevicePropertyStreamConfiguration,
+                    kAudioObjectPropertyScopeOutput,kAudioObjectPropertyElementMain};
+    UInt32 size=0,n=0;
+    if (AudioObjectGetPropertyDataSize(d,&prop,0,NULL,&size)!=noErr || !size) return 0;
+    AudioBufferList *b=malloc(size);
+    if (!b) return 0;
+    if (AudioObjectGetPropertyData(d,&prop,0,NULL,&size,b)==noErr)
+        for (UInt32 i=0;i<b->mNumberBuffers;i++) n+=b->mBuffers[i].mNumberChannels;
+    free(b); return n;
+}
+uint32_t tyDevices(uint32_t *dst,uint32_t n) {
+    AudioObjectPropertyAddress p=address(kAudioHardwarePropertyDevices);
+    UInt32 size=0;
+    if (!n || AudioObjectGetPropertyDataSize(kAudioObjectSystemObject,&p,0,NULL,&size)!=noErr || !size) return 0;
+    AudioDeviceID *all=malloc(size);
+    if (!all) return 0;
+    uint32_t m=0;
+    if (!AudioObjectGetPropertyData(kAudioObjectSystemObject,&p,0,NULL,&size,all))
+        for (UInt32 i=0;i<size/sizeof(*all) && m<n;i++)
+            if (channels(all[i]) && readU32(all[i],kAudioDevicePropertyDeviceIsAlive,0)) dst[m++]=all[i];
+    free(all);return m;
+}
+uint32_t tyDefault(void) {
+    return readU32(kAudioObjectSystemObject,kAudioHardwarePropertyDefaultOutputDevice,kAudioObjectUnknown);
+}
+bool tyIdentity(uint32_t id,char *uid,char *name,uint32_t n) {
+    return id && deviceString(id,kAudioDevicePropertyDeviceUID,uid,n)
+           && deviceString(id,kAudioObjectPropertyName,name,n);
+}
+double tyRate(uint32_t d) {
+    double rate=0;
+    return readValue(d,kAudioDevicePropertyNominalSampleRate,&rate,sizeof(rate))?rate:0;
+}
+bool tySupports(uint32_t d,double rate) {
+    AudioObjectPropertyAddress a=address(kAudioDevicePropertyAvailableNominalSampleRates);
+    AudioValueRange rates[256];
+    UInt32 size=sizeof(rates);
+    if (AudioObjectGetPropertyData(d,&a,0,NULL,&size,rates)!=noErr) return false;
+    for(UInt32 i=0;i<size/sizeof(*rates);i++)
+        if (rates[i].mMinimum<=rate && rate<=rates[i].mMaximum) return true;
+    return false;
+}
+static bool switchRate(uint32_t d,double rate) {
+    if (fabs(tyRate(d)-rate)<0.1) return true;
+    if (!writeValue(d,kAudioDevicePropertyNominalSampleRate,&rate,sizeof(rate))) return false;
+    for (unsigned i=0;i<70;i++) {
+        usleep(10000);
+        if (fabs(tyRate(d)-rate)<0.1) {
+            // Allow the driver to republish its stream format before binding the AU.
+            usleep(45000); return true;
+        }
+    }
+    return false;
+}
+typedef struct {
+    AudioObjectID object;
+    AudioObjectPropertyAddress property;
+} TYWatch;
+
+typedef struct {
+    AudioStreamID stream;
+    AudioStreamBasicDescription physical, virtualFormat, carrier;
+    AudioDeviceIOProcID proc;
+    char uid[2048];
+    uint16_t *words;
+    uint32_t preamble, marker;
+    uint64_t epoch;
+    TYWatch watches[24];
+    unsigned watchCount;
+    _Atomic(bool) ready;
+} TYDoP;
+
+struct TYAudio {
+    AudioUnit au;
+    TYDoP *dop;
+    uint32_t device;
+    double oldRate,rate;
+    bool hog,needRestore,started;
+    float *ring;
+    uint32_t capacity,mask;
+    uint32_t tailMS;
+    float smooth;
+    _Atomic(float) gain;
+    _Atomic(bool) cancelled;
+    _Atomic(bool) formatFault;
+    _Atomic(uint64_t) head;
+    _Atomic(uint64_t) tail;
+};
+TYAudio *tyCreate(void) {
+    TYAudio *s=calloc(1,sizeof(*s));
+    if (!s) return NULL;
+    atomic_init(&s->cancelled,false);atomic_init(&s->formatFault,false);
+    atomic_init(&s->gain,0);atomic_init(&s->head,0);atomic_init(&s->tail,0);
+    return s;
+}
+void tyCancel(TYAudio *s) {atomic_store(&s->cancelled,true);}
+bool tyCancelled(TYAudio *s){return atomic_load(&s->cancelled);}
+void tyGain(TYAudio *s,float v) {atomic_store(&s->gain,fmaxf(0,fminf(v,1)));}
+uint64_t tyPlayed(TYAudio *s){return atomic_load(&s->head);}
+uint64_t tySubmitted(TYAudio *s){return atomic_load(&s->tail);}
+uint32_t tyTailMS(TYAudio *s){return s->tailMS;}
+uint32_t tySpace(TYAudio *s) {return s->capacity-(uint32_t)(tySubmitted(s)-tyPlayed(s));}
+void tyPut(TYAudio *s,const float *src,uint32_t frames) {
+    if (s->dop) return;
+    uint64_t tail=tySubmitted(s);
+    uint32_t i=tail&s->mask;
+    if (frames>tySpace(s)) return;
+    uint32_t n=s->capacity-i;if(n>frames)n=frames;
+    memcpy(s->ring+2*i,src,2*n*sizeof(float));
+    if (frames>n)memcpy(s->ring,src+2*n,2*(frames-n)*sizeof(float));
+    atomic_store_explicit(&s->tail,tail+frames,memory_order_release);
+}
+static OSStatus render(void *ctx,AudioUnitRenderActionFlags *flags,const AudioTimeStamp *ts,
+                       UInt32 bus,UInt32 n,AudioBufferList *io) {
+    (void)ts;(void)bus;
+    TYAudio *s=ctx;
+    uint64_t head=atomic_load_explicit(&s->head,memory_order_relaxed);
+    uint64_t end=atomic_load_explicit(&s->tail,memory_order_acquire);
+    UInt32 available=(UInt32)(end-head);
+    if(available>n)available=n;
+    if(atomic_load_explicit(&s->cancelled,memory_order_relaxed))available=0;
+    if(!io || io->mNumberBuffers!=2 || !io->mBuffers[0].mData || !io->mBuffers[1].mData ||
+       io->mBuffers[0].mDataByteSize<sizeof(float)*n || io->mBuffers[1].mDataByteSize<sizeof(float)*n){
+        atomic_store(&s->formatFault,true);
+        if(io)for(UInt32 ch=0;ch<io->mNumberBuffers;ch++)
+            if(io->mBuffers[ch].mData)memset(io->mBuffers[ch].mData,0,io->mBuffers[ch].mDataByteSize);
+        *flags|=kAudioUnitRenderAction_OutputIsSilence;return noErr;
+    }
+    float *left=io->mBuffers[0].mData,*right=io->mBuffers[1].mData;
+    float target=atomic_load_explicit(&s->gain,memory_order_relaxed);
+    float cur=s->smooth;
+    if(available) {
+        float step=(target-cur)/(float)available;
+        for(UInt32 j=0;j<available;j++){
+            const float *frame=s->ring+2*((head+j)&s->mask);
+            cur+=step;
+            left[j]=frame[0]*cur;right[j]=frame[1]*cur;
+        }
+        s->smooth=target;
+        atomic_store_explicit(&s->head,head+available,memory_order_release);
+    } else *flags|=kAudioUnitRenderAction_OutputIsSilence;
+    if(available<n) {
+        memset(left+available,0,sizeof(float)*(n-available));
+        memset(right+available,0,sizeof(float)*(n-available));
+    }
+    return noErr;
+}
+// DoP v1.1 uses the top 24 bits of each signed 32-bit sample. The physical
+// endpoint AND the format seen by the IOProc must agree: a float/mixing HAL
+// channel is not safe even when the DAC advertises the correct sample rate.
+static bool sameFormat(const AudioStreamBasicDescription *a,const AudioStreamBasicDescription *b) {
+    return a->mSampleRate==b->mSampleRate && a->mFormatID==b->mFormatID &&
+           a->mFormatFlags==b->mFormatFlags && a->mBytesPerPacket==b->mBytesPerPacket &&
+           a->mFramesPerPacket==b->mFramesPerPacket && a->mBytesPerFrame==b->mBytesPerFrame &&
+           a->mChannelsPerFrame==b->mChannelsPerFrame && a->mBitsPerChannel==b->mBitsPerChannel;
+}
+
+static bool dopRate(double rate) {
+    return rate==176400 || rate==352800 || rate==705600;
+}
+
+static bool dopDevice(AudioDeviceID d) {
+    char name[256],maker[256];
+    return d && readU32(d,kAudioDevicePropertyTransportType,0)==kAudioDeviceTransportTypeUSB &&
+           deviceString(d,kAudioObjectPropertyManufacturer,maker,sizeof(maker)) &&
+           deviceString(d,kAudioObjectPropertyName,name,sizeof(name)) &&
+           !strcasecmp(maker,"Topping") && !strcasecmp(name,"DX5 II");
+}
+
+static AudioStreamID outputStream(AudioDeviceID d) {
+    AudioObjectPropertyAddress a={kAudioDevicePropertyStreams,kAudioObjectPropertyScopeOutput,0};
+    AudioStreamID stream=0;
+    UInt32 n=0;
+    if (AudioObjectGetPropertyDataSize(d,&a,0,NULL,&n)!=noErr || n!=sizeof(stream) ||
+        AudioObjectGetPropertyData(d,&a,0,NULL,&n,&stream)!=noErr || n!=sizeof(stream)) return 0;
+    return stream;
+}
+
+static bool offers(AudioStreamID stream,AudioObjectPropertySelector selector,
+                   const AudioStreamBasicDescription *wanted) {
+    AudioStreamRangedDescription available[128];
+    AudioObjectPropertyAddress a=address(selector);
+    UInt32 size=sizeof(available);
+    if (AudioObjectGetPropertyData(stream,&a,0,NULL,&size,available)!=noErr || size>sizeof(available)) return false;
+    for (UInt32 i=0;i<size/sizeof(*available);i++) {
+        if (available[i].mSampleRateRange.mMinimum>wanted->mSampleRate ||
+            available[i].mSampleRateRange.mMaximum<wanted->mSampleRate) continue;
+        available[i].mFormat.mSampleRate=wanted->mSampleRate;
+        if (sameFormat(&available[i].mFormat,wanted)) return true;
+    }
+    return false;
+}
+
+static bool carrierFormat(AudioStreamID stream,double rate,AudioStreamBasicDescription *chosen) {
+    if (!stream || !dopRate(rate)) return false;
+    // Prefer native 32-bit containers. 24-bit left-aligned also carries the
+    // entire DoP frame; packed 3-byte and right-aligned variants are rejected.
+    for (UInt32 bits=32;bits>=24;bits-=8) {
+        AudioStreamBasicDescription f={
+            .mSampleRate=rate,.mFormatID=kAudioFormatLinearPCM,
+            .mFormatFlags=kAudioFormatFlagIsNonMixable|kAudioFormatFlagIsSignedInteger|
+                         kAudioFormatFlagsNativeEndian|
+                         (bits==32?kAudioFormatFlagIsPacked:kAudioFormatFlagIsAlignedHigh),
+            .mBytesPerPacket=8,.mFramesPerPacket=1,.mBytesPerFrame=8,
+            .mChannelsPerFrame=2,.mBitsPerChannel=bits
+        };
+        if (offers(stream,kAudioStreamPropertyAvailablePhysicalFormats,&f) &&
+            offers(stream,kAudioStreamPropertyAvailableVirtualFormats,&f)) {
+            *chosen=f;
+            return true;
+        }
+    }
+    return false;
+}
+
+bool tyCanDoP(uint32_t d,double rate) {
+    AudioStreamBasicDescription format;
+    return dopRate(rate) && dopDevice(d) && readU32(d,kAudioDevicePropertyDeviceIsAlive,0) &&
+           tySupports(d,rate) && carrierFormat(outputStream(d),rate,&format);
+}
+
+static bool matches(AudioStreamID stream,AudioObjectPropertySelector selector,
+                    const AudioStreamBasicDescription *f) {
+    AudioStreamBasicDescription now={0};
+    return readValue(stream,selector,&now,sizeof(now)) && sameFormat(&now,f);
+}
+
+static bool setFormat(TYAudio *s,AudioObjectPropertySelector selector,AudioStreamBasicDescription *f) {
+    AudioStreamID stream=s->dop->stream;
+    if (matches(stream,selector,f)) return true;
+    if (owner(s->device)!=getpid() || !writeValue(stream,selector,f,sizeof(*f))) return false;
+    for (int i=0;i<70;i++) {
+        usleep(10000);
+        if (matches(stream,selector,f)) return true;
+    }
+    return false;
+}
+
+// The listener touches no audio session pointers: queued notifications from a
+// disconnected device cannot access a disposed session. Only one DX5 II is in use.
+static _Atomic(uint64_t) dopEpoch=0;
+static OSStatus dopChanged(AudioObjectID object,UInt32 count,const AudioObjectPropertyAddress *props,void *ctx) {
+    (void)object;(void)count;(void)props;(void)ctx;
+    atomic_fetch_add_explicit(&dopEpoch,1,memory_order_relaxed);
+    return noErr;
+}
+
+static bool watchDoP(TYDoP *p,AudioObjectID id,AudioObjectPropertyAddress a) {
+    if (p->watchCount>=sizeof(p->watches)/sizeof(*p->watches) ||
+        AudioObjectAddPropertyListener(id,&a,dopChanged,NULL)!=noErr) return false;
+    p->watches[p->watchCount++]=(TYWatch){id,a};
+    return true;
+}
+
+// Never alter system or DAC volume. An unreadable, muted or attenuated endpoint
+// cannot be assumed to preserve the marker and payload (including per-channel gain).
+static bool unityGain(AudioDeviceID d,TYDoP *watch) {
+    const AudioObjectPropertySelector controls[]={
+        kAudioDevicePropertyVolumeScalar,kAudioDevicePropertyVolumeDecibels,
+        kAudioDevicePropertyMute,kAudioDevicePropertyProcessMute
+    };
+    for (UInt32 channel=0;channel<=2;channel++) {
+        for (unsigned i=0;i<sizeof(controls)/sizeof(*controls);i++) {
+            AudioObjectPropertyAddress a={controls[i],kAudioObjectPropertyScopeOutput,channel};
+            if (!AudioObjectHasProperty(d,&a)) continue;
+            if (watch && !watchDoP(watch,d,a)) return false;
+            union { Float32 gain; UInt32 mute; } v={0};
+            UInt32 size=sizeof(v);
+            if (AudioObjectGetPropertyData(d,&a,0,NULL,&size,&v)!=noErr || size!=sizeof(v)) return false;
+            if (a.mSelector==kAudioDevicePropertyVolumeScalar) {
+                if (v.gain!=1.0f) return false;
+            } else if (a.mSelector==kAudioDevicePropertyVolumeDecibels) {
+                if (v.gain!=0.0f) return false;
+            } else if (v.mute) return false;
+        }
+    }
+    return true;
+}
+
+static bool sameEndpoint(TYAudio *s) {
+    char actual[2048];
+    return readU32(s->device,kAudioDevicePropertyDeviceIsAlive,0) &&
+           deviceString(s->device,kAudioDevicePropertyDeviceUID,actual,sizeof(actual)) &&
+           !strcmp(s->dop->uid,actual) && outputStream(s->device)==s->dop->stream;
+}
+
+static int checkDoP(TYAudio *s) {
+    TYDoP *p=s->dop;
+    if (!sameEndpoint(s)) return 1;
+    if (owner(s->device)!=getpid()) return 2;
+    if (!unityGain(s->device,NULL)) return 6;
+    if (atomic_load(&s->formatFault) || tyRate(s->device)!=s->rate ||
+        !matches(p->stream,kAudioStreamPropertyPhysicalFormat,&p->carrier) ||
+        !matches(p->stream,kAudioStreamPropertyVirtualFormat,&p->carrier) ||
+        (p->watchCount && atomic_load(&dopEpoch)!=p->epoch)) return 4;
+    return 0;
+}
+
+uint32_t tyWriteDoP(TYAudio *s,const uint16_t *src,uint32_t frames) {
+    if (!s || !s->dop || !s->dop->words || !src || !frames || tyCancelled(s) ||
+        atomic_load(&s->formatFault) || frames>tySpace(s)) return 0;
+    uint64_t tail=tySubmitted(s);
+    uint32_t i=tail&s->mask;
+    uint32_t first=s->capacity-i;
+    if (first>frames) first=frames;
+    memcpy(s->dop->words+2*i,src,2*first*sizeof(uint16_t));
+    if (frames>first) memcpy(s->dop->words,src+2*first,2*(frames-first)*sizeof(uint16_t));
+    atomic_store_explicit(&s->tail,tail+frames,memory_order_release);
+    return frames;
+}
+
+static void zeroBuffers(AudioBufferList *io) {
+    if (io) for (UInt32 i=0;i<io->mNumberBuffers;i++)
+        if (io->mBuffers[i].mData) memset(io->mBuffers[i].mData,0,io->mBuffers[i].mDataByteSize);
+}
+
+static OSStatus renderDoP(AudioDeviceID d,const AudioTimeStamp *now,
+                          const AudioBufferList *input,const AudioTimeStamp *inputTime,
+                          AudioBufferList *io,const AudioTimeStamp *outputTime,void *ctx) {
+    (void)now;(void)input;(void)inputTime;(void)outputTime;
+    TYAudio *s=ctx;
+    TYDoP *p=s->dop;
+    if (d!=s->device || !io || io->mNumberBuffers!=1 || io->mBuffers[0].mNumberChannels!=2 ||
+        !io->mBuffers[0].mData || io->mBuffers[0].mDataByteSize%8 ||
+        atomic_load_explicit(&s->formatFault,memory_order_relaxed) ||
+        atomic_load_explicit(&dopEpoch,memory_order_relaxed)!=p->epoch) {
+        atomic_store(&s->formatFault,true);
+        zeroBuffers(io);
+        return noErr;
+    }
+    uint64_t head=atomic_load_explicit(&s->head,memory_order_relaxed);
+    uint64_t end=atomic_load_explicit(&s->tail,memory_order_acquire);
+    uint64_t initial=head;
+    bool send=atomic_load_explicit(&p->ready,memory_order_acquire) &&
+              !atomic_load_explicit(&s->cancelled,memory_order_relaxed);
+    uint32_t *out=io->mBuffers[0].mData;
+    UInt32 frames=io->mBuffers[0].mDataByteSize/8;
+    uint32_t marker=p->marker;
+    for (UInt32 j=0;j<frames;j++) {
+        // 0x69 is balanced DSD idle. Startup, underrun and normal stop must
+        // retain the marker phase, and none of these frames advance position.
+        uint32_t left=0x6969, right=0x6969;
+        if (p->preamble) p->preamble--;
+        else if (send && head<end) {
+            const uint16_t *source=p->words+2*(head&s->mask);
+            left=source[0];right=source[1];head++;
+        }
+        out[2*j]=marker|(left<<8);
+        out[2*j+1]=marker|(right<<8);
+        marker^=0xff000000u;
+    }
+    if (atomic_load_explicit(&dopEpoch,memory_order_relaxed)!=p->epoch) {
+        atomic_store(&s->formatFault,true);
+        zeroBuffers(io);
+        return noErr;
+    }
+    p->marker=marker;
+    if (head!=initial) atomic_store_explicit(&s->head,head,memory_order_release);
+    return noErr;
+}
+
+static int startDoP(TYAudio *s) {
+    TYDoP *p=s->dop;
+    AudioDeviceID d=s->device;
+    if (s->started || p->watchCount) return 3;
+    if (readU32(d,kAudioDevicePropertyDeviceIsRunningSomewhere,1)) return 2;
+    p->epoch=atomic_load(&dopEpoch);
+    if (!watchDoP(p,d,address(kAudioDevicePropertyNominalSampleRate)) ||
+        !watchDoP(p,d,address(kAudioDevicePropertyHogMode)) ||
+        !watchDoP(p,d,address(kAudioDevicePropertyDeviceIsAlive)) ||
+        !watchDoP(p,p->stream,address(kAudioStreamPropertyPhysicalFormat)) ||
+        !watchDoP(p,p->stream,address(kAudioStreamPropertyVirtualFormat))) return 4;
+    if (!unityGain(d,p)) return 6;
+    int result=checkDoP(s);
+    if (result || tyCancelled(s)) return result?result:1;
+    if (AudioDeviceStart(d,p->proc)!=noErr) return 3;
+    s->started=true;
+    result=checkDoP(s);
+    if (result || tyCancelled(s)) return result?result:1;
+    atomic_store_explicit(&p->ready,true,memory_order_release);
+    return 0;
+}
+
+static void closeDoP(TYAudio *s) {
+    TYDoP *p=s->dop;
+    if (p->proc) {
+        if (s->started) {
+            // tyCancel already requests DSD idle. Give it a bounded runway
+            // before stopping the stream, even for an explicit pause/seek.
+            if (!atomic_load(&s->formatFault)) usleep(25000);
+            AudioDeviceStop(s->device,p->proc);
+        }
+        AudioDeviceDestroyIOProcID(s->device,p->proc);
+        p->proc=NULL;
+    }
+    while (p->watchCount) {
+        TYWatch *w=&p->watches[--p->watchCount];
+        AudioObjectRemovePropertyListener(w->object,&w->property,dopChanged,NULL);
+    }
+    if (s->hog && owner(s->device)==getpid()) {
+        if (s->needRestore && sameEndpoint(s)) {
+            // Some drivers will not accept a simultaneous change of the
+            // nominal rate and the physical encoding. Retry separately.
+            bool physical=setFormat(s,kAudioStreamPropertyPhysicalFormat,&p->physical);
+            if (owner(s->device)==getpid() && tyRate(s->device)!=s->oldRate) {
+                switchRate(s->device,s->oldRate);
+                physical=false;
+            }
+            if (!physical) setFormat(s,kAudioStreamPropertyPhysicalFormat,&p->physical);
+            setFormat(s,kAudioStreamPropertyVirtualFormat,&p->virtualFormat);
+        }
+        moveHog(s->device,false);
+    }
+    s->hog=false;
+    s->started=false;
+}
+
+static void planBuffer(TYAudio *s) {
+    uint32_t target=(uint32_t)fmin(s->rate*5.,1048576.);
+    s->capacity=65536;
+    while (s->capacity<target) s->capacity*=2;
+    s->mask=s->capacity-1;
+    UInt32 lag=readU32(s->device,kAudioDevicePropertyBufferFrameSize,512)*2;
+    AudioObjectPropertyAddress pa={kAudioDevicePropertyLatency,kAudioObjectPropertyScopeOutput,kAudioObjectPropertyElementMain};
+    UInt32 ioLatency=0,bytes=sizeof(ioLatency);
+    if (!AudioObjectGetPropertyData(s->device,&pa,0,NULL,&bytes,&ioLatency)) lag+=ioLatency;
+    s->tailMS=(uint32_t)fmin(500.,fmax(45.,12.+ceil(1000.*lag/s->rate)));
+}
+
+int tyOpenDoP(TYAudio *s,uint32_t d,const char *uid,double rate) {
+    if (!s || !uid || !*uid || tyCancelled(s) || s->dop || s->au) return 1;
+    if (!dopDevice(d)) return 5;
+    if (!dopRate(rate) || !tySupports(d,rate)) return 4;
+    TYDoP *p=calloc(1,sizeof(*p));
+    if (!p) return 3;
+    s->dop=p;
+    s->device=d;
+    s->rate=rate;
+    p->stream=outputStream(d);
+    atomic_init(&p->ready,false);
+    if (!p->stream || strlcpy(p->uid,uid,sizeof(p->uid))>=sizeof(p->uid) || !sameEndpoint(s)) return 1;
+    if (!carrierFormat(p->stream,rate,&p->carrier)) return 4;
+    if (owner(d)!=-1 || readU32(d,kAudioDevicePropertyDeviceIsRunningSomewhere,1)) return 2;
+    if (!unityGain(d,NULL)) return 6;
+    moveHog(d,true);
+    if (owner(d)!=getpid()) return 2;
+    s->hog=true;
+    if (tyCancelled(s) || !sameEndpoint(s)) return 1;
+    if (readU32(d,kAudioDevicePropertyDeviceIsRunningSomewhere,1)) return 2;
+    s->oldRate=tyRate(d);
+    if (!(s->oldRate>=8000 && s->oldRate<=1536000) ||
+        !readValue(p->stream,kAudioStreamPropertyPhysicalFormat,&p->physical,sizeof(p->physical)) ||
+        !readValue(p->stream,kAudioStreamPropertyVirtualFormat,&p->virtualFormat,sizeof(p->virtualFormat)) ||
+        p->physical.mSampleRate!=s->oldRate || p->virtualFormat.mSampleRate!=s->oldRate) return 4;
+    s->needRestore=true;
+    if (!switchRate(d,rate)) return 4;
+    if (tyCancelled(s) || !sameEndpoint(s)) return 1;
+    if (!setFormat(s,kAudioStreamPropertyPhysicalFormat,&p->carrier) ||
+        !setFormat(s,kAudioStreamPropertyVirtualFormat,&p->carrier)) return 4;
+    if (tyCancelled(s)) return 1;
+    int check=checkDoP(s);
+    if (check) return check;
+    planBuffer(s);
+    p->words=calloc((size_t)2*s->capacity,sizeof(*p->words));
+    if (!p->words) return 3;
+    p->preamble=(uint32_t)(rate/10);
+    p->marker=0x05000000u;
+    if (AudioDeviceCreateIOProcID(d,renderDoP,s,&p->proc)!=noErr || !p->proc) return 3;
+    return checkDoP(s);
+}
+
+void tyClose(TYAudio *s) {
+    tyCancel(s);
+    if (s->dop) {closeDoP(s);return;}
+    if(s->au){
+        if(s->started) AudioOutputUnitStop(s->au);
+        AudioUnitUninitialize(s->au);
+        AudioComponentInstanceDispose(s->au);s->au=NULL;
+    }
+    if(s->hog && owner(s->device)==getpid()) {
+        if(s->needRestore) switchRate(s->device,s->oldRate);
+        moveHog(s->device,false);
+    }
+    s->hog=false;s->started=false;
+}
+void tyDestroy(TYAudio *s) {
+    if(!s)return;
+    tyClose(s);
+    if (s->dop) {free(s->dop->words);free(s->dop);}
+    free(s->ring);free(s);
+}
+int tyConfigure(TYAudio *s,uint32_t d,const char *uid,double requested,bool exclusive,bool match) {
+    char actual[2048];
+    if(s->dop || tyCancelled(s)|| !deviceString(d,kAudioDevicePropertyDeviceUID,actual,sizeof(actual)) ||
+       strcmp(uid,actual)!=0 || !readU32(d,kAudioDevicePropertyDeviceIsAlive,0))return 1;
+    s->device=d;
+    s->oldRate=tyRate(d);
+    if(!(s->oldRate>=8000 && s->oldRate<=1536000))return 1;
+    if(exclusive){
+        if(owner(d)!=-1)return 2;
+        moveHog(d,true);
+        if(owner(d)!=getpid())return 2;
+        s->hog=true;
+        if(match && requested>=8000 && fabs(s->oldRate-requested)>.1 && tySupports(d,requested)){
+            s->needRestore=true;
+            if(!switchRate(d,requested))return 4;
+        }
+    }
+    if(tyCancelled(s))return 1;
+    s->rate=tyRate(d);
+    if(!(s->rate>=8000 && s->rate<=1536000))return 4;
+    AudioComponentDescription desc={.componentType=kAudioUnitType_Output,.componentSubType=kAudioUnitSubType_HALOutput,.componentManufacturer=kAudioUnitManufacturer_Apple};
+    AudioComponent a=AudioComponentFindNext(NULL,&desc);
+    if(!a || AudioComponentInstanceNew(a,&s->au)!=noErr)return 3;
+    if(AudioUnitSetProperty(s->au,kAudioOutputUnitProperty_CurrentDevice,kAudioUnitScope_Global,0,&d,sizeof(d))!=noErr)return 3;
+    AudioStreamBasicDescription pcm={.mSampleRate=s->rate,.mFormatID=kAudioFormatLinearPCM,.mFormatFlags=kAudioFormatFlagsNativeFloatPacked|kAudioFormatFlagIsNonInterleaved,
+        .mBytesPerPacket=4,.mFramesPerPacket=1,.mBytesPerFrame=4,.mChannelsPerFrame=2,.mBitsPerChannel=32};
+    if(AudioUnitSetProperty(s->au,kAudioUnitProperty_StreamFormat,kAudioUnitScope_Input,0,&pcm,sizeof(pcm))!=noErr)return 4;
+    AURenderCallbackStruct cb={render,s};
+    if(AudioUnitSetProperty(s->au,kAudioUnitProperty_SetRenderCallback,kAudioUnitScope_Input,0,&cb,sizeof(cb))!=noErr)return 3;
+    if(AudioUnitInitialize(s->au)!=noErr)return 3;
+    planBuffer(s);
+    s->ring=calloc((size_t)2*s->capacity,sizeof(float));
+    if(!s->ring)return 3;
+    return 0;
+}
+double tyOutputRate(TYAudio *s){return s->rate;}
+int tyHealth(TYAudio *s) {
+    if (s->dop) {
+        if (!s->dop->proc) return 1;
+        int rc=checkDoP(s);
+        if (rc) atomic_store(&s->formatFault,true);
+        return rc;
+    }
+    if(!s->au || !readU32(s->device,kAudioDevicePropertyDeviceIsAlive,0))return 1;
+    if(s->hog && owner(s->device)!=getpid())return 2;
+    UInt32 size=sizeof(AudioDeviceID);AudioDeviceID actual=0;
+    if(AudioUnitGetProperty(s->au,kAudioOutputUnitProperty_CurrentDevice,kAudioUnitScope_Global,0,&actual,&size)!=noErr || actual!=s->device)return 1;
+    if(atomic_load(&s->formatFault) || fabs(tyRate(s->device)-s->rate)>.1)return 4;
+    return 0;
+}
+int tyBegin(TYAudio *s) {
+    if(tyCancelled(s))return 1;
+    int check=tyHealth(s);if(check)return check;
+    if (s->dop) return startDoP(s);
+    s->smooth=atomic_load(&s->gain);
+    if(AudioOutputUnitStart(s->au)!=noErr)return 3;
+    s->started=true;return 0;
+}
+struct TYPCM { ExtAudioFileRef file; UInt32 channels; };
+TYPCM *tyReadOpen(const char *path,double outputRate,double absOffset){
+    if(!path || !isfinite(absOffset) || absOffset<0 || !isfinite(outputRate))return NULL;
+    TYPCM *src=calloc(1,sizeof(*src));
+    if(!src)return NULL;
+    CFURLRef url=CFURLCreateFromFileSystemRepresentation(NULL,(const UInt8*)path,strlen(path),false);
+    if(!url){free(src);return NULL;}
+    OSStatus rc=ExtAudioFileOpenURL(url,&src->file);CFRelease(url);
+    if(rc!=noErr)goto fail;
+    AudioStreamBasicDescription asbd;UInt32 size=sizeof(asbd);
+    if(ExtAudioFileGetProperty(src->file,kExtAudioFileProperty_FileDataFormat,&size,&asbd)!=noErr)goto fail;
+    if(!(asbd.mSampleRate>0 && asbd.mSampleRate<=1536000) || absOffset*asbd.mSampleRate>=(double)INT64_MAX*0.5)goto fail;
+    UInt32 ch=asbd.mChannelsPerFrame;
+    if(ch!=1 && ch!=2)goto fail;
+    src->channels=ch;
+    AudioStreamBasicDescription client={.mSampleRate=outputRate,.mFormatID=kAudioFormatLinearPCM,.mFormatFlags=kAudioFormatFlagsNativeFloatPacked,
+        .mBitsPerChannel=32,.mChannelsPerFrame=ch,.mBytesPerFrame=ch*4,.mFramesPerPacket=1,.mBytesPerPacket=ch*4};
+    if(ExtAudioFileSetProperty(src->file,kExtAudioFileProperty_ClientDataFormat,sizeof(client),&client)!=noErr)goto fail;
+    if(absOffset>0 && ExtAudioFileSeek(src->file,llround(absOffset*asbd.mSampleRate))!=noErr)goto fail;
+    return src;
+fail:
+    tyReadClose(src);return NULL;
+}
+int tyRead(TYPCM *d,float *buf,uint32_t count){
+    AudioBufferList io={.mNumberBuffers=1,.mBuffers={{d->channels,count*d->channels*4,buf}}};
+    UInt32 n=count;
+    if(ExtAudioFileRead(d->file,&n,&io)!=noErr || n>count)return -1;
+    if(d->channels==1)
+        for(UInt32 i=n;i>0;i--) buf[2*i-1]=buf[2*i-2]=buf[i-1];
+    return (int)n;
+}
+void tyReadClose(TYPCM *d){
+    if(!d)return;
+    if(d->file)ExtAudioFileDispose(d->file);
+    free(d);
+}

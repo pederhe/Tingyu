@@ -1,0 +1,619 @@
+import Cocoa
+import MediaPlayer
+
+struct ListInfo: Codable {
+    var name: String
+    var ids: [String] = []
+}
+struct Settings: Codable {
+    var uid = "", name = "", exclusive = false, match = true
+    // Optional on disk so a 1.1 library keeps its device, queue and playlists.
+    private var directDSD: Bool?
+    var dop: Bool {
+        get { directDSD == true }
+        set { directDSD = newValue }
+    }
+    var gain: Float = 0.25
+    var liked = Set<String>(), lists: [ListInfo] = [], history: [String] = []
+    var queue: [String] = [], current = "", seconds = 0.0, queueCursor: Int?
+    var shuffle = false, loop = 0, sort = 0, grid = true, style = 0
+}
+struct Album {
+    var first: Track
+    var songs: [Track]
+    var title: String
+}
+func trackOrder(_ a: Track, _ b: Track) -> Bool {
+    if a.disc != b.disc { return a.disc < b.disc }
+    if a.number != b.number { return a.number < b.number }
+    return a.id.localizedStandardCompare(b.id) == .orderedAscending
+}
+// Keep one compact UTF-8 search key per song. No localized ICU lookup or
+// network access is needed for each keystroke. Reuse the immutable snapshot.
+struct TrackLookup {
+    var entries: [Track] = []
+    var locations: [String: Int] = [:]
+    var searchable: [String] = []
+    var revision: Int = -1
+    init(_ list: [Track] = [], _ rev: Int = -1) {
+        entries = list
+        revision = rev
+        locations.reserveCapacity(list.count)
+        searchable.reserveCapacity(list.count)
+        for (i, t) in list.enumerated() {
+            locations[t.id] = i
+            searchable.append((t.title + "\u{1F}" + t.artist + "\u{1F}" + t.album + "\u{1F}" + t.albumArtist).lowercased())
+        }
+    }
+    subscript(_ key: String) -> Track? {
+        guard let i = locations[key] else { return nil }
+        return entries[i]
+    }
+    func matching(_ list: [Track], _ text: String, path: Bool, all: Bool) -> [Track] {
+        text.withCString { needle in
+            var output = [Track]()
+            for (i, t) in list.enumerated() {
+                guard let k = all ? i : locations[t.id] else { continue }
+                if searchable[k].withCString({ strstr($0, needle) != nil })
+                    || (path && t.path.lowercased().withCString({ strstr($0, needle) != nil }))
+                {
+                    output.append(t)
+                }
+            }
+            return output
+        }
+    }
+}
+struct Catalog {
+    var byID = TrackLookup()
+    var albums = [Album]()
+    var display = [Track]()
+    var tree = [(String, Int)]()
+}
+let views = ["最近添加", "专辑", "艺人", "歌曲", "文件夹", "我喜欢的", "最近播放", "播放队列"]
+let symbols = [
+    "clock", "square.stack", "music.mic", "music.note", "folder", "heart", "clock.arrow.circlepath", "list.bullet",
+]
+let sorts = ["最近添加", "按名称", "按艺人", "按年份"]
+func leaf(_ s: String) -> String { (s as NSString).lastPathComponent }
+func parent(_ s: String) -> String { (s as NSString).deletingLastPathComponent }
+let homeDir: URL = {
+    #if DEBUG
+        if let root = ProcessInfo.processInfo.environment["TINGYU_HOME"] { return URL(fileURLWithPath: root) }
+    #endif
+    return FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("听屿")
+}()
+final class Player: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSearchFieldDelegate {
+    var window: NSWindow!
+    var outputPopover: NSPopover?
+    let root = Surface(), page = Surface(), bar = Surface(), side = Surface(), folders = Surface(), timeView = Surface()
+    lazy var scroll = scrollArea(page)
+    lazy var tree = scrollArea(folders)
+    lazy var rail = scrollArea(side)
+    let search = LibrarySearchField()
+    lazy var appMark: NSImage? = {
+        guard let name = Bundle.main.object(forInfoDictionaryKey: "CFBundleIconFile") as? String,
+            let url = Bundle.main.url(forResource: name, withExtension: "icns")
+        else { return NSApp.applicationIconImage }
+        return NSImage(contentsOf: url) ?? NSApp.applicationIconImage
+    }()
+    let engine = AudioEngine(), library = Library(directory: homeDir)
+    let writer = DispatchQueue(label: "tingyu.state", qos: .utility)
+    let builder = DispatchQueue(label: "tingyu.search", qos: .userInitiated)
+    let settingsURL = homeDir.appendingPathComponent("Settings.json")
+    var prefs = Settings(), catalog = Catalog()
+    var position = 0.0, actualRate = 0.0, starting = false, buffering = false, playing = false, realHog = false
+    var dopConfirmed = false
+    private var confirmingDoP = false
+    var usesDoP: Bool { prefs.dop && now?.isDSD == true }
+    var dopActive: Bool { usesDoP && realHog && playing && !starting && actualRate > 0 }
+    var volumeLocked: Bool { usesDoP && (playing || prefs.gain > 0) }
+    var deviceName = "", now: Track?, preview: Double?, queue = [Track](), cursor = 0
+    var section = 1, previous = 1, detail: Album?, folder = "", collapsed = Set<String>()
+    var query = "", debounce: DispatchWorkItem?, version = 0, thumbnails = Set<String>(), missing = Set<String>()
+    var timer: Timer?, ticks = 0, saveJob: DispatchWorkItem?, filterJob: DispatchWorkItem?
+    var full = false, mini = false, sidebar = true, normalFrame = R.zero, albumScroll = P.zero
+    var banner = "", bannerSerial = 0, nasPath = NAS.mounted, connecting = false
+    var gradient: [Color] = [], gradientKey = "", artRefresh = false
+    var historyBack: [Int] = [], followQueue = false
+    var oldCount = -1, pendingRestore = true, revision = 0
+    var photos: [NSImage] = []
+    var title: String {
+        section >= 8 && prefs.lists.indices.contains(section - 8) ? prefs.lists[section - 8].name : views[min(section, 7)]
+    }
+    var albums: Bool { section < 3 && detail == nil && (prefs.grid || section == 2) }
+    var elapsed: Double { preview ?? ((playing && !starting) ? engine.position : position) }
+    var device: String { deviceName.isEmpty ? (prefs.name.isEmpty ? "系统默认" : prefs.name) : deviceName }
+    var outText: String { playing && !starting ? (realHog ? "独占" : "共享") : (prefs.exclusive ? "独占待机" : "共享") }
+    var selected: [Track] { detail?.songs ?? catalog.display }
+    var demoRoot: URL { homeDir.appendingPathComponent("听屿试听") }
+    func save(_ immediate: Bool = false) {
+        saveJob?.cancel()
+        let task = DispatchWorkItem { [weak self] in
+            guard let s = self else { return }
+            if !s.pendingRestore {
+                s.prefs.current = s.now?.id ?? ""
+                s.prefs.queueCursor = s.cursor
+                s.prefs.seconds = s.elapsed
+            }
+            let state = s.prefs
+            let url = s.settingsURL
+            s.writer.async { if let data = try? JSONEncoder().encode(state) { try? data.write(to: url, options: .atomic) } }
+        }
+        saveJob = task
+        if immediate {
+            task.perform()
+            writer.sync {}
+        } else {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.4, execute: task)
+        }
+    }
+    func setQueue(_ items: [Track]) {
+        queue = items
+        prefs.queue = items.map(\.id)
+        save()
+    }
+    func message(_ text: String, seconds: Double = 4) {
+        banner = text
+        bannerSerial += 1
+        let n = bannerSerial
+        root.needsDisplay = true
+        bar.needsDisplay = true
+        DispatchQueue.main.asyncAfter(deadline: .now() + seconds) { [weak self] in
+            guard let self, n == self.bannerSerial else { return }
+            self.banner = ""
+            self.root.needsDisplay = true
+            self.bar.needsDisplay = true
+        }
+    }
+    func rescan() {
+        if library.scanning && library.tracks.count == oldCount {
+            root.needsDisplay = true
+            return
+        }
+        oldCount = library.tracks.count
+        if !library.scanning {
+            missing = []
+            nasPath = NAS.mounted
+        }
+        recompute(index: true)
+    }
+    func recompute(index: Bool = false, top: Bool = false) {
+        version += 1
+        let token = version
+        let data = library.tracks
+        let roots = library.roots
+        let q = query.lowercased()
+        let mode = section
+        let state = prefs
+        let currentFolder = folder
+        let folded = collapsed
+        let play = queue
+        if top {
+            scroll.contentView.scroll(to: .zero)
+            page.hover = nil
+        }
+        let oldMap = catalog.byID
+        if index { revision += 1 }
+        let rev = revision
+        let needsIndex = oldMap.revision != revision
+        let ready = !library.scanning
+        filterJob?.cancel()
+        let job = DispatchWorkItem { [weak self] in
+            var result = Catalog()
+            result.byID = needsIndex ? TrackLookup(data, rev) : oldMap
+            var list = data
+            if mode == 5 { list = data.filter { state.liked.contains($0.id) } }
+            if mode == 6 { list = state.history.compactMap { result.byID[$0] } }
+            if mode == 7 { list = play }
+            if mode >= 8 && state.lists.indices.contains(mode - 8) {
+                list = state.lists[mode - 8].ids.compactMap { result.byID[$0] }
+            }
+            if mode == 4 {
+                var paths = Set(roots)
+                for t in data {
+                    if paths.contains(t.path) { continue }
+                    var p = parent(t.path)
+                    while p.count > 1 && paths.insert(p).inserted { p = parent(p) }
+                }
+                var children = [String: [String]]()
+                for p in paths where paths.contains(parent(p)) { children[parent(p), default: []].append(p) }
+                func walk(_ p: String, _ level: Int) {
+                    result.tree.append((p, level))
+                    guard !folded.contains(p), level < 80 else { return }
+                    for s in (children[p] ?? []).sorted(by: { $0.localizedStandardCompare($1) == .orderedAscending }) {
+                        walk(s, level + 1)
+                    }
+                }
+                for p in paths.filter({ !paths.contains(parent($0)) || parent($0) == $0 }).sorted() { walk(p, 0) }
+                if !currentFolder.isEmpty {
+                    list = list.filter { $0.path == currentFolder || $0.path.hasPrefix(currentFolder + "/") }
+                }
+            }
+            if !q.isEmpty {
+                list = result.byID.matching(list, q, path: mode == 4, all: mode < 4)
+            }
+            if mode < 3 {
+                var groups = [String: [Track]]()
+                var keys = [String]()
+                for t in list {
+                    let key = mode == 2 ? t.artist : t.albumID
+                    if groups[key] == nil { keys.append(key) }
+                    groups[key, default: []].append(t)
+                }
+                result.albums = keys.map { k in
+                    let entries = groups[k]!
+                    let a = entries.first!
+                    return Album(first: a, songs: entries, title: mode == 2 ? a.artist : a.album)
+                }
+                if mode == 2 || (mode == 1 && state.sort > 0) {
+                    result.albums.sort { a, b in
+                        if mode == 1 && state.sort == 3 && a.first.year != b.first.year {
+                            return a.first.year > b.first.year
+                        }
+                        let x = mode == 1 && state.sort == 2 ? a.first.albumArtist : a.title
+                        let y = mode == 1 && state.sort == 2 ? b.first.albumArtist : b.title
+                        return x.localizedStandardCompare(y) == .orderedAscending
+                    }
+                }
+                if mode == 1 && !state.grid { list = result.albums.flatMap { $0.songs.sorted(by: trackOrder) } }
+            } else if mode == 3 || mode == 4 {
+                if mode == 4 || state.sort > 0 {
+                    list.sort { a, b in
+                        if mode == 4 { return a.albumID == b.albumID ? trackOrder(a, b) : a.albumID < b.albumID }
+                        if state.sort == 3 && a.year != b.year { return a.year > b.year }
+                        return (state.sort == 2 ? a.artist : a.title).localizedStandardCompare(
+                            state.sort == 2 ? b.artist : b.title) == .orderedAscending
+                    }
+                }
+            }
+            result.display = list
+            DispatchQueue.main.async { [weak self] in
+                guard let s = self, s.version == token else { return }
+                s.catalog = result
+                if let d = s.detail, needsIndex {
+                    s.detail = result.albums.first { mode == 2 ? $0.title == d.title : $0.first.albumID == d.first.albumID }
+                    if mode != 2 { s.detail?.songs.sort(by: trackOrder) }
+                }
+                if s.pendingRestore && (ready || result.byID[state.current] != nil || (state.queue.isEmpty && !data.isEmpty))
+                {
+                    s.pendingRestore = false
+                    s.queue = s.prefs.queue.compactMap { result.byID[$0] }
+                    let saved = s.prefs.queueCursor ?? -1
+                    if let i = s.queue.indices.contains(saved) && s.queue[saved].id == s.prefs.current
+                        ? Optional(saved) : s.queue.firstIndex(where: { $0.id == s.prefs.current })
+                    {
+                        s.cursor = i
+                        s.now = s.queue[i]
+                        s.position = min(s.prefs.seconds, s.queue[i].duration)
+                    } else if let head = s.queue.first {
+                        s.cursor = 0
+                        s.now = head
+                        s.position = 0
+                    }
+                }
+                if needsIndex && ready && !s.queue.isEmpty {
+                    let keep = s.queue.filter { result.byID[$0.id] != nil }
+                    if keep.count != s.queue.count {
+                        if let i = keep.firstIndex(where: { $0.id == s.now?.id }) {
+                            s.cursor = i
+                        } else {
+                            s.pause()
+                            s.cursor = 0
+                            s.position = 0
+                            s.now = keep.first
+                            s.preview = nil
+                        }
+                        s.setQueue(keep)
+                        if mode == 7 { s.recompute() }
+                    }
+                }
+                s.layout()
+                if s.followQueue && mode == 7 {
+                    s.followQueue = false
+                    s.page.scrollToVisible(R(x: 0, y: 35 + CGFloat(s.cursor) * 52, width: 1, height: 60))
+                }
+            }
+        }
+        filterJob = job
+        builder.async(execute: job)
+    }
+    func art(_ t: Track) -> NSImage? {
+        if let i = library.cachedArt(t) { return i }
+        if missing.contains(t.albumID) || thumbnails.contains(t.albumID) { return nil }
+        thumbnails.insert(t.albumID)
+        library.art(t) { [weak self] image in
+            guard let s = self else { return }
+            s.thumbnails.remove(t.albumID)
+            if image == nil {
+                s.missing.insert(t.albumID)
+                return
+            }
+            if s.now?.albumID == t.albumID { s.gradientKey = "" }
+            if !s.artRefresh {
+                s.artRefresh = true
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.035) {
+                    s.artRefresh = false
+                    s.redraw()
+                }
+            }
+        }
+        return nil
+    }
+    func cover(_ t: Track, _ r: R, _ radius: CGFloat = 7, _ shadow: CGFloat = 0) {
+        if let i = art(t) {
+            pic(i, r, radius, shadow: shadow)
+        } else {
+            let palette = [0x9E645D, 0x6A8497, 0x776990, 0x968263, 0x657780]
+            let num = t.album.utf8.reduce(0) { ($0 + Int($1)) % 5 }
+            grad(r, [rgb(palette[num]), rgb(0x333441)], 45, radius)
+            icon("music.note", r, r.width * 0.28, rgb(0xFFFFFF, 0.56))
+        }
+    }
+    func navigate(_ n: Int) {
+        if section != 7 { previous = section }
+        if n >= 8 && !prefs.lists.indices.contains(n - 8) {
+            navigate(1)
+            return
+        }
+        section = n
+        detail = nil
+        query = ""
+        search.stringValue = ""
+        debounce?.cancel()
+        folder = ""
+        full = false
+        followQueue = n == 7
+        catalog.display = []
+        catalog.albums = []
+        window.makeFirstResponder(nil)
+        recompute(top: true)
+        layout()
+    }
+    func viewAlbum(_ a: Album) {
+        var d = a
+        if section != 2 { d.songs.sort(by: trackOrder) }
+        albumScroll = scroll.contentView.bounds.origin
+        detail = d
+        scroll.contentView.scroll(to: .zero)
+        layout()
+    }
+    func controlTextDidChange(_ obj: Notification) {
+        debounce?.cancel()
+        let j = DispatchWorkItem { [weak self] in
+            guard let s = self else { return }
+            s.query = s.search.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+            if s.section >= 5 && !s.query.isEmpty { s.section = 3 }
+            s.detail = nil
+            s.recompute(top: true)
+        }
+        debounce = j
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.04, execute: j)
+    }
+    func like(_ track: Track) {
+        if !prefs.liked.insert(track.id).inserted { prefs.liked.remove(track.id) }
+        if section == 5 { recompute() }
+        save()
+        redraw()
+    }
+    func toggle() {
+        if playing {
+            pause()
+            return
+        }
+        if let t = now {
+            start(t, t.duration > 0 && position >= t.duration - 0.01 ? 0 : position)
+            return
+        }
+        if !selected.isEmpty { play(selected, 0) } else { addFiles() }
+    }
+    func play(_ list: [Track], _ at: Int) {
+        guard list.indices.contains(at) else { return }
+        pendingRestore = false
+        setQueue(list)
+        cursor = at
+        historyBack = []
+        start(list[at])
+        if section == 7 { recompute() }
+    }
+    func start(_ t: Track, _ from: Double = 0) {
+        guard !confirmingDoP else { return }
+        let direct = prefs.dop && t.isDSD
+        if direct && (!dopConfirmed || prefs.gain <= 0) {
+            pause()
+            now = t
+            position = from
+            preview = nil
+            redraw()
+            guard prefs.gain > 0 else {
+                message("听屿已静音。请先调低耳放，再取消静音并确认直通。")
+                return
+            }
+            let uid = prefs.uid
+            confirmingDoP = true
+            let accepted = confirmDoPVolume()
+            confirmingDoP = false
+            guard accepted, now?.id == t.id, prefs.uid == uid, usesDoP, prefs.gain > 0 else {
+                save()
+                return
+            }
+            dopConfirmed = true
+        }
+        preview = nil
+        now = t
+        position = from
+        playing = true
+        starting = true
+        buffering = false
+        actualRate = 0
+        banner = ""
+        gradientKey = ""
+        library.playing = true
+        engine.play(
+            t, from: from, uid: prefs.uid, exclusive: prefs.exclusive, match: prefs.match, dop: direct,
+            onStart: { [weak self] dev, rate, hog in
+                guard let s = self else { return }
+                s.starting = false
+                s.actualRate = rate
+                s.deviceName = dev
+                s.realHog = hog
+                s.started(t)
+            },
+            onEnd: { [weak self] err in
+                guard let s = self else { return }
+                s.position = s.starting ? s.position : s.engine.position
+                s.stopped()
+                if let err {
+                    if direct { s.dopConfirmed = false }
+                    s.message(err, seconds: 10)
+                    s.save()
+                } else {
+                    s.next(auto: true)
+                }
+            })
+        redraw()
+    }
+    func started(_ t: Track) {
+        now = t
+        // A subsequent PCM → DoP change bypasses any PCM attenuation.
+        if !t.isDSD { dopConfirmed = false }
+        prefs.history.removeAll { $0 == t.id }
+        prefs.history.insert(t.id, at: 0)
+        if prefs.history.count > 300 { prefs.history.removeLast() }
+        if section == 6 { recompute() }
+        if timer == nil {
+            timer = Timer.scheduledTimer(withTimeInterval: 0.45, repeats: true) { [weak self] _ in
+                guard let s = self else { return }
+                if s.window.occlusionState.contains(.visible) { s.tick() }
+                s.ticks += 1
+                if s.ticks % 32 == 0 { s.save() }
+            }
+            timer?.tolerance = 0.07
+        }
+        save()
+        redraw()
+        mediaInfo()
+    }
+    func stopped() {
+        playing = false
+        starting = false
+        buffering = false
+        timer?.invalidate()
+        timer = nil
+        actualRate = 0
+        realHog = false
+        deviceName = ""
+        library.playing = false
+        mediaInfo()
+        redraw()
+    }
+    func pause() {
+        guard playing else { return }
+        position = elapsed
+        engine.stop()
+        stopped()
+        save()
+    }
+    func next(auto: Bool = false) {
+        guard !queue.isEmpty else { return }
+        if prefs.loop == 2 && auto {
+            start(queue[cursor])
+            return
+        }
+        if prefs.shuffle && queue.count > 1 {
+            historyBack.append(cursor)
+            cursor = (cursor + Int.random(in: 1..<queue.count)) % queue.count
+        } else if cursor + 1 < queue.count {
+            cursor += 1
+        } else if !auto || prefs.loop == 1 {
+            cursor = 0
+        } else {
+            position = 0
+            save()
+            redraw()
+            return
+        }
+        start(queue[cursor])
+    }
+    func prev() {
+        guard !queue.isEmpty else { return }
+        if prefs.shuffle, let i = historyBack.popLast(), queue.indices.contains(i) {
+            cursor = i
+        } else {
+            cursor = max(0, cursor - 1)
+        }
+        start(queue[cursor])
+    }
+    func queueNext() -> Track? {
+        guard playing, !prefs.shuffle, !queue.isEmpty else { return nil }
+        if prefs.loop == 2 { return now }
+        if cursor + 1 < queue.count { return queue[cursor + 1] }
+        return prefs.loop == 1 ? queue.first : nil
+    }
+    func enqueue(_ list: [Track], next: Bool = false) {
+        guard !list.isEmpty else { return }
+        var items = queue
+        items.insert(contentsOf: list, at: next && !items.isEmpty ? min(cursor + 1, items.count) : items.count)
+        setQueue(items)
+        if now == nil {
+            cursor = 0
+            now = items[0]
+            position = 0
+        }
+        if section == 7 { recompute() }
+        message(next ? "下一首播放 · \(list[0].title)" : "已加入队列 · \(list.count) 首")
+        redraw()
+    }
+    func seek(_ p: Double) {
+        guard let t = now else { return }
+        position = min(max(0, t.duration - 0.07), max(0, p))
+        preview = nil
+        if playing {
+            start(t, position)
+        } else {
+            save()
+            redraw()
+        }
+    }
+    func gain(_ v: CGFloat) {
+        guard !volumeLocked else {
+            message("DSD 直通时请用耳放调节音量，按空格可暂停。")
+            return
+        }
+        prefs.gain = Float(max(0, min(1, v)))
+        if prefs.gain == 0 { dopConfirmed = false }
+        engine.volume = prefs.gain
+        save()
+        if full && !mini { root.needsDisplay = true } else { bar.needsDisplay = true }
+    }
+    func mediaInfo() {
+        guard let t = now, !pendingRestore else { return }
+        let c = MPNowPlayingInfoCenter.default()
+        c.nowPlayingInfo = [
+            MPMediaItemPropertyTitle: t.title, MPMediaItemPropertyArtist: t.artist, MPMediaItemPropertyAlbumTitle: t.album,
+            MPMediaItemPropertyPlaybackDuration: t.duration, MPNowPlayingInfoPropertyElapsedPlaybackTime: elapsed,
+            MPNowPlayingInfoPropertyPlaybackRate: playing ? 1.0 : 0.0,
+        ]
+        c.playbackState = playing ? .playing : .paused
+    }
+    func setupMedia() {
+        let c = MPRemoteCommandCenter.shared()
+        func bind(_ command: MPRemoteCommand, _ action: @escaping () -> Void) {
+            command.isEnabled = true
+            command.addTarget { _ in
+                DispatchQueue.main.async(execute: action)
+                return .success
+            }
+        }
+        bind(c.togglePlayPauseCommand) { if self.now != nil { self.toggle() } }
+        bind(c.nextTrackCommand) { self.next() }
+        bind(c.previousTrackCommand) { self.prev() }
+        bind(c.playCommand) { if !self.playing && self.now != nil { self.toggle() } }
+        bind(c.pauseCommand) { self.pause() }
+        c.changePlaybackPositionCommand.addTarget { e in
+            guard let e = e as? MPChangePlaybackPositionCommandEvent else { return .commandFailed }
+            DispatchQueue.main.async { self.seek(e.positionTime) }
+            return .success
+        }
+    }
+}

@@ -1,0 +1,11 @@
+#!/bin/bash
+# With no arguments, only inspect the Core Audio device. Never accepts music files.
+set -euo pipefail
+cd "$(dirname "$0")/../.."
+testdir="$(mktemp -d "${TMPDIR:-/tmp}/tingyu-dop-device.XXXXXXXX")"
+trap 'rm -rf "$testdir"' EXIT
+clang -std=gnu11 -O3 -c Source/Audio.c -o "$testdir/audio.o"
+swiftc -O -swift-version 5 -import-objc-header Source/Audio.h Source/{Audio,Extra,Library,DoP,NAS}.swift \
+  Tests/DoPDevice/main.swift "$testdir/audio.o" -framework AudioToolbox -framework AudioUnit \
+  -framework CoreAudio -framework NetFS -o "$testdir/verify"
+"$testdir/verify" "$testdir" "$@"

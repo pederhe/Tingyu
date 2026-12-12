@@ -1,0 +1,221 @@
+// Mock the HAL at the external API boundary. All code under test is the
+// unmodified production file. None of the DoP calls reach the audio hardware.
+#include <AudioToolbox/AudioToolbox.h>
+#include <CoreAudio/CoreAudio.h>
+#include <assert.h>
+#include <stdbool.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <unistd.h>
+typedef AudioStreamBasicDescription Format;
+typedef AudioObjectPropertyAddress Property;
+static struct {
+    Format physical, client;
+    UInt32 transport, running, muted, formatFlags, bits, listenerCount, writes;
+    bool failedClient, failedListener, failStart, hasProc, separateRate;
+    float gain;
+    pid_t owner;
+    AudioDeviceIOProc proc;
+    void *ctx;
+} hal;
+
+static void reset(void) {
+    memset(&hal,0,sizeof(hal));
+    hal.physical=(Format){44100,kAudioFormatLinearPCM,12,8,1,8,2,32,0};
+    hal.client=hal.physical;
+    hal.client.mFormatFlags=9;
+    hal.transport=kAudioDeviceTransportTypeUSB;
+    hal.owner=-1;
+    hal.formatFlags=76;
+    hal.bits=32;
+    hal.gain=1;
+}
+
+static OSStatus copyValue(UInt32 *size,void *dst,const void *src,UInt32 count) {
+    assert(*size>=count);
+    memcpy(dst,src,count);
+    *size=count;
+    return noErr;
+}
+#define GIVE(type,value) do {type v=(value);return copyValue(size,result,&v,sizeof(v));} while(0)
+static OSStatus getData(AudioObjectID d,const Property *a,UInt32 n,const void *q,UInt32 *size,void *result) {
+    assert((d==10||d==11)&&!n&&!q);
+    switch (a->mSelector) {
+        case kAudioDevicePropertyTransportType: GIVE(UInt32,hal.transport);
+        case kAudioDevicePropertyDeviceUID: GIVE(CFStringRef,CFRetain(CFSTR("USB-TEST")));
+        case kAudioObjectPropertyManufacturer: GIVE(CFStringRef,CFRetain(CFSTR("Topping")));
+        case kAudioObjectPropertyName: GIVE(CFStringRef,CFRetain(CFSTR("DX5 II")));
+        case kAudioDevicePropertyDeviceIsAlive: GIVE(UInt32,1);
+        case kAudioDevicePropertyHogMode: GIVE(pid_t,hal.owner);
+        case kAudioDevicePropertyDeviceIsRunningSomewhere: GIVE(UInt32,hal.running);
+        case kAudioDevicePropertyStreams: GIVE(AudioStreamID,11);
+        case kAudioDevicePropertyNominalSampleRate: GIVE(Float64,hal.physical.mSampleRate);
+        case kAudioDevicePropertyAvailableNominalSampleRates: GIVE(AudioValueRange,((AudioValueRange){44100,768000}));
+        case kAudioStreamPropertyAvailableVirtualFormats:
+        case kAudioStreamPropertyAvailablePhysicalFormats: {
+            Format f={176400,kAudioFormatLinearPCM,hal.formatFlags,8,1,8,2,hal.bits,0};
+            GIVE(AudioStreamRangedDescription,((AudioStreamRangedDescription){f,{176400,705600}}));
+        }
+        case kAudioStreamPropertyVirtualFormat: GIVE(Format,hal.client);
+        case kAudioStreamPropertyPhysicalFormat: GIVE(Format,hal.physical);
+        case kAudioDevicePropertyVolumeScalar: GIVE(Float32,hal.gain);
+        case kAudioDevicePropertyMute: GIVE(UInt32,hal.muted);
+        case kAudioDevicePropertyBufferFrameSize: GIVE(UInt32,512);
+        case kAudioDevicePropertyLatency: GIVE(UInt32,20);
+        default: abort();
+    }
+}
+
+static OSStatus setData(AudioObjectID d,const Property *a,UInt32 n,const void *q,UInt32 size,const void *value) {
+    assert((d==10||d==11)&&!n&&!q&&size);
+    hal.writes++;
+    if(a->mSelector==kAudioDevicePropertyHogMode) {
+        assert(hal.owner==-1||hal.owner==getpid());
+        hal.owner=hal.owner==-1?getpid():-1;
+        return noErr;
+    }
+    assert(hal.owner==getpid());
+    switch(a->mSelector) {
+        case kAudioDevicePropertyNominalSampleRate:
+            hal.physical.mSampleRate=hal.client.mSampleRate=*(const double *)value;
+            break;
+        case kAudioStreamPropertyPhysicalFormat:
+            if (hal.separateRate && hal.physical.mSampleRate!=((const Format *)value)->mSampleRate) return -1;
+            hal.physical=*(const Format *)value;
+            hal.client.mSampleRate=hal.physical.mSampleRate;
+            break;
+        case kAudioStreamPropertyVirtualFormat:
+            if(hal.failedClient) return -1;
+            hal.client=*(const Format *)value;
+            break;
+        default: abort(); // no volume/mute writes
+    }
+    return noErr;
+}
+
+static OSStatus createProc(AudioDeviceID d,AudioDeviceIOProc proc,void *context,AudioDeviceIOProcID *id) {
+    assert(d==10&&!hal.hasProc);
+    hal.hasProc=true;
+    hal.proc=proc;hal.ctx=context;
+    *id=proc;
+    return noErr;
+}
+static OSStatus registerListener(void) {
+    if (hal.failedListener && hal.listenerCount==2) return -1;
+    hal.listenerCount++; return noErr;
+}
+static OSStatus start(void) {
+    assert(hal.owner==getpid()&&hal.listenerCount>0&&hal.hasProc&&!hal.running);
+    if(hal.failStart) return -1;
+    hal.running=1;return noErr;
+}
+#define AudioObjectHasProperty(d,p) ((void)(d),((p)->mSelector==kAudioDevicePropertyVolumeScalar||(p)->mSelector==kAudioDevicePropertyMute))
+#define AudioObjectGetPropertyDataSize(d,p,n,q,s) ((void)(d),(void)(p),*(s)=4,noErr)
+#define AudioObjectGetPropertyData getData
+#define AudioObjectSetPropertyData setData
+#define AudioObjectAddPropertyListener(d,p,callback,ctx) (registerListener())
+#define AudioObjectRemovePropertyListener(d,p,callback,ctx) ((void)(d),(void)(p),assert(hal.listenerCount>0),hal.listenerCount--,noErr)
+#define AudioDeviceCreateIOProcID createProc
+#define AudioDeviceDestroyIOProcID(d,p) (assert(!hal.running && hal.hasProc),hal.hasProc=false,noErr)
+#define AudioDeviceStart(d,p) (start())
+#define AudioDeviceStop(d,p) (assert(hal.running),hal.running=0,noErr)
+#define usleep(n) ((void)(n))
+#include "../../Source/Audio.c"
+
+static uint32_t output[64];
+static void renderFrames(uint32_t n,uint32_t channels) {
+    assert(hal.running&&n<=32);
+    memset(output,0xad,sizeof(output));
+    AudioBufferList io={.mNumberBuffers=1,.mBuffers={{channels,n*8,output}}};
+    AudioTimeStamp time={0};AudioBufferList input={0};
+    assert(hal.proc(10,&time,&input,&time,&io,&time,hal.ctx)==noErr);
+}
+static void restored(TYAudio *s) {
+    tyClose(s);
+    assert(hal.owner==-1&&!hal.hasProc&&!hal.listenerCount&&!hal.running);
+    assert(hal.physical.mSampleRate==44100&&hal.physical.mFormatFlags==12);
+    assert(hal.client.mSampleRate==44100&&hal.client.mFormatFlags==9);
+    tyDestroy(s);
+}
+static TYAudio *configure(double rate) {
+    TYAudio *s=tyCreate();
+    assert(tyCanDoP(10,rate)&&!hal.writes);
+    assert(tyOpenDoP(s,10,"USB-TEST",rate)==0);
+    assert(tySpace(s)>=rate*.38&&tyOutputRate(s)==rate);
+    assert(hal.owner==getpid()&&hal.physical.mFormatFlags==hal.formatFlags);
+    assert(hal.physical.mSampleRate==rate&&sameFormat(&hal.physical,&hal.client));
+    return s;
+}
+static void packetTest(double rate, bool aligned24) {
+    reset();
+    if (aligned24) {hal.formatFlags=84;hal.bits=24;}
+    TYAudio *s=configure(rate);
+    tyGain(s,0);
+    // Force wraparound and exercise different callback sizes.
+    uint64_t base=s->capacity-1;
+    atomic_store(&s->head,base);atomic_store(&s->tail,base);
+    uint16_t words[]={0x1234,0xabcd,0xfedc,0x4567,0x0000,0xffff};
+    assert(tyWriteDoP(s,words,3)==3&&tySubmitted(s)==base+3);
+    assert(tyWriteDoP(s,words,s->capacity)==0);
+    assert(s->dop->preamble==rate/10);
+    s->dop->preamble=1;
+    assert(tyBegin(s)==0);
+    renderFrames(3,2);
+    assert(output[0]==0x05696900&&output[1]==0x05696900);
+    assert(output[2]==0xfa123400&&output[3]==0xfaabcd00);
+    assert(output[4]==0x05fedc00&&output[5]==0x05456700);
+    assert(tyPlayed(s)==base+2);
+    renderFrames(2,2);
+    assert(output[0]==0xfa000000&&output[1]==0xfaffff00);
+    assert(output[2]==0x05696900&&output[3]==0x05696900);
+    assert(tyPlayed(s)==base+3);
+    renderFrames(1,2);
+    assert(output[0]==0xfa696900&&tyPlayed(s)==base+3);
+    tyGain(s,0.25f);
+    assert(tyWriteDoP(s,words,2)==2);
+    renderFrames(1,2);
+    assert(output[0]==0x05123400&&output[1]==0x05abcd00);
+    tyCancel(s);
+    renderFrames(2,2);
+    assert(output[0]==0xfa696900&&tyPlayed(s)==base+4);
+    assert(tyWriteDoP(s,words,1)==0);
+    restored(s);
+}
+static void rejected(int code,const char *uid,double rate) {
+    TYAudio *s=tyCreate();
+    assert(tyOpenDoP(s,10,uid,rate)==code);
+    tyDestroy(s);
+    assert(!hal.writes&&!hal.hasProc);
+}
+int main(void) {
+    packetTest(176400,false);packetTest(352800,true);packetTest(705600,false);
+    reset();hal.transport=kAudioDeviceTransportTypeBuiltIn;rejected(5,"USB-TEST",176400);
+    reset();rejected(1,"wrong",176400);
+    reset();rejected(4,"USB-TEST",192000);
+    reset();hal.formatFlags=12;rejected(4,"USB-TEST",176400);
+    reset();hal.owner=123456;rejected(2,"USB-TEST",176400);
+    reset();hal.running=1;rejected(2,"USB-TEST",176400);
+    reset();hal.gain=.8f;rejected(6,"USB-TEST",176400);
+    reset();hal.muted=1;rejected(6,"USB-TEST",176400);
+    reset();hal.failedClient=true;
+    TYAudio *s=tyCreate();
+    assert(tyOpenDoP(s,10,"USB-TEST",176400)==4);restored(s);
+    reset();s=configure(176400);hal.failedListener=true;
+    assert(tyBegin(s)==4);restored(s);
+    reset();s=configure(176400);hal.failStart=true;
+    assert(tyBegin(s)==3);restored(s);
+    reset();s=configure(352800);hal.separateRate=true;
+    assert(tyBegin(s)==0);restored(s);
+    reset();s=configure(176400);assert(tyBegin(s)==0);
+    dopChanged(10,0,NULL,NULL);renderFrames(2,2);
+    assert(!output[0]&&!output[3]&&tyHealth(s)==4);restored(s);
+    reset();s=configure(176400);assert(tyBegin(s)==0);
+    renderFrames(2,1);assert(!output[0]&&!output[3]&&tyHealth(s)==4);restored(s);
+    reset();s=configure(176400);assert(tyBegin(s)==0);
+    hal.gain=0.9f;assert(tyHealth(s)==6);
+    renderFrames(2,2);assert(!output[0]&&!output[3]);restored(s);
+    reset();s=configure(176400);assert(tyBegin(s)==0);
+    hal.client.mFormatFlags=9;assert(tyHealth(s)==4);restored(s);
+    puts("DoP HAL simulation passed for DSD64/128/256, packed 32 and high-aligned 24, idle and error paths.");
+}

@@ -1,0 +1,32 @@
+FFmpeg 9.1
+https://ffmpeg.org/
+
+ffmpeg  Copyright (c) 2000–2026 the FFmpeg developers
+ffprobe Copyright (c) 2007–2026 the FFmpeg developers
+
+听屿以独立程序运行 ffmpeg 和 ffprobe，读取 APE、DSF、DFF 的音频和歌曲资料。
+这两个程序基于未修改的 FFmpeg 9.1 源码构建，按 GNU 宽通用公共许可证
+第 2.1 版或任何后续版本（LGPL 2.1+）发布。您可以依照该许可复制、修改、
+重新构建和替换它们。许可证全文见 COPYING.LGPLv2.1。
+
+在随附的听屿源码目录中，ThirdParty/ffmpeg-9.1.tar.xz 为所用的完整源码，
+ThirdParty/build-codecs.sh 为构建脚本。用 macOS 的 Xcode 命令行工具运行
+bash ThirdParty/build-codecs.sh，两个通用可执行文件将生成在 Helpers 目录。
+替换后请重新运行 bash build.sh 构建应用并更新其本机签名。
+原始发布包见 https://ffmpeg.org/releases/ffmpeg-9.1.tar.xz
+SHA-256  1a4d394ae63d190a526cd052eb4415c156b5c5e2df37efab41a7de0b8fde2433
+
+FFmpeg is free software. You can redistribute it and/or modify it under the
+terms of the GNU Lesser General Public License as published by the Free
+Software Foundation, either version 2.1 of the License, or (at your option)
+any later version.
+
+FFmpeg is distributed in the hope that it will be useful, but WITHOUT ANY
+WARRANTY, without even the implied warranty of MERCHANTABILITY or FITNESS
+FOR A PARTICULAR PURPOSE. See COPYING.LGPLv2.1 for details.
+
+The complete corresponding, unmodified FFmpeg source and build script are
+included in the ThirdParty folder of the accompanying source distribution.
+The two tools run as separate, replaceable programs. Both are built without
+GPL or nonfree components. Additional notices are in FFmpeg-LICENSE.md and
+the individual source files in the archive.

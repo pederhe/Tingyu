@@ -1,0 +1,43 @@
+#ifndef TINGYU_AUDIO_H
+#define TINGYU_AUDIO_H
+#include <stdint.h>
+#include <stdbool.h>
+
+typedef struct TYAudio TYAudio;
+typedef struct TYPCM TYPCM;
+
+uint32_t tyDevices(uint32_t *devices, uint32_t max);
+uint32_t tyDefault(void);
+bool tyIdentity(uint32_t id, char *uid, char *name, uint32_t bytes);
+bool tySupports(uint32_t id, double rate);
+double tyRate(uint32_t id);
+
+TYAudio *tyCreate(void);
+void tyDestroy(TYAudio *s);
+void tyCancel(TYAudio *s);
+bool tyCancelled(TYAudio *s);
+void tyGain(TYAudio *s, float v);
+// 0 success. 1 device unavailable, 2 hog unavailable, 3 AU unavailable, 4 bad configuration.
+int tyConfigure(TYAudio *s,uint32_t device,const char *uid,double requested,bool exclusive,bool match);
+// DoP is opt-in, USB DX5 II only. Rate is the PCM carrier rate, in Hz.
+// tyCanDoP checks advertised formats without acquiring or changing the device.
+// Additional errors 5 = incompatible device, 6 = unsafe gain/mute.
+bool tyCanDoP(uint32_t device, double rate);
+int tyOpenDoP(TYAudio *s, uint32_t device, const char *uid, double rate);
+// Two MSB-first DSD words per frame (L, R). The HAL callback appends the marker.
+uint32_t tyWriteDoP(TYAudio *s, const uint16_t *interleaved, uint32_t frames);
+double tyOutputRate(TYAudio *s);
+int tyBegin(TYAudio *s);
+int tyHealth(TYAudio *s);
+void tyClose(TYAudio *s);
+uint64_t tyPlayed(TYAudio *s);
+uint64_t tySubmitted(TYAudio *s);
+uint32_t tySpace(TYAudio *s);
+void tyPut(TYAudio *s, const float *src, uint32_t frames);
+uint32_t tyTailMS(TYAudio *s);
+
+TYPCM *tyReadOpen(const char *path, double outputRate,double absoluteOffset);
+int tyRead(TYPCM *d, float *samples, uint32_t count);
+void tyReadClose(TYPCM *d);
+
+#endif
