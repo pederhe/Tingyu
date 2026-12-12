@@ -51,7 +51,7 @@ extension Player {
         folders.paint = { [weak self] c in self?.paintFolders(c) }
         bar.paint = { [weak self] c in self?.transport(c) }
         search.placeholderString = "搜索"
-        search.toolTip = "搜索曲库  ⌘F"
+        search.toolTip = "搜索歌名、专辑或艺人，支持拼音和首字母  ⌘F"
         search.setAccessibilityLabel("搜索曲库")
         search.controlSize = .large
         search.font = .systemFont(ofSize: 13)
@@ -137,6 +137,8 @@ extension Player {
             query = ""
             search.stringValue = ""
             recompute(top: true)
+        } else if quality != .any {
+            applyQuality(.any)
         }
     }
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
@@ -173,6 +175,10 @@ extension Player {
         f.option("添加三首试听曲") { self.demo() }
         f.option("刷新曲库", false, "r") { self.library.refresh() }
         f.option("新建播放列表…", false, "n") { self.newList() }
+        f.option("新建智能歌单…") { self.smartEditor() }
+        f.sep()
+        f.option("备份曲库…") { self.exportLibraryBackup() }
+        f.option("还原曲库…") { self.restoreLibraryBackup() }
         f.sep()
         f.option("关闭窗口", false, "w") { self.window.performClose(nil) }
         let e = group("编辑")

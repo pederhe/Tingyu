@@ -51,19 +51,21 @@ extension Player {
             }
         }
         let heading = !query.isEmpty && detail == nil ? "搜索结果" : (detail == nil ? title : section == 2 ? "艺人" : "专辑")
-        let canBack = detail != nil || section == 7 || !query.isEmpty
+        let canBack = detail != nil || section == 7 || !query.isEmpty || quality != .any
         if canBack { c.button("chevron.left", R(x: left - 6, y: 43, width: 34, height: 35), 19, ink, "返回") { self.back() } }
         let x = left + (canBack ? 34 : 0)
-        let space = w - x - 315
+        let showsFilter = !welcome && detail == nil && (section == 1 || section == 0 || section == 3)
+        let reserve: CGFloat = showsFilter ? (section == 1 ? 453 : 348) : (smartIndex == nil ? 310 : 345)
+        let space = w - x - reserve - 58
         let len = min(width(heading, 32, .bold) + 6, max(110, space))
         label(heading, R(x: x, y: 34, width: len, height: 53), 32, ink, .bold)
         var count =
             albums ? "\(catalog.albums.count.formatted()) " + (section == 2 ? "位" : "张") : "\(selected.count.formatted()) 首"
         if !library.status.isEmpty && !welcome { count += "   ·   " + library.status }
-        if !welcome { label(count, R(x: x + len + 11, y: 50, width: w - 306 - x - len, height: 26), 13, pale) }
+        if !welcome { label(count, R(x: x + len + 11, y: 50, width: max(0, w - reserve - x - len), height: 26), 13, pale) }
         c.button("ellipsis", R(x: w - 77, y: 43, width: 38, height: 35), 16, ink, "曲库与来源") { self.sources() }
         box(R(x: w - 77, y: 43, width: 38, height: 35), 17, .clear, edge)
-        if !welcome && detail == nil && (section == 1 || section == 0 || section == 3) {
+        if showsFilter {
             var x = w - 92
             if section != 3 {
                 x -= 94
@@ -97,7 +99,10 @@ extension Player {
                     }
                     m.show()
                 }
+                x -= 136
             }
+            c.pill(quality.short, "line.3.horizontal.decrease.circle", R(x: x - 101, y: 43, width: 101, height: 35),
+                   primary: quality != .any) { self.qualityMenu().show() }
         } else if welcome {
             c.pill("音频输出", "waveform", R(x: w - 207, y: 43, width: 116, height: 35)) { self.outputs() }
         } else if section == 4 || detail != nil {
@@ -105,6 +110,11 @@ extension Player {
         } else if !selected.isEmpty {
             c.pill("播放全部", "play.fill", R(x: w - 206, y: 43, width: 114, height: 35), primary: true) {
                 self.play(self.selected, 0)
+            }
+        }
+        if let index = smartIndex {
+            c.pill("编辑规则", "slider.horizontal.3", R(x: w - (selected.isEmpty ? 198 : 324), y: 43, width: 106, height: 35)) {
+                self.smartEditor(index)
             }
         }
         if !banner.isEmpty { notice(c, 83) }
@@ -131,7 +141,7 @@ extension Player {
         caption("资料库", 0)
         caption("我的音乐", 201)
         caption("播放列表", 306)
-        c.button("plus", R(x: 146, y: 302, width: 31, height: 28), 12, pale, "新建播放列表") { self.newList() }
+        c.button("plus", R(x: 146, y: 302, width: 31, height: 28), 12, pale, "新建播放列表或智能歌单") { self.newPlaylistMenu() }
         func entry(_ n: Int, _ y: CGFloat, _ name: String, _ sym: String, _ menu: (() -> Void)? = nil) {
             let r = R(x: 2, y: y, width: 180, height: 32)
             guard r.intersects(c.visibleRect) else { return }
@@ -152,14 +162,14 @@ extension Player {
         }
         for i in 0..<7 { entry(i, i < 5 ? 21 + CGFloat(i) * 32 : 222 + CGFloat(i - 5) * 32, views[i], symbols[i]) }
         for (i, p) in prefs.lists.enumerated() {
-            entry(8 + i, 327 + CGFloat(i) * 32, p.name, "music.note.list", { self.editList(i) })
+            entry(8 + i, 327 + CGFloat(i) * 32, p.name, p.rule == nil ? "music.note.list" : "sparkles", { self.editList(i) })
         }
         if prefs.lists.isEmpty {
             let a = R(x: 2, y: 327, width: 180, height: 32)
             if c.hover == c.hits.count { box(a, 8, soft) }
             icon("music.note.list", R(x: 18, y: 333, width: 24, height: 20), 16, tint, .regular)
             label("新建播放列表", R(x: 47, y: 327, width: 128, height: 32), 13, fg)
-            c.tap(a, "新建播放列表") { self.newList() }
+            c.tap(a, "新建播放列表或智能歌单") { self.newPlaylistMenu() }
         }
     }
     func welcomePage(_ c: Surface) {
@@ -214,7 +224,7 @@ extension Player {
                 ? "点歌曲旁的心形，就能在这里找到它"
                 : section == 6 ? "播放过的歌曲会留在这里" : section == 7 ? "播放队列为空" : section >= 8 ? "在歌曲的更多菜单中，添加到这个播放列表" : "这里还没有歌曲"
             label(
-                query.isEmpty ? empty : "没有找到与「\(query)」匹配的音乐", R(x: r.minX, y: r.midY, width: r.width, height: 38), 16,
+                smartIndex != nil ? "还没有符合规则的歌曲" : quality != .any ? "没有匹配的歌曲，请调整音质或关键词" : query.isEmpty ? empty : "没有找到与「\(query)」匹配的音乐", R(x: r.minX, y: r.midY, width: r.width, height: 38), 16,
                 pale, .medium, .center)
             return
         }

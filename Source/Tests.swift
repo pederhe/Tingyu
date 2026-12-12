@@ -28,6 +28,13 @@
             let t0 = ProcessInfo.processInfo.systemUptime
             print("ready \(t0-began)")
             checkAlbums()
+            if env["CHECK_BACKUP"] != nil {
+                wait({ !self.pendingRestore && !self.library.scanning }) {
+                    self.checkBackup()
+                    NSApp.terminate(nil)
+                }
+                return true
+            }
             if env["CHECK_DISCS"] != nil {
                 wait({ !self.library.scanning && self.catalog.display.count == 32 }) {
                     precondition(self.catalog.albums.count == 1)
@@ -56,6 +63,10 @@
                 wait({ !self.library.scanning && self.catalog.display.count == 3 }) {
                     let sources = self.catalog.display
                     precondition(Set(sources.map(\.format)) == Set(["DSD64", "DSD128", "DSD256"]))
+                    for f in [Fidelity.dsd64, .dsd128, .dsd256] {
+                        precondition(sources.filter(f.matches).count == 1)
+                    }
+                    precondition(sources.filter(Fidelity.dsd.matches).count == 3 && sources.filter(Fidelity.hiRes.matches).isEmpty)
                     for t in sources {
                         let reader = try! DoPReader(path: t.path, offset: 0)
                         let (rate, device) = try! DoPPreflight.inspect(t, uid: "")
@@ -190,6 +201,54 @@
                                 self.window.displayIfNeeded()
                                 snap("songs")
                                 delay(1) { self.measureIdle() }
+                            }
+                        }
+                    }
+                }
+                return true
+            }
+            if env["CHECK_SMART"] != nil {
+                wait({ self.catalog.display.count == 3 && !self.library.scanning }) {
+                    self.prefs.style = 1
+                    self.applyAppearance()
+                    self.window.setContentSize(NSSize(width: 940, height: 620))
+                    self.layout()
+                    let menu = self.qualityMenu()
+                    let select = menu.items.first { $0.title == Fidelity.hiRes.label } as! MenuAction
+                    select.activate()
+                    wait({ self.catalog.display.count == 1 }) {
+                        let target = self.catalog.display[0]
+                        precondition(target.rate == 96000 && target.bits == 24 && self.quality == .hiRes)
+                        snap("filter")
+                        self.back()
+                        wait({ self.catalog.display.count == 3 }) {
+                            let rule = SmartRule(quality: .flac, liked: true, days: 30)
+                            self.prefs.lists.append(ListInfo(name: "最近喜欢的 FLAC", rule: rule))
+                            self.navigate(8)
+                            wait({ self.catalog.display.count == 1 }) {
+                                precondition(self.quality == .any && self.smartIndex == 0)
+                                let first = self.catalog.display[0]
+                                snap("smart")
+                                precondition(self.root.hits.contains { $0.tip == "编辑规则" })
+                                self.like(first)
+                                wait({ self.catalog.display.isEmpty }) {
+                                    snap("no-match")
+                                    self.like(first)
+                                    wait({ self.catalog.display.count == 1 }) {
+                                        precondition(self.catalog.display[0].id == first.id)
+                                        self.setQueue([first, target, first])
+                                        self.cursor = 2
+                                        self.now = first
+                                        self.position = 3
+                                        self.queue[2].title = "旧标题"
+                                        self.recompute(index: true)
+                                        wait({ self.queue[2].title == first.title }) {
+                                            precondition(self.cursor == 2 && self.position == 3)
+                                            print("Passed quality filter, smart playlist, live likes, duplicate queue cursor and track updates")
+                                            NSApp.terminate(nil)
+                                        }
+                                    }
+                                }
                             }
                         }
                     }

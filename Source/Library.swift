@@ -1114,6 +1114,16 @@ final class Library {
     private(set) var scanning = false
     var changed: (() -> Void)?
     var hiddenCount: Int { options.hidden.count }
+    var hiddenIDs: Set<String> { options.hidden }
+    var indexedTracks: [Track] { source }
+    // Restore writes only visibility flags. Keep this Mac's authorized roots.
+    func replaceHiddenForRestore(_ ids: Set<String>) throws {
+        var updated = options
+        updated.hidden = ids
+        try storage.sync { try JSONEncoder().encode(updated).write(to: optionsURL, options: .atomic) }
+        options = updated
+        visible()
+    }
     private var maintenance = NASMaintenance()
     private var maintenanceTimer: Timer?
     private var automaticScan = false

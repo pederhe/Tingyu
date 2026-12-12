@@ -9,6 +9,8 @@ export TINGYU_TEST="$tmp/screenshots"
 export TINGYU_HOME="$tmp/testUI"
 "$app"
 RESTORE=1 "$app"
+CHECK_SMART=1 "$app"
+TINGYU_HOME="$tmp/backup" CHECK_BACKUP=1 "$app"
 export TINGYU_HOME="$tmp/bench"
 if [ -e /Volumes/BenchmarkMusic ]; then echo "A real volume named BenchmarkMusic is mounted. Skipping the simulated library."; exit 0; fi
 python3 Tests/Bench/index.py "$TINGYU_HOME"

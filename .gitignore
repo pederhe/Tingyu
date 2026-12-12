@@ -30,6 +30,9 @@ Settings.json
 sources.json
 *.sqlite
 *.sqlite-*
+*.tingyubackup
+/tingyu-network.*/
+CustomArtwork/
 Artwork/
 
 # Keep personal music out of Git. The bundled demos are synthetic.

@@ -225,7 +225,7 @@ extension Player {
             self.save()
             self.redraw()
         }
-        if query.isEmpty {
+        if query.isEmpty && quality == .any {
             let grouping = NSMenu()
             grouping.option("与其他专辑合并为多碟…") { self.pair(a, asDiscs: true) }
             grouping.option("添加另一版本…") { self.pair(a, asDiscs: false) }

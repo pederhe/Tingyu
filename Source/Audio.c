@@ -17,7 +17,7 @@ bool tyVolumePath(const char *path) {
 }
 bool tyStamp(const char *path,TYStamp *stamp) {
     struct stat f;
-    if (!path || !stamp || stat(path,&f) || !S_ISREG(f.st_mode)) return false;
+    if (!path || !stamp || lstat(path,&f) || !S_ISREG(f.st_mode)) return false;
     *stamp=(TYStamp){(uint64_t)f.st_dev,f.st_ino,(uint64_t)f.st_size,
         (uint64_t)f.st_mtimespec.tv_sec,(uint64_t)f.st_mtimespec.tv_nsec};
     return true;

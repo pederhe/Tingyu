@@ -4,6 +4,7 @@ import MediaPlayer
 struct ListInfo: Codable {
     var name: String
     var ids: [String] = []
+    var rule: SmartRule? = nil
 }
 struct Settings: Codable {
     var uid = "", name = "", exclusive = false, match = true
@@ -32,42 +33,6 @@ func trackOrder(_ a: Track, _ b: Track) -> Bool {
     if a.disc != b.disc { return a.disc < b.disc }
     if a.number != b.number { return a.number < b.number }
     return a.id.localizedStandardCompare(b.id) == .orderedAscending
-}
-// Keep one compact UTF-8 search key per song. No localized ICU lookup or
-// network access is needed for each keystroke. Reuse the immutable snapshot.
-struct TrackLookup {
-    var entries: [Track] = []
-    var locations: [String: Int] = [:]
-    var searchable: [String] = []
-    var revision: Int = -1
-    init(_ list: [Track] = [], _ rev: Int = -1) {
-        entries = list
-        revision = rev
-        locations.reserveCapacity(list.count)
-        searchable.reserveCapacity(list.count)
-        for (i, t) in list.enumerated() {
-            locations[t.id] = i
-            searchable.append((t.title + "\u{1F}" + t.artist + "\u{1F}" + t.album + "\u{1F}" + t.albumArtist).lowercased())
-        }
-    }
-    subscript(_ key: String) -> Track? {
-        guard let i = locations[key] else { return nil }
-        return entries[i]
-    }
-    func matching(_ list: [Track], _ text: String, path: Bool, all: Bool) -> [Track] {
-        text.withCString { needle in
-            var output = [Track]()
-            for (i, t) in list.enumerated() {
-                guard let k = all ? i : locations[t.id] else { continue }
-                if searchable[k].withCString({ strstr($0, needle) != nil })
-                    || (path && t.path.lowercased().withCString({ strstr($0, needle) != nil }))
-                {
-                    output.append(t)
-                }
-            }
-            return output
-        }
-    }
 }
 struct Catalog {
     var byID = TrackLookup()
@@ -115,6 +80,7 @@ final class Player: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSearchF
     var volumeLocked: Bool { usesDoP && (playing || prefs.gain > 0) }
     var deviceName = "", now: Track?, preview: Double?, queue = [Track](), cursor = 0
     var section = 1, previous = 1, detail: Album?, folder = "", collapsed = Set<String>()
+    var quality: Fidelity = .any
     var query = "", debounce: DispatchWorkItem?, version = 0, thumbnails = Set<String>(), missing = Set<String>()
     var timer: Timer?, ticks = 0, saveJob: DispatchWorkItem?, filterJob: DispatchWorkItem?
     var full = false, mini = false, sidebar = true, normalFrame = R.zero, albumScroll = P.zero
@@ -209,6 +175,7 @@ final class Player: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSearchF
         let roots = library.roots
         let q = query.lowercased()
         let mode = section
+        let filter = quality
         let state = prefs
         let currentFolder = folder
         let folded = collapsed
@@ -231,7 +198,9 @@ final class Player: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSearchF
             if mode == 6 { list = state.history.compactMap { result.byID[$0] } }
             if mode == 7 { list = play }
             if mode >= 8 && state.lists.indices.contains(mode - 8) {
-                list = state.lists[mode - 8].ids.compactMap { result.byID[$0] }
+                let playlist = state.lists[mode - 8]
+                list = playlist.rule?.select(result.byID, liked: state.liked)
+                    ?? playlist.ids.compactMap { result.byID[$0] }
             }
             if mode == 4 {
                 var paths = Set(roots)
@@ -257,6 +226,7 @@ final class Player: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSearchF
             if !q.isEmpty {
                 list = result.byID.matching(list, q, path: mode == 4, all: mode < 4)
             }
+            if filter != .any && (mode == 0 || mode == 1 || mode == 3) { list = list.filter(filter.matches) }
             if mode < 3 {
                 result.albums = Album.organize(list, rules: state.organization ?? AlbumRules(), artists: mode == 2)
                 if mode == 2 || (mode == 1 && state.sort > 0) {
@@ -385,6 +355,7 @@ final class Player: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSearchF
             return
         }
         section = n
+        quality = .any
         detail = nil
         query = ""
         search.stringValue = ""
@@ -420,7 +391,7 @@ final class Player: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSearchF
     }
     func like(_ track: Track) {
         if !prefs.liked.insert(track.id).inserted { prefs.liked.remove(track.id) }
-        if section == 5 { recompute() }
+        if section == 5 || smartIndex != nil { recompute() }
         save()
         redraw()
     }

@@ -62,6 +62,10 @@ extension Player {
         menu.sub("曲库与来源", sourceMenu())
         menu.sub("NAS 与自动刷新", networkMenu())
         menu.sep()
+        menu.option("新建智能歌单…") { self.smartEditor() }
+        menu.option("备份曲库…") { self.exportLibraryBackup() }
+        menu.option("还原曲库…") { self.restoreLibraryBackup() }
+        menu.sep()
         let appearance = NSMenu()
         for (index, name) in ["跟随系统", "浅色", "深色"].enumerated() {
             appearance.option(name, prefs.style == index) {
@@ -106,7 +110,7 @@ extension Player {
         menu.option(prefs.liked.contains(t.id) ? "取消喜欢" : "喜欢") { self.like(t) }
         menu.sub("添加到歌单", playlistMenu([t]))
         let listIndex = section - 8
-        if fromRow, prefs.lists.indices.contains(listIndex) {
+        if fromRow, prefs.lists.indices.contains(listIndex), prefs.lists[listIndex].rule == nil {
             let name = prefs.lists[listIndex].name
             menu.option("从此歌单移除") {
                 guard self.matchesList(listIndex, name) else { return }
@@ -189,8 +193,8 @@ extension Player {
     private func playlistMenu(_ songs: [Track]) -> NSMenu {
         let menu = NSMenu()
         menu.option("新建歌单…") { self.newList(songs) }
-        if !prefs.lists.isEmpty { menu.sep() }
-        for (index, list) in prefs.lists.enumerated() {
+        if prefs.lists.contains(where: { $0.rule == nil }) { menu.sep() }
+        for (index, list) in prefs.lists.enumerated() where list.rule == nil {
             let name = list.name
             if songs.count == 1, list.ids.contains(songs[0].id) {
                 menu.option(name, true)
@@ -231,6 +235,9 @@ extension Player {
         guard prefs.lists.indices.contains(n) else { return }
         let name = prefs.lists[n].name
         let menu = NSMenu()
+        if prefs.lists[n].rule != nil {
+            menu.option("编辑智能歌单…") { self.smartEditor(n) }
+        }
         menu.option("重命名…") {
             guard self.matchesList(n, name), let updated = self.listName(n),
                 self.matchesList(n, name)

@@ -22,6 +22,24 @@
             rules.joined[raw[1].albumID] = [raw[1].albumID, raw[0].albumID]
             let b = Album.organize(raw, rules: rules)
             precondition(b.count == 1 && b[0].songs.count == 4 && b[0].discs.map(\.number) == [1, 2, 3])
+            var sample = raw[0]
+            sample.year = 1999
+            sample.added = 0
+            let smart = SmartRule(quality: .pcm96, text: "示例 遠岸", liked: true, days: 7, decade: 1990)
+            let index = TrackLookup([sample, raw[1]])
+            precondition(smart.select(index, liked: [sample.id], now: 86400).count == 1)
+            precondition(smart.select(index, liked: [sample.id], now: 86400 * 8).isEmpty)
+            precondition(smart.select(index, liked: [], now: 0).isEmpty)
+            sample.year = 2000
+            precondition(smart.select(TrackLookup([sample]), liked: [sample.id], now: 0).isEmpty)
+            sample.format = "AAC"
+            precondition(!Fidelity.pcm96.matches(sample) && !Fidelity.hiRes.matches(sample))
+            sample.format = "ALAC"
+            sample.bits = 16
+            sample.rate = 44100
+            precondition(Fidelity.cd.matches(sample) && Fidelity.alac.matches(sample))
+            let old = try! JSONDecoder().decode(ListInfo.self, from: Data(#"{"name":"收藏","ids":["A"]}"#.utf8))
+            precondition(old.rule == nil && old.ids == ["A"])
             let original = prefs
             prefs.organization = rules
             section = 0
