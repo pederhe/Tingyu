@@ -37,7 +37,7 @@ private struct TrackText {
     }
 }
 
-private final class HanIndex {
+final class HanIndex {
     typealias Table = [Unicode.Scalar: (han: Unicode.Scalar, latin: String)]
     private let lock = NSLock()
     private var cache = Table()
@@ -45,26 +45,10 @@ private final class HanIndex {
     static let simplify = StringTransform("Traditional-Simplified")
     private static let spell = StringTransform("Han-Latin; NFD; [:Nonspacing Mark:] Remove; NFC; Lower;")
 
-    // Expand only complete artist/album-artist names, never titles, arbitrary
-    // substrings, or similar names such as 王菲菲 and Alan Tame.
-    static let aliases: [String: String] = {
-        let pairs = [
-            "谭咏麟": "alan tam", "王菲": "faye wong", "张学友": "jacky cheung",
-            "张国荣": "leslie cheung", "刘德华": "andy lau", "陈奕迅": "eason chan",
-            "郭富城": "aaron kwok", "梅艳芳": "anita mui", "邓丽君": "teresa teng",
-            "周杰伦": "jay chou", "林俊杰": "jj lin", "孙燕姿": "stefanie sun",
-            "林忆莲": "sandy lam", "张惠妹": "a-mei", "蔡依林": "jolin tsai",
-            "陈百强": "danny chan", "李克勤": "hacken lee", "莫文蔚": "karen mok",
-        ]
-        var result = pairs
-        for (cn, latin) in pairs { result[latin] = cn }
-        return result
-    }()
-
     // A scan can revisit the same 50,000 titles many times. Convert each
     // distinct ideograph once in small delimited batches; matching never
     // calls ICU for a track. Snapshot readers keep their immutable table.
-    func table(_ tracks: [Track], includePaths: Bool = false) -> Table {
+    func table(_ tracks: [Track], includePaths: Bool = false, rules: ArtistRules = ArtistRules()) -> Table {
         var seen = Set<Unicode.Scalar>()
         func collect(_ value: String) {
             for s in value.unicodeScalars {
@@ -83,7 +67,8 @@ private final class HanIndex {
                 collect(t.artist)
                 if t.artist != t.albumArtist { collect(t.albumArtist) }
             }
-            for name in Self.aliases.keys { collect(name) }
+            for name in ArtistNames.known.keys { collect(name) }
+            for name in rules.names.values { collect(name) }
         }
         guard !seen.isEmpty else { return [:] }
         lock.lock()
@@ -114,11 +99,17 @@ struct TrackLookup {
     var revision: Int
     private var initials = [String](), spelling = [String]()
 
-    init(_ list: [Track] = [], _ rev: Int = -1) {
+    let artists: ArtistIndex
+    private var artistLabels = [TrackText]()
+    private var creditLabels = [[Int]]()
+
+    init(_ list: [Track] = [], _ rev: Int = -1, artists rules: ArtistRules = ArtistRules()) {
         entries = list
         revision = rev
+        let table = list.isEmpty ? [:] : HanIndex.shared.table(list, rules: rules)
+        let directory = ArtistIndex(list, rules: rules, table: table)
+        artists = directory
         guard !list.isEmpty else { return }
-        let table = HanIndex.shared.table(list)
         // Album, artist and often title repeat. Bound the temporary field
         // cache independently of the size of the permanent search index.
         var fields = [String: TrackText]()
@@ -128,6 +119,20 @@ struct TrackLookup {
             if fields.count < 12000 { fields[text] = result }
             return result
         }
+        // Store a manual merge's alternate names once, not once per song.
+        var labelIDs = [String: Int]()
+        for (id, person) in directory.people {
+            if person.aliases.isEmpty && person.originals == [person.name] { continue }
+            var labels = field(person.name)
+            var seen: Set<String> = [labels.text]
+            for alias in person.aliases {
+                let extra = field(alias)
+                if seen.insert(extra.text).inserted { labels.append(extra) }
+            }
+            labelIDs[id] = artistLabels.count
+            artistLabels.append(labels)
+        }
+        if !labelIDs.isEmpty { creditLabels.reserveCapacity(list.count) }
         locations.reserveCapacity(list.count)
         searchable.reserveCapacity(list.count)
         initials.reserveCapacity(list.count)
@@ -136,13 +141,17 @@ struct TrackLookup {
             locations[t.id] = i
             var key = field(t.title)
             key.append(field(t.album))
-            func artist(_ value: String) {
-                let name = field(value)
-                key.append(name)
-                if let alias = HanIndex.aliases[name.text] { key.append(field(alias)) }
+            key.append(field(t.artist))
+            if t.artist != t.albumArtist { key.append(field(t.albumArtist)) }
+            if !labelIDs.isEmpty {
+                var refs = directory.ids(t.artist, albumID: t.albumID).compactMap { labelIDs[$0] }
+                if t.artist != t.albumArtist {
+                    for id in directory.ids(t.albumArtist, albumID: t.albumID) {
+                        if let ref = labelIDs[id], !refs.contains(ref) { refs.append(ref) }
+                    }
+                }
+                creditLabels.append(refs)
             }
-            artist(t.artist)
-            if t.artist != t.albumArtist { artist(t.albumArtist) }
             searchable.append(key.text)
             initials.append(key.initials)
             spelling.append(key.pinyin)
@@ -166,7 +175,11 @@ struct TrackLookup {
                 let pair = word + " " + words[i + 1]
                 // A recognized English artist name is one phrase: “Alan Tame”
                 // and other artists containing the same fragments stay out.
-                if HanIndex.aliases[pair] != nil { terms.append((pair, -1)); i += 2; continue }
+                if i + 2 < words.count {
+                    let triple = pair + " " + words[i + 2]
+                    if ArtistNames.phrases.contains(triple) { terms.append((triple, -1)); i += 3; continue }
+                }
+                if ArtistNames.phrases.contains(pair) { terms.append((pair, -1)); i += 2; continue }
             }
             let letters = word.utf8.allSatisfy { $0 >= 97 && $0 <= 122 }
             terms.append((word, letters ? word.utf8.count : 0))
@@ -175,13 +188,19 @@ struct TrackLookup {
         terms.sort { $0.0.utf8.count > $1.0.utf8.count }
         let pathTable = path ? HanIndex.shared.table(list, includePaths: true) : [:]
         let pathSpelling = path && terms.contains { $0.1 >= 2 }
+        // A large manual merge can be attached to many thousands of tracks.
+        // Check each shared label at most once per term, with a bounded cache
+        // even if an unusually long query was pasted into the search field.
+        let cachedTerms = min(terms.count, 16)
+        var labelHits = [Int8](repeating: -1, count: cachedTerms * artistLabels.count)
         var output = [Track]()
         let aligned = all && list.count == entries.count
         for (i, t) in list.enumerated() {
             guard let k = aligned && entries[i].id == t.id ? i : locations[t.id] else { continue }
             var pathKey: TrackText?
-            let matched = terms.allSatisfy { term, letters in
-                term.withCString { token in
+            let matched = terms.indices.allSatisfy { j in
+                let (term, letters) = terms[j]
+                return term.withCString { token in
                     func contains(_ key: String) -> Bool {
                         key.withCString { base in
                             if letters != -1 { return strstr(base, token) != nil }
@@ -196,6 +215,20 @@ struct TrackLookup {
                     }
                     if contains(searchable[k]) || (letters >= 2 && contains(initials[k]))
                         || (letters >= 3 && contains(spelling[k])) { return true }
+                    if !creditLabels.isEmpty {
+                        for ref in creditLabels[k] {
+                            let slot = j * artistLabels.count + ref
+                            if j < cachedTerms && labelHits[slot] >= 0 {
+                                if labelHits[slot] == 1 { return true }
+                                continue
+                            }
+                            let key = artistLabels[ref]
+                            let hit = contains(key.text) || (letters >= 2 && contains(key.initials))
+                                || (letters >= 3 && contains(key.pinyin))
+                            if j < cachedTerms { labelHits[slot] = hit ? 1 : 0 }
+                            if hit { return true }
+                        }
+                    }
                     guard path else { return false }
                     if contains(t.path) { return true }
                     if pathKey == nil { pathKey = TrackText(t.path, pathTable, spell: pathSpelling) }

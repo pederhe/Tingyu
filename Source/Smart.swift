@@ -75,14 +75,16 @@ extension Player {
         detail = nil
         recompute(top: true)
     }
-    func qualityMenu() -> NSMenu {
+    func qualityMenu(allowSmart: Bool = true) -> NSMenu {
         let menu = NSMenu()
         for value in Fidelity.allCases {
             if value == .cd || value == .dsd || value == .flac { menu.sep() }
             menu.option(value.label, quality == value) { self.applyQuality(value) }
         }
-        menu.sep()
-        menu.option("将当前筛选存为智能歌单…") { self.smartEditor() }
+        if allowSmart {
+            menu.sep()
+            menu.option("将当前筛选存为智能歌单…") { self.smartEditor() }
+        }
         return menu
     }
     func newPlaylistMenu() {

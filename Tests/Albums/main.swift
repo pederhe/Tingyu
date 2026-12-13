@@ -73,10 +73,10 @@ func exercise() throws {
     precondition(a.id != b.id && a.id == a.path + "#cue:1" && a.number == 1)
     precondition(a.artworkID != b.artworkID && a.albumCoverTrack.artworkID == b.albumCoverTrack.artworkID)
     let cache = LibraryArtwork(directory: temp)
-    func width(_ track: Track, from: URL = root, via: LibraryArtwork = cache) -> Int? {
+    func width(_ track: Track, from: URL = root, via: LibraryArtwork = cache, localOnly: Bool = false) -> Int? {
         var done = false
         var answer: Int?
-        via.get(track, localOnly: false, roots: [from.path]) { im in
+        via.get(track, localOnly: localOnly, roots: [from.path]) { im in
             if let im { answer = Int(im.size.width) }
             done = true
         }
@@ -106,6 +106,10 @@ func exercise() throws {
         old.album += " (Disc \(i+1))"
         old.albumID = old.path + old.album
         old.setArtwork = nil
+        let digest = SHA256.hash(data: Data(old.albumID.utf8)).map { String(format: "%02x", $0) }.joined()
+        let previous = temp.appendingPathComponent("old/Artwork")
+        try fm.createDirectory(at: previous, withIntermediateDirectories: true)
+        try image(47+i).write(to: previous.appendingPathComponent(digest + ".jpg"))
         index.save(old.path, IndexEntry(version: "legacy", tracks: [old]))
     }
     index.flush()
@@ -114,6 +118,14 @@ func exercise() throws {
     restored.open(temp)
     let loaded = restored.snapshot()
     precondition(loaded.count == 2 && loaded.allSatisfy { $0.albumID == a.albumID })
+    let migrated = LibraryArtwork(directory: temp.appendingPathComponent("old"))
+    let first = loaded.first { $0.disc == 1 }!, second = loaded.first { $0.disc == 2 }!
+    precondition(width(first.albumCoverTrack, via: migrated, localOnly: true) == 47)
+    precondition(width(first, via: migrated, localOnly: true) == 47)
+    precondition(width(second, via: migrated, localOnly: true) == 48)
+    migrated.retryMissing()
+    precondition(migrated.cached(first) == nil && migrated.cached(first.albumCoverTrack) == nil)
+    precondition(width(first, via: migrated) == nil)
     var version = [a]
     version[0].album = "两岸与潮声 [Remaster] CD1"
     version[0].setArtwork = nil

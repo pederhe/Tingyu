@@ -50,8 +50,8 @@ extension Player {
                 self.layout()
             }
         }
-        let heading = !query.isEmpty && detail == nil ? "搜索结果" : (detail == nil ? title : section == 2 ? "艺人" : "专辑")
-        let canBack = detail != nil || section == 7 || !query.isEmpty || quality != .any
+        let heading = detail != nil ? "专辑" : onProfile ? "艺人" : (!query.isEmpty ? "搜索结果" : title)
+        let canBack = detail != nil || onProfile || section == 7 || !query.isEmpty || quality != .any
         if canBack { c.button("chevron.left", R(x: left - 6, y: 43, width: 34, height: 35), 19, ink, "返回") { self.back() } }
         let x = left + (canBack ? 34 : 0)
         let showsFilter = !welcome && detail == nil && (section == 1 || section == 0 || section == 3)
@@ -59,9 +59,12 @@ extension Player {
         let space = w - x - reserve - 58
         let len = min(width(heading, 32, .bold) + 6, max(110, space))
         label(heading, R(x: x, y: 34, width: len, height: 53), 32, ink, .bold)
-        var count =
-            albums ? "\(catalog.albums.count.formatted()) " + (section == 2 ? "位" : "张") : "\(selected.count.formatted()) 首"
-        if !library.status.isEmpty && !welcome { count += "   ·   " + library.status }
+        var count: String
+        if onPeople { count = "\(catalog.people.count.formatted()) 位" }
+        else if onProfile { count = "" }
+        else if albums { count = "\(catalog.albums.count.formatted()) 张" }
+        else { count = "\(selected.count.formatted()) 首" }
+        if !library.status.isEmpty && !welcome { count += (count.isEmpty ? "" : "   ·   ") + library.status }
         if !welcome { label(count, R(x: x + len + 11, y: 50, width: max(0, w - reserve - x - len), height: 26), 13, pale) }
         c.button("ellipsis", R(x: w - 77, y: 43, width: 38, height: 35), 16, ink, "曲库与来源") { self.sources() }
         box(R(x: w - 77, y: 43, width: 38, height: 35), 17, .clear, edge)
@@ -105,6 +108,10 @@ extension Player {
                    primary: quality != .any) { self.qualityMenu().show() }
         } else if welcome {
             c.pill("音频输出", "waveform", R(x: w - 207, y: 43, width: 116, height: 35)) { self.outputs() }
+        } else if onProfile, let person = catalog.profile {
+            c.pill("管理艺人", "person.crop.circle", R(x: w - 209, y: 43, width: 116, height: 35)) {
+                self.artistMenu(person)
+            }
         } else if section == 4 || detail != nil {
             c.pill("刷新", "arrow.clockwise", R(x: w - 182, y: 43, width: 90, height: 35)) { self.library.refresh() }
         } else if !selected.isEmpty {
@@ -214,7 +221,9 @@ extension Player {
             welcomePage(c)
             return
         }
-        if selected.isEmpty && detail == nil {
+        if onProfile, let artist = catalog.profile { artistPage(c, artist); return }
+        if onPeople && !catalog.people.isEmpty { artistWall(c); return }
+        if (selected.isEmpty || onPeople) && detail == nil {
             let r = c.bounds.insetBy(dx: 10, dy: 4)
             icon(
                 query.isEmpty ? "music.note.list" : "magnifyingglass",
@@ -230,16 +239,16 @@ extension Player {
         }
         if albums { albumTiles(c) } else { songRows(c) }
     }
-    func albumTiles(_ c: Surface) {
+    func albumTiles(_ c: Surface, top: CGFloat = 5) {
         let cols = self.cols
         let t = tile
-        for line in rows(c, 5, t + 79, (catalog.albums.count + cols - 1) / cols) {
+        for line in rows(c, top, t + 79, (catalog.albums.count + cols - 1) / cols) {
             for col in 0..<cols {
                 let i = line * cols + col
                 guard catalog.albums.indices.contains(i) else { continue }
                 let a = catalog.albums[i]
                 let x = CGFloat(col) * (t + gap)
-                let y = 5 + CGFloat(line) * (t + 79)
+                let y = top + CGFloat(line) * (t + 79)
                 let r = R(x: x, y: y, width: t, height: t)
                 cover(a.coverTrack, r, 10, 3)
                 let menu = { self.albumMenu(a) }
@@ -250,8 +259,11 @@ extension Player {
                     icon("play.fill", b, 16, rgb(0x202023))
                 }
                 label(a.title, R(x: x, y: y + t + 6, width: t - 30, height: 26), 16, ink, .semibold)
+                let caption = onProfile
+                    ? (a.first.year > 0 ? String(a.first.year) : "年份未知") + a.discCaption + a.versionCaption
+                    : a.first.albumArtist + a.discCaption + a.versionCaption
                 label(
-                    section == 2 ? "\(a.songs.count) 首歌曲" : a.first.albumArtist + a.discCaption + a.versionCaption,
+                    caption,
                     R(x: x, y: y + t + 31, width: t - 4, height: 21), 14, pale)
                 c.tap(R(x: x, y: y, width: t, height: t + 55), a.title, menu: menu) {
                     let p = c.convert(self.window.mouseLocationOutsideOfEventStream, from: nil)
@@ -308,12 +320,12 @@ extension Player {
         let items = selected
         let w = c.bounds.width
         let wide = w >= 660
-        if let t = items.first, rowTop > 100 && c.visibleRect.minY < 180 {
+        if let t = items.first, !onProfile, rowTop > 100 && c.visibleRect.minY < 180 {
             cover(detail?.coverTrack ?? t, R(x: 5, y: 5, width: 132, height: 132), 10, 6)
             let name = detail?.title ?? (folder.isEmpty ? "全部音乐" : leaf(folder))
             label(name, R(x: 159, y: 5, width: w - 163, height: 42), 25, ink, .bold)
             let desc =
-                detail != nil && section != 2 ? t.albumArtist + "    ·    " + (t.year > 0 ? "\(t.year)    ·    " : "") : ""
+                detail != nil ? t.albumArtist + "    ·    " + (t.year > 0 ? "\(t.year)    ·    " : "") : ""
             let extra =
                 detail?.edition.map { e in
                     (detail?.discCaption ?? "") + "    ·    " + (albumRules.labels[e.id] ?? e.first.pretty)
@@ -334,7 +346,7 @@ extension Player {
         let fmt = w - (wide ? 302 : 247)
         label("#", R(x: 14, y: y, width: 25, height: 31), 12, pale, .medium, .center)
         label("歌曲", R(x: 57, y: y, width: 104, height: 31), 12, pale)
-        label("文件规格", R(x: fmt, y: y, width: 111, height: 31), 12, pale)
+        label(onPopular ? "播放次数" : "文件规格", R(x: fmt, y: y, width: 111, height: 31), 12, pale)
         icon("clock", R(x: w - 91, y: y, width: 46, height: 31), 12, pale)
         box(R(x: 0, y: rowTop - 1, width: w, height: 1), 0, edge)
         let discs = detail?.discs ?? []
@@ -359,7 +371,8 @@ extension Player {
             label(
                 t.artist + (detail == nil && treeW == 0 ? "  ·  " + t.album : ""),
                 R(x: left, y: r.minY + 25, width: tw, height: 19), 12, pale)
-            label(t.pretty, R(x: fmt, y: r.minY, width: w - fmt - 97, height: 51), wide ? 12 : 11, pale)
+            let spec = onPopular ? "\(prefs.playCounts?[t.id] ?? 0) 次" : t.pretty
+            label(spec, R(x: fmt, y: r.minY, width: w - fmt - 97, height: 51), wide ? 12 : 11, pale)
             label(clock(t.duration), R(x: w - 100, y: r.minY, width: 60, height: 51), 12, color, .regular, .right, true)
             let menu = { self.songMenu(t, i) }
             c.tap(r, "播放 · " + t.title, menu: menu) {

@@ -15,6 +15,9 @@ struct Settings: Codable {
         set { directDSD = newValue }
     }
     var organization: AlbumRules?
+    var artistRules: ArtistRules?
+    var playCounts: [String: Int]?
+    var playProgress: PlayProgress?
     var recentGrid: Bool?
     var gain: Float = 0.25
     var outputProfiles: [String: OutputProfile]?
@@ -37,6 +40,9 @@ func trackOrder(_ a: Track, _ b: Track) -> Bool {
 struct Catalog {
     var byID = TrackLookup()
     var albums = [Album]()
+    var directory = [ArtistCard](), people = [ArtistCard]()
+    var profile: ArtistCard?
+    var artistTab: ArtistTab = .records
     var display = [Track]()
     var tree = [(String, Int)]()
 }
@@ -81,6 +87,9 @@ final class Player: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSearchF
     var deviceName = "", now: Track?, preview: Double?, queue = [Track](), cursor = 0
     var section = 1, previous = 1, detail: Album?, folder = "", collapsed = Set<String>()
     var quality: Fidelity = .any
+    var artistID: String?, artistTab: ArtistTab = .records, newestFirst = true
+    var artistReturn = P.zero, restorePeopleScroll = false
+    var lastArtistEdit: (before: ArtistRules, after: ArtistRules)?
     var query = "", debounce: DispatchWorkItem?, version = 0, thumbnails = Set<String>(), missing = Set<String>()
     var timer: Timer?, ticks = 0, saveJob: DispatchWorkItem?, filterJob: DispatchWorkItem?
     var full = false, mini = false, sidebar = true, normalFrame = R.zero, albumScroll = P.zero
@@ -101,7 +110,9 @@ final class Player: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSearchF
         get { section == 0 ? (prefs.recentGrid ?? true) : prefs.grid }
         set { if section == 0 { prefs.recentGrid = newValue } else { prefs.grid = newValue } }
     }
-    var albums: Bool { section < 3 && detail == nil && (grid || section == 2) }
+    var albums: Bool {
+        (section <= 1 && grid && detail == nil) || (onProfile && catalog.artistTab == .records)
+    }
     var elapsed: Double { preview ?? ((playing && !starting) ? engine.position : position) }
     var device: String { deviceName.isEmpty ? (prefs.name.isEmpty ? "系统默认" : prefs.name) : deviceName }
     var outText: String { playing && !starting ? (realHog ? "独占" : "共享") : (prefs.exclusive ? "独占待机" : "共享") }
@@ -176,6 +187,8 @@ final class Player: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSearchF
         let q = query.lowercased()
         let mode = section
         let filter = quality
+        let focus = artistID, tab = artistTab, newest = newestFirst
+        let previousDirectory = catalog.directory
         let state = prefs
         let currentFolder = folder
         let folded = collapsed
@@ -192,7 +205,7 @@ final class Player: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSearchF
         filterJob?.cancel()
         let job = DispatchWorkItem { [weak self] in
             var result = Catalog()
-            result.byID = needsIndex ? TrackLookup(data, rev) : oldMap
+            result.byID = needsIndex ? TrackLookup(data, rev, artists: state.artistRules ?? ArtistRules()) : oldMap
             var list = data
             if mode == 5 { list = data.filter { state.liked.contains($0.id) } }
             if mode == 6 { list = state.history.compactMap { result.byID[$0] } }
@@ -223,13 +236,17 @@ final class Player: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSearchF
                     list = list.filter { $0.path == currentFolder || $0.path.hasPrefix(currentFolder + "/") }
                 }
             }
-            if !q.isEmpty {
+            if !q.isEmpty && !(mode == 2 && focus != nil) {
                 list = result.byID.matching(list, q, path: mode == 4, all: mode < 4)
             }
             if filter != .any && (mode == 0 || mode == 1 || mode == 3) { list = list.filter(filter.matches) }
-            if mode < 3 {
-                result.albums = Album.organize(list, rules: state.organization ?? AlbumRules(), artists: mode == 2)
-                if mode == 2 || (mode == 1 && state.sort > 0) {
+            if mode == 2 {
+                result.organizeArtists(list, search: !q.isEmpty, focus: focus, tab: tab, state: state,
+                                       quality: filter, newest: newest, reuse: needsIndex ? [] : previousDirectory)
+                list = result.display
+            } else if mode < 2 {
+                result.albums = Album.organize(list, rules: state.organization ?? AlbumRules())
+                if mode == 1 && state.sort > 0 {
                     result.albums.sort { a, b in
                         if mode == 1 && state.sort == 3 && a.first.year != b.first.year {
                             return a.first.year > b.first.year
@@ -254,9 +271,15 @@ final class Player: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSearchF
             DispatchQueue.main.async { [weak self] in
                 guard let s = self, s.version == token else { return }
                 s.catalog = result
+                if mode == 2 && focus != nil && result.profile == nil {
+                    s.artistID = nil
+                    s.quality = .any
+                    s.detail = nil
+                    if !q.isEmpty { s.recompute(top: true); return }
+                }
                 if let d = s.detail, needsIndex {
-                    s.detail = result.albums.first { mode == 2 ? $0.title == d.title : $0.familyID == d.familyID || $0.versions.contains { $0.id == d.choice } }
-                    if mode != 2 { s.detail?.choose(d.choice) }
+                    s.detail = result.albums.first { $0.familyID == d.familyID || $0.versions.contains { $0.id == d.choice } }
+                    s.detail?.choose(d.choice)
                 }
                 if s.pendingRestore && (ready || result.byID[state.current] != nil || (state.queue.isEmpty && !data.isEmpty))
                 {
@@ -304,6 +327,11 @@ final class Player: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSearchF
                     if mode == 7 { s.recompute() }
                 }
                 s.layout()
+                if s.restorePeopleScroll && s.onPeople {
+                    s.restorePeopleScroll = false
+                    s.scroll.contentView.scroll(to: s.artistReturn)
+                    s.scroll.reflectScrolledClipView(s.scroll.contentView)
+                }
                 if s.followQueue && mode == 7 {
                     s.followQueue = false
                     s.page.scrollToVisible(R(x: 0, y: 35 + CGFloat(s.cursor) * 52, width: 1, height: 60))
@@ -355,6 +383,11 @@ final class Player: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSearchF
             return
         }
         section = n
+        artistID = nil
+        restorePeopleScroll = false
+        catalog.profile = nil
+        catalog.people = []
+        catalog.directory = []
         quality = .any
         detail = nil
         query = ""
@@ -384,6 +417,11 @@ final class Player: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSearchF
             s.query = s.search.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
             if s.section >= 5 && !s.query.isEmpty { s.section = 3 }
             s.detail = nil
+            if s.section == 2 {
+                s.artistID = nil
+                s.quality = .any
+                s.restorePeopleScroll = false
+            }
             s.recompute(top: true)
         }
         debounce = j
@@ -401,7 +439,8 @@ final class Player: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSearchF
             return
         }
         if let t = now {
-            start(t, t.duration > 0 && position >= t.duration - 0.01 ? 0 : position)
+            let ended = t.duration > 0 && position >= t.duration - 0.01
+            start(t, ended ? 0 : position, continuing: !ended)
             return
         }
         if !selected.isEmpty { play(selected, 0) } else { addFiles() }
@@ -415,8 +454,9 @@ final class Player: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSearchF
         start(list[at])
         if section == 7 { recompute() }
     }
-    func start(_ t: Track, _ from: Double = 0) {
+    func start(_ t: Track, _ from: Double = 0, continuing: Bool = false) {
         guard !confirmingDoP else { return }
+        preparePlayCount(t, continuing: continuing)
         guard library.canAccess(t.path) else {
             pause()
             now = t
@@ -466,11 +506,13 @@ final class Player: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSearchF
                 s.actualRate = rate
                 s.deviceName = dev
                 s.realHog = hog
+                s.beginPlayCount(t, from: from)
                 s.started(t)
             },
             onEnd: { [weak self] err in
                 guard let s = self else { return }
                 s.position = s.starting ? s.position : s.engine.position
+                s.endPlayCount(failed: err != nil)
                 s.stopped()
                 if let err {
                     if direct { s.dopConfirmed = false }
@@ -493,6 +535,7 @@ final class Player: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSearchF
         if timer == nil {
             timer = Timer.scheduledTimer(withTimeInterval: 0.45, repeats: true) { [weak self] _ in
                 guard let s = self else { return }
+                s.samplePlayCount()
                 if s.window.occlusionState.contains(.visible) { s.tick() }
                 s.ticks += 1
                 if s.ticks % 32 == 0 { s.save() }
@@ -518,6 +561,7 @@ final class Player: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSearchF
     }
     func pause() {
         guard playing else { return }
+        samplePlayCount()
         position = elapsed
         engine.stop()
         stopped()
@@ -581,7 +625,7 @@ final class Player: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSearchF
         position = min(max(0, t.duration - 0.07), max(0, p))
         preview = nil
         if playing {
-            start(t, position)
+            start(t, position, continuing: true)
         } else {
             save()
             redraw()

@@ -190,7 +190,7 @@ extension Player {
         recompute()
     }
 
-    private func playlistMenu(_ songs: [Track]) -> NSMenu {
+    func playlistMenu(_ songs: [Track]) -> NSMenu {
         let menu = NSMenu()
         menu.option("新建歌单…") { self.newList(songs) }
         if prefs.lists.contains(where: { $0.rule == nil }) { menu.sep() }

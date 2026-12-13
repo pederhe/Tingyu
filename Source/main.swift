@@ -61,6 +61,7 @@ extension Player {
         engine.nextTrack = { [weak self] in self?.queueNext() }
         engine.onTransition = { [weak self] t in
             guard let s = self else { return }
+            s.joinPlayCount(t)
             if s.prefs.loop != 2 || s.now?.id != t.id {
                 let i = s.cursor + 1 < s.queue.count ? s.cursor + 1 : 0
                 if s.queue.indices.contains(i), s.queue[i].id == t.id {
@@ -131,6 +132,8 @@ extension Player {
             layout()
             scroll.contentView.scroll(to: albumScroll)
             scroll.reflectScrolledClipView(scroll.contentView)
+        } else if section == 2 && artistID != nil {
+            if quality != .any { applyQuality(.any) } else { returnToPeople() }
         } else if section == 7 {
             navigate(previous)
         } else if !query.isEmpty {
@@ -143,6 +146,7 @@ extension Player {
     }
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
     func applicationWillTerminate(_ notification: Notification) {
+        samplePlayCount()
         save(true)
         library.cancel()
         engine.shutdown()
@@ -309,7 +313,7 @@ extension Player {
     var gap: CGFloat { 20 }
     var cols: Int { max(2, Int((page.bounds.width + gap) / 222)) }
     var tile: CGFloat { floor((page.bounds.width - CGFloat(cols - 1) * gap) / CGFloat(cols)) }
-    var rowTop: CGFloat { detail != nil || treeW > 0 ? 194 : 32 }
+    var rowTop: CGFloat { onProfile ? profileTop + 32 : (detail != nil || treeW > 0 ? 194 : 32) }
     var welcome: Bool { library.tracks.isEmpty && section <= 4 && query.isEmpty }
     func layout() {
         guard window != nil else { return }
@@ -334,7 +338,10 @@ extension Player {
             scroll.frame = R(x: left + treeW, y: sy, width: max(1, w - left - treeW - 34), height: sh)
             page.setFrameSize(NSSize(width: scroll.frame.width, height: max(page.frame.height, sh)))
             let lines = CGFloat((catalog.albums.count + cols - 1) / cols)
-            let ph = albums ? lines * (tile + 79) + 8 : rowTop + CGFloat(selected.count) * 52 + discHeaderHeight + 12
+            let ph: CGFloat
+            if onPeople { ph = peopleHeight }
+            else if albums { ph = lines * (tile + 79) + 8 + (onProfile ? profileTop : 0) }
+            else { ph = rowTop + CGFloat(selected.count) * 52 + discHeaderHeight + 12 }
             page.setFrameSize(NSSize(width: scroll.frame.width, height: max(sh, ph)))
         }
         if mini {

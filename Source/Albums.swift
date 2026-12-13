@@ -62,15 +62,14 @@ extension Album {
         guard !title.isEmpty else { return e.id }
         return "release\u{1f}" + artist + "\u{1f}" + title.lowercased()
     }
-    static func organize(_ list: [Track], rules: AlbumRules, artists: Bool = false) -> [Album] {
+    static func organize(_ list: [Track], rules: AlbumRules) -> [Album] {
         var groups = [String: [Track]]()
         var keys = [String]()
         for t in list {
-            let id = artists ? t.artist : sourceKey(t, rules)
+            let id = sourceKey(t, rules)
             if groups[id] == nil { keys.append(id) }
             groups[id, default: []].append(t)
         }
-        if artists { return keys.map { Album(first: groups[$0]![0], songs: groups[$0]!, title: $0) } }
         var combined = [String: String]()
         for (head, parts) in rules.joined { for id in parts { combined[id] = head } }
         var seen = Set<String>()

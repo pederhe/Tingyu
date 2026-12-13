@@ -28,7 +28,91 @@
             let t0 = ProcessInfo.processInfo.systemUptime
             print("ready \(t0-began)")
             checkAlbums()
+            if let expected = env["CHECK_ARTISTS"].flatMap(Int.init) {
+                checkArtistRules()
+                func checkEdits(_ lead: ArtistCard, _ count: Int) {
+                    let kept = self.artistRules
+                    var rules = kept
+                    rules.separate(lead, credit: "Alan Tam", to: "split:fixture", name: "测试例外")
+                    self.changeArtists(rules)
+                    wait({ self.catalog.people.count == count + 1 }) {
+                        precondition(self.lastArtistEdit?.before == kept)
+                        self.changeArtists(kept, undo: true)
+                        wait({ self.catalog.people.count == count }) {
+                            precondition(self.catalog.people.first { $0.id == lead.id }?.tracks.count == expected)
+                            precondition(self.lastArtistEdit == nil && !self.playing)
+                            print("Manual artist exception and undo passed")
+                            NSApp.terminate(nil)
+                        }
+                    }
+                }
+                self.prefs.style = 1
+                self.applyAppearance()
+                self.navigate(2)
+                wait({ !self.library.scanning && self.catalog.people.contains { $0.name == "谭咏麟" } }) {
+                    let cards = self.catalog.people
+                    let lead = cards.first { $0.name == "谭咏麟" }!
+                    let index = self.catalog.byID
+                    precondition(cards.filter { $0.name == "谭咏麟" }.count == 1 && lead.tracks.count == expected)
+                    for name in ["谭咏麟", "譚詠麟", "Alan Tam", "tyl", "tanyonglin"] {
+                        let found = index.matching(index.entries, name, path: false, all: true)
+                        precondition(Set(found.map(\.id)).isSuperset(of: Set(lead.tracks.map(\.id))), name)
+                        print(name, found.count)
+                    }
+                    print("Artist tags", lead.person.originals, "total", lead.tracks.count,
+                          "formats", Dictionary(grouping: lead.tracks, by: \.format).mapValues(\.count))
+                    for card in cards { _ = self.art(card.tracks[0].albumCoverTrack) }
+                    delay(0.4) {
+                        snap("people")
+                        self.page.hits.first { $0.tip == lead.name }!.click()
+                        wait({ self.onProfile && self.catalog.albums.count > 0 }) {
+                            let albums = self.catalog.albums
+                            precondition(self.selected.count == expected)
+                            for album in albums { _ = self.art(album.coverTrack) }
+                            delay(0.5) {
+                                snap("artist")
+                                self.viewAlbum(albums[0])
+                                snap("artistAlbum")
+                                self.back()
+                                precondition(self.onProfile)
+                                snap("artistReturn")
+                                self.page.hits.first { $0.tip == "全部歌曲" }!.click()
+                                wait({ self.catalog.artistTab == .songs && self.selected.count == expected }) {
+                                    self.applyQuality(.dsd)
+                                    let n = lead.tracks.filter { $0.isDSD }.count
+                                    wait({ self.selected.count == n }) {
+                                        self.window.setContentSize(NSSize(width: 940, height: 620))
+                                        self.layout()
+                                        snap("artistDSD")
+                                        self.back()
+                                        self.switchArtistTab(.popular)
+                                        wait({ self.onPopular && self.selected.isEmpty }) {
+                                            snap("artistNew")
+                                            self.prefs.playCounts = [lead.tracks[0].id: 3, lead.tracks[1].id: 5]
+                                            self.playCountDidChange()
+                                            wait({ self.selected.count == 2 }) {
+                                                precondition(self.selected.first?.id == lead.tracks[1].id)
+                                                self.prefs.style = 2
+                                                self.applyAppearance()
+                                                snap("artistHot")
+                                                self.back()
+                                                wait({ self.onPeople && self.catalog.people.count == cards.count }) {
+                                                    snap("peopleSmall")
+                                                    print("Artist navigation, filter, count refresh and return passed", albums.count, "albums")
+                                                    checkEdits(lead, cards.count)
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                return true
+            }
             if env["CHECK_BACKUP"] != nil {
+                checkArtistRules()
                 wait({ !self.pendingRestore && !self.library.scanning }) {
                     self.checkBackup()
                     NSApp.terminate(nil)

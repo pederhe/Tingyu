@@ -13,6 +13,10 @@ private struct LibrarySnapshot: Codable {
     let lists: [ListInfo]
     let history: [String]
     var organization: AlbumRules
+    // Absence means a 1.6 snapshot. Empty values in a newer backup explicitly
+    // clear those settings instead of inheriting them from the destination.
+    var artistRules: ArtistRules?
+    var playCounts: [String: Int]?
 
     init(_ prefs: Settings, roots: [String], hidden: Set<String>) {
         created = Date()
@@ -22,11 +26,35 @@ private struct LibrarySnapshot: Codable {
         lists = prefs.lists
         history = prefs.history
         organization = prefs.organization ?? AlbumRules()
+        artistRules = prefs.artistRules ?? ArtistRules()
+        playCounts = prefs.playCounts ?? [:]
     }
 
-    func validate() throws {
+    var artworkKeys: Set<String> {
+        var ids = Set(organization.covers.values)
+        if let artistRules { ids.formUnion(artistRules.photos.values) }
+        return ids
+    }
+
+    mutating func omitUnavailable(_ unavailable: Set<String>) {
+        guard !unavailable.isEmpty else { return }
+        organization.covers = organization.covers.filter { !unavailable.contains($0.value) }
+        if var artists = artistRules {
+            artists.photos = artists.photos.filter { !unavailable.contains($0.value) }
+            artistRules = artists
+        }
+    }
+
+    func validate(legacy: Bool = false) throws {
         func safe(_ text: String) -> Bool {
             !text.isEmpty && text.utf8.count <= 16384 && !text.utf8.contains(0)
+        }
+        if legacy {
+            guard artistRules == nil, playCounts == nil else { throw BackupError.invalid }
+        } else {
+            guard let artists = artistRules, artists.valid, let counts = playCounts,
+                  counts.allSatisfy({ safe($0.key) && (0...Int(Int32.max)).contains($0.value) })
+            else { throw BackupError.invalid }
         }
         guard (Date.distantPast...Date.distantFuture).contains(created), lists.count <= 10000, history.count <= 10000,
               roots.count <= 4096, roots.allSatisfy({ safe($0) && $0.hasPrefix("/") }),
@@ -35,7 +63,7 @@ private struct LibrarySnapshot: Codable {
               organization.split.allSatisfy(safe),
               [organization.covers, organization.labels, organization.preferred, organization.families]
                 .allSatisfy({ $0.allSatisfy { safe($0.key) && safe($0.value) } }),
-              organization.covers.values.allSatisfy({ UUID(uuidString: $0) != nil })
+              artworkKeys.allSatisfy({ UUID(uuidString: $0) != nil })
         else { throw BackupError.invalid }
         // Duplicated or overlapping joins can duplicate an album repeatedly.
         var members = Set<String>()
@@ -48,6 +76,7 @@ private struct LibrarySnapshot: Codable {
     func missingCount(in tracks: [Track]) -> Int {
         var refs = liked.union(hidden).union(history)
         for list in lists { refs.formUnion(list.ids) }
+        if let playCounts { refs.formUnion(playCounts.keys) }
         for t in tracks where !refs.isEmpty { refs.remove(t.id) }
         return refs.count
     }
@@ -58,6 +87,8 @@ private struct LibrarySnapshot: Codable {
         result.history = history
         result.lists = lists
         result.organization = organization
+        if let artistRules { result.artistRules = artistRules }
+        if let playCounts { result.playCounts = playCounts }
         return result
     }
 }
@@ -67,8 +98,8 @@ private enum BackupError: LocalizedError {
     var errorDescription: String? {
         switch self {
         case .invalid: return "备份格式不兼容、内容损坏或校验失败。"
-        case .size: return "备份超过上限。单份最多 128 MB，曲库资料最多 32 MB，单张封面最多 4 MB。"
-        case .cover: return "本地自选封面缺失或图片无效，请检查封面后重试。"
+        case .size: return "备份超过上限。单份最多 128 MB，曲库资料最多 32 MB，单张图片最多 4 MB。"
+        case .cover: return "专辑封面或艺人照片缺失、已损坏或无法保存，请检查图片后重试。"
         case .busy: return "请等曲库刷新完成，并在暂停播放后还原。"
         case .rollback: return "未能完整写回原设置。请检查磁盘空间或权限，再使用还原前的回滚副本。"
         case .unavailable: return "无法读取文件，请选择可用的本地备份文件。"
@@ -76,12 +107,14 @@ private enum BackupError: LocalizedError {
     }
 }
 
-// v1: magic, length-prefixed JSON, then one length-prefixed JPEG per sorted
-// cover ID, followed by SHA-256 over all preceding bytes. No archive paths.
+// Magic, length-prefixed JSON, one JPEG per distinct sorted artwork ID, then
+// SHA-256 over all preceding bytes. v2 shares the JPEG table between album and
+// artist images. A v1 reader must not silently discard artist data or counts.
 private struct LibraryBackup {
     static let suffix = "tingyubackup"
     static let type = UTType(filenameExtension: suffix, conformingTo: .data) ?? .data
-    private static let magic = Data("TingyuLibrary/1\n".utf8)
+    private static let magic = Data("TingyuLibrary/2\n".utf8)
+    private static let legacyMagic = Data("TingyuLibrary/1\n".utf8)
     private static let limit = 128 << 20, textLimit = 32 << 20, imageLimit = 4 << 20
     let snapshot: LibrarySnapshot
     let images: [String: Data]
@@ -137,7 +170,7 @@ private struct LibraryBackup {
         let metadata = try JSONEncoder().encode(state)
         guard metadata.count <= textLimit else { throw BackupError.size }
         try append(metadata)
-        for key in Set(state.organization.covers.values).sorted() {
+        for key in state.artworkKeys.sorted() {
             guard let local = LocalCover.file(key),
                   let data = try? read(local, limit: imageLimit) else { throw BackupError.cover }
             try checkImage(data)
@@ -151,9 +184,11 @@ private struct LibraryBackup {
     init(_ url: URL) throws {
         let bytes = try Self.read(url, limit: Self.limit)
         let end = bytes.count - 32
-        guard bytes.starts(with: Self.magic), end > Self.magic.count,
+        let legacy = bytes.starts(with: Self.legacyMagic)
+        let header = legacy ? Self.legacyMagic : Self.magic
+        guard bytes.starts(with: header), end > header.count,
               SHA256.hash(data: bytes.prefix(end)).elementsEqual(bytes.suffix(32)) else { throw BackupError.invalid }
-        var pos = Self.magic.count
+        var pos = header.count
         func next(limit: Int) throws -> Data {
             guard pos + 4 <= end else { throw BackupError.invalid }
             let length = Int(bytes[pos..<(pos + 4)].reduce(0 as UInt32) { ($0 << 8) | UInt32($1) })
@@ -164,9 +199,9 @@ private struct LibraryBackup {
         }
         guard let state = try? JSONDecoder().decode(LibrarySnapshot.self, from: next(limit: Self.textLimit))
         else { throw BackupError.invalid }
-        try state.validate()
+        try state.validate(legacy: legacy)
         var pictures = [String: Data]()
-        for key in Set(state.organization.covers.values).sorted() {
+        for key in state.artworkKeys.sorted() {
             let data = try next(limit: Self.imageLimit)
             try Self.checkImage(data)
             pictures[key] = data
@@ -189,12 +224,19 @@ private struct LibraryBackup {
                 guard let file = LocalCover.file(fresh) else { throw BackupError.cover }
                 try data.write(to: file, options: .withoutOverwriting)
                 staged.append(file)
+                guard try Self.read(file, limit: Self.imageLimit) == data else { throw BackupError.cover }
                 remap[key] = fresh
             }
-            result.organization.covers = try result.organization.covers.mapValues {
-                guard let key = remap[$0] else { throw BackupError.invalid }
+            func replacement(_ source: String) throws -> String {
+                guard let key = remap[source] else { throw BackupError.invalid }
                 return key
             }
+            result.organization.covers = try result.organization.covers.mapValues(replacement)
+            if var artists = result.artistRules {
+                artists.photos = try artists.photos.mapValues(replacement)
+                result.artistRules = artists
+            }
+            try result.validate(legacy: snapshot.artistRules == nil)
             return (result, staged)
         } catch {
             for file in staged { try? FileManager.default.removeItem(at: file) }
@@ -246,7 +288,7 @@ extension Player {
         stamp.locale = Locale(identifier: "en_US_POSIX")
         stamp.dateFormat = "yyyy-MM-dd HH.mm.ss"
         panel.nameFieldStringValue = "听屿曲库-\(stamp.string(from: Date())).\(LibraryBackup.suffix)"
-        panel.message = "保存歌单、收藏、历史、隐藏项、专辑整理和自选封面。备份包含歌曲与来源路径，请妥善保管。不含音乐、设备或音频设置。"
+        panel.message = "保存歌单、收藏、历史、播放次数、隐藏项、专辑与艺人分组、自选封面和艺人照片。备份含歌曲与来源路径，请妥善保管。还原需听屿 1.7 或更高版本。不含音乐和音频设备设置。"
         panel.prompt = "备份"
         panel.beginSheetModal(for: window) { [weak self] choice in
             guard let self, choice == .OK, let url = panel.url else { return }
@@ -271,10 +313,10 @@ extension Player {
         panel.beginSheetModal(for: window) { [weak self] choice in
             guard let self, choice == .OK, let url = panel.url else { return }
             let tracks = self.library.indexedTracks
-            let covers = Set(self.albumRules.covers.values)
-            self.backupTask("正在校验备份与封面…") {
+            let artwork = self.backupSnapshot.artworkKeys
+            self.backupTask("正在校验备份与图片…") {
                 let backup = try LibraryBackup(url)
-                return (backup, backup.snapshot.missingCount(in: tracks), LibraryBackup.unavailableArtwork(covers))
+                return (backup, backup.snapshot.missingCount(in: tracks), LibraryBackup.unavailableArtwork(artwork))
             } done: { backup, unresolved, unavailable in
                 self.confirmRestore(backup, unresolved, unavailable)
             }
@@ -287,15 +329,21 @@ extension Player {
         let alert = NSAlert()
         alert.alertStyle = .warning
         alert.messageText = "还原 \(incoming.created.formatted(date: .numeric, time: .shortened)) 的曲库？"
+        let extra: String
+        if let artists = incoming.artistRules, let counts = incoming.playCounts {
+            extra = "同时替换本机艺人分组、照片和播放次数。备份含 \(Set(artists.photos.values).count) 张艺人照片、\(counts.count) 首曲目的播放次数。"
+        } else {
+            extra = "这是听屿 1.6 备份。本机的艺人分组、照片和播放次数将保留。"
+        }
         alert.informativeText = """
-            备份含 \(incoming.lists.count) 个歌单、\(incoming.liked.count) 首喜欢、\(incoming.hidden.count) 首隐藏曲目和 \(backup.images.count) 张自选封面。
+            备份含 \(incoming.lists.count) 个歌单、\(incoming.liked.count) 首喜欢、\(incoming.hidden.count) 首隐藏曲目和 \(Set(incoming.organization.covers.values).count) 张自选封面。
 
-            将先保留本机回滚副本，再替换歌单、喜欢、历史、隐藏项及专辑整理。保留本机音乐来源和输出设置，不会连接备份中的路径。
+            将先创建回滚副本，再替换歌单、喜欢、历史、隐藏项、专辑整理与封面。\(extra)
 
-            \(missingCount > 0 ? "\(missingCount) 首曲目待匹配。保留关联，按 ⌘O 重新添加原路径即可。" : "歌曲引用均已匹配本机索引。")
+            保留本机来源和输出设置，不会连接备份中的路径。\(missingCount > 0 ? "\(missingCount) 首曲目待匹配，按 ⌘O 重新添加原路径即可。" : "歌曲引用均已匹配。")
             """
         if !unavailable.isEmpty {
-            alert.informativeText += "\n\n当前有 \(unavailable.count) 张自选封面缺失或损坏。继续还原时，回滚副本将略过这些封面。"
+            alert.informativeText += "\n\n本机有 \(unavailable.count) 张专辑封面或艺人照片缺失或损坏。继续还原时，回滚副本将略过这些图片。"
         }
         if !incoming.roots.isEmpty {
             let scroll = NSScrollView(frame: R(x: 0, y: 0, width: 344, height: 82))
@@ -316,10 +364,10 @@ extension Player {
         guard alert.runModal() == .alertSecondButtonReturn else { return }
         guard !playing, !library.scanning else { backupFailure(BackupError.busy); return }
         var previous = backupSnapshot
-        previous.organization.covers = previous.organization.covers.filter { !unavailable.contains($0.value) }
+        previous.omitUnavailable(unavailable)
         let folder = homeDir.appendingPathComponent("Backups", isDirectory: true)
         let rollback = folder.appendingPathComponent("还原前-\(UUID().uuidString).\(LibraryBackup.suffix)")
-        backupTask("正在保存回滚副本和自选封面…") {
+        backupTask("正在保存回滚副本和图片…") {
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
             try LibraryBackup.write(previous, to: rollback)
             return try backup.stage()
@@ -327,7 +375,11 @@ extension Player {
             do {
                 try self.commitBackup(snapshot)
             } catch {
-                for url in staged { try? FileManager.default.removeItem(at: url) }
+                // If writing the original settings also failed, the durable
+                // settings may still point at those fresh JPEGs.
+                if (error as? BackupError) != .rollback {
+                    for url in staged { try? FileManager.default.removeItem(at: url) }
+                }
                 let failure = NSAlert()
                 failure.alertStyle = .warning
                 failure.messageText = "还原未完成"
@@ -372,6 +424,7 @@ extension Player {
             throw error
         }
         prefs = merged
+        lastArtistEdit = nil
         customArt.removeAllObjects()
         gradientKey = ""
         missing.removeAll()
@@ -394,8 +447,10 @@ extension Player {
         let one = root + "/01.wav", two = root + "/02.dsf"
         let custom = UUID().uuidString
         precondition(LocalCover.store(Bundle.main.url(forResource: "Amber", withExtension: "jpg")!, custom) != nil)
+        let portrait = UUID().uuidString
+        precondition(LocalCover.store(Bundle.main.url(forResource: "Blue", withExtension: "jpg")!, portrait) != nil)
         let missing = UUID().uuidString
-        precondition(LibraryBackup.unavailableArtwork([custom, missing]) == [missing])
+        precondition(LibraryBackup.unavailableArtwork([custom, portrait, missing]) == [missing])
         var from = Settings()
         from.uid = "SECRET-UID"
         from.dop = true
@@ -410,28 +465,80 @@ extension Player {
         org.labels["album"] = "测试版"
         org.joined["a"] = ["a", "b"]
         from.organization = org
+        var artists = ArtistRules()
+        let artistID = "artist:听屿"
+        artists.overrides = ["聽嶼": artistID]
+        artists.names = [artistID: "听屿"]
+        artists.photos = [artistID: portrait, "artist:远岸": custom]
+        from.artistRules = artists
+        from.playCounts = [one: 37, two: 0, root + "/03.flac": 6]
         let snapshot = LibrarySnapshot(from, roots: [root], hidden: [two])
         let url = homeDir.appendingPathComponent("test.\(LibraryBackup.suffix)")
         let rollback = homeDir.appendingPathComponent("before.\(LibraryBackup.suffix)")
+        let oldURL = homeDir.appendingPathComponent("old.\(LibraryBackup.suffix)")
+        let rich = homeDir.appendingPathComponent("rich.\(LibraryBackup.suffix)")
         do {
             try LibraryBackup.write(backupSnapshot, to: rollback)
             try LibraryBackup.write(snapshot, to: url)
             let incoming = try LibraryBackup(url)
-            precondition(incoming.snapshot.missingCount(in: []) == 2 && incoming.images.count == 1)
+            precondition(incoming.snapshot.missingCount(in: []) == 3 && incoming.images.count == 2)
             let fixture = Track(path: one, title: "测试", artist: "听屿", album: "测试", format: "WAV",
                                 rate: 44100, bits: 16, duration: 11)
-            precondition(incoming.snapshot.missingCount(in: [fixture]) == 1)
+            precondition(incoming.snapshot.missingCount(in: [fixture]) == 2)
             let (staged, urls) = try incoming.stage()
-            precondition(urls.count == 1 && staged.organization.covers["album"] != custom)
-            precondition(LocalCover.read(urls[0]) != nil)
+            precondition(urls.count == 2 && staged.organization.covers["album"] != custom)
+            precondition(urls.allSatisfy { LocalCover.read($0) != nil })
+            precondition(staged.artistRules?.photos["artist:远岸"] == staged.organization.covers["album"])
+            let stagedPhoto = staged.artistRules!.photos[artistID]!
+            precondition(stagedPhoto != portrait && stagedPhoto != staged.organization.covers["album"])
+            let restoredData = try Data(contentsOf: LocalCover.file(stagedPhoto)!)
+            precondition(restoredData == incoming.images[portrait])
             try commitBackup(staged)
             precondition(library.hiddenIDs == [two] && library.roots.isEmpty && !playing)
             precondition(prefs.gain == original.gain && prefs.uid == original.uid && prefs.dop == original.dop)
             precondition(prefs.lists.first?.ids == [two, one] && prefs.liked == [one] && prefs.history == [two])
             precondition(prefs.lists.last?.rule == smart)
             precondition(albumRules.labels == org.labels && albumRules.joined == org.joined)
+            precondition(prefs.artistRules?.overrides == artists.overrides && prefs.artistRules?.names == artists.names)
+            precondition(prefs.playCounts == from.playCounts && prefs.artistRules?.photos[artistID] == stagedPhoto)
+            try LibraryBackup.write(backupSnapshot, to: rich)
+
+            // Reproduce the v1 framing independently of the production writer.
+            // Even a correctly checksummed v2 record must contain the new fields.
+            func archive(_ state: LibrarySnapshot, version: Int, pictures: [Data]) throws {
+                var buffer = Data("TingyuLibrary/\(version)\n".utf8)
+                for payload in [try JSONEncoder().encode(state)] + pictures {
+                    var length = UInt32(payload.count).bigEndian
+                    withUnsafeBytes(of: &length) { buffer.append(contentsOf: $0) }
+                    buffer.append(payload)
+                }
+                let hash = SHA256.hash(data: buffer)
+                buffer.append(contentsOf: hash)
+                try buffer.write(to: oldURL, options: .atomic)
+            }
+            var legacy = snapshot
+            legacy.artistRules = nil
+            legacy.playCounts = nil
+            let albumJPEG = incoming.images[custom]!
+            try archive(legacy, version: 2, pictures: [albumJPEG])
+            precondition((try? LibraryBackup(oldURL)) == nil)
+            try archive(snapshot, version: 2, pictures: [albumJPEG, Data([0xff, 0xd8, 0xff, 0xd9])])
+            precondition((try? LibraryBackup(oldURL)) == nil)
+            try archive(legacy, version: 1, pictures: [albumJPEG])
+            let old = try LibraryBackup(oldURL)
+            let (oldState, oldFiles) = try old.stage()
+            precondition(oldFiles.count == 1 && oldState.artistRules == nil && oldState.playCounts == nil)
+            try commitBackup(oldState)
+            precondition(prefs.artistRules?.photos[artistID] == stagedPhoto && prefs.playCounts == from.playCounts)
             try commitBackup(LibraryBackup(rollback).snapshot)
             precondition(library.hiddenIDs.isEmpty && prefs.lists.isEmpty)
+            precondition(prefs.artistRules?.photos.isEmpty == true && prefs.playCounts?.isEmpty == true)
+            let (recovered, _) = try LibraryBackup(rich).stage()
+            try commitBackup(recovered)
+            precondition(prefs.playCounts == from.playCounts && prefs.artistRules?.overrides == artists.overrides)
+            let restoredPhoto = prefs.artistRules!.photos[artistID]!
+            precondition(restoredPhoto != stagedPhoto && LocalCover.read(LocalCover.file(restoredPhoto)!) != nil)
+            try commitBackup(LibraryBackup(rollback).snapshot)
             var bytes = try Data(contentsOf: url)
             precondition(bytes.range(of: Data("SECRET".utf8)) == nil)
             bytes[27] ^= 1
@@ -450,7 +557,18 @@ extension Player {
             broken.organization.covers.removeAll()
             broken.organization.joined["b"] = ["b", "c"]
             precondition((try? broken.validate()) == nil)
-            print("Backup tests passed: round trip, local artwork, rollback, missing IDs, privacy, corruption and limits")
+            broken = snapshot
+            broken.artistRules?.photos[artistID] = "../outside"
+            precondition((try? broken.validate()) == nil)
+            broken = snapshot
+            broken.omitUnavailable([custom])
+            precondition(broken.organization.covers.isEmpty && broken.artistRules?.photos == [artistID: portrait])
+            try broken.validate()
+            for counts in [[one: -1], [two: Int(Int32.max) + 1], ["": 1]] {
+                broken.playCounts = counts
+                precondition((try? broken.validate()) == nil)
+            }
+            print("Backup tests passed: v1 migration, v2 artist groups, shared photos, play counts, rollback, missing IDs, privacy, corruption and limits")
         } catch { fatalError(error.localizedDescription) }
     }
 }

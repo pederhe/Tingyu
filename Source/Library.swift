@@ -27,6 +27,8 @@ struct Track: Codable {
     // request. Old JSON rows omit this field. Album grouping and audio IDs
     // stay independent of the cover used by the current view.
     fileprivate var setArtwork: Bool?
+    // Old local thumbnails are keyed by the original disc's albumID.
+    fileprivate var priorArtworkID: String?
     var artworkID: String {
         guard let setArtwork else { return albumID }
         return albumID + "\u{1e}" + (setArtwork ? "set" : "disc\(disc)")
@@ -113,7 +115,7 @@ private final class LibraryIndex {
                         deallocator: .none)
                     if var value = try? decoder.decode([Track].self, from: data) {
                         // Group existing 1.2 entries while offline, with no new audio I/O.
-                        TrackParser.organizeDiscs(&value)
+                        TrackParser.organizeDiscs(&value, fromIndex: true)
                         files[String(cString: name)] = IndexEntry(version: String(cString: stamp), tracks: value)
                     }
                 }
@@ -198,7 +200,7 @@ private enum TrackParser {
             let raw = match(discName, name)?.first, let n = Int(raw), n > 0 else { return nil }
         return n
     }
-    static func organizeDiscs(_ tracks: inout [Track]) {
+    static func organizeDiscs(_ tracks: inout [Track], fromIndex: Bool = false) {
         guard tracks.first?.setArtwork == nil, let path = tracks.first?.path, let slash = path.lastIndex(of: "/") else { return }
         let folder = path[..<slash]
         guard folder.last?.isNumber == true, let base = folder.lastIndex(of: "/"),
@@ -207,6 +209,7 @@ private enum TrackParser {
         for i in tracks.indices {
             // A CD folder is stronger evidence than a stale 1/1 disc tag.
             // Strip only the matching disc suffix, never an edition/remaster label.
+            if fromIndex { tracks[i].priorArtworkID = tracks[i].albumID }
             let name = tracks[i].album
             if let parts = match(discSuffix, name), Int(parts[1]) == n, !clean(parts[0]).isEmpty {
                 tracks[i].album = clean(parts[0])
@@ -701,7 +704,12 @@ private final class LibraryArtwork {
             for key in keys { try? FileManager.default.removeItem(at: self.keyURL(key)) }
         }
     }
-    func retryMissing() { missing.removeAll() }
+    func retryMissing() {
+        missing.removeAll()
+        // Discard in-memory offline fallbacks when a source returns. New
+        // covers stored on the share take precedence on the next request.
+        cache.removeAllObjects()
+    }
     private static func images(in directory: URL, roots: [String]) -> [URL] {
         guard roots.contains(where: { directory.path == $0 || directory.path.hasPrefix($0 == "/" ? "/" : $0 + "/") }),
             let properties = try? directory.resourceValues(forKeys: [.isDirectoryKey, .isSymbolicLinkKey]),
@@ -728,7 +736,18 @@ private final class LibraryArtwork {
         let file = keyURL(track.artworkID)
         let fm = FileManager.default
         if fm.fileExists(atPath: file.path), let image = Self.read(file) { return image }
-        guard !localOnly else { return nil }
+        if localOnly {
+            // No SMB operations and no new disk entries here. A set can
+            // borrow its first disc's thumbnail, and a disc the set image.
+            guard let set = track.setArtwork else { return nil }
+            let other = track.albumID + "\u{1e}" + (set ? "disc\(track.disc)" : "set")
+            let alternates = [track.priorArtworkID, other, track.albumID].compactMap { $0 }
+            for previous in alternates {
+                let local = keyURL(previous)
+                if fm.fileExists(atPath: local.path), let image = Self.read(local) { return image }
+            }
+            return nil
+        }
         let url = URL(fileURLWithPath: track.path, isDirectory: false)
         let parent = url.deletingLastPathComponent()
         guard let props = try? url.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey]),
