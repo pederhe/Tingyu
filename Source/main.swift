@@ -3,7 +3,7 @@ import Cocoa
 extension Player {
     func applicationDidFinishLaunching(_ notice: Notification) {
         try? FileManager.default.createDirectory(at: homeDir, withIntermediateDirectories: true)
-        if let d = try? Data(contentsOf: settingsURL), let state = try? JSONDecoder().decode(Settings.self, from: d) {
+        if let state = try? recordStore.read() {
             prefs = state
         } else if let dx = AudioEngine.devices().first(where: { $0.name.uppercased().contains("DX5") }) {
             prefs.uid = dx.uid
@@ -63,7 +63,11 @@ extension Player {
             guard let s = self else { return }
             s.joinPlayCount(t)
             if s.prefs.loop != 2 || s.now?.id != t.id {
-                let i = s.cursor + 1 < s.queue.count ? s.cursor + 1 : 0
+                s.consumePriority()
+                s.rememberCurrent()
+                let wrap = s.cursor + 1 >= s.queue.count
+                if wrap && s.prefs.shuffle { s.wrapQueue() }
+                let i = wrap ? 0 : s.cursor + 1
                 if s.queue.indices.contains(i), s.queue[i].id == t.id {
                     s.cursor = i
                 } else if let k = s.queue.firstIndex(where: { $0.id == t.id }) {
@@ -81,10 +85,18 @@ extension Player {
             self?.buffering = waiting
             self?.redraw()
         }
+        _ = NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.willSleepNotification, object: nil, queue: .main) {
+            [weak self] _ in
+            guard let self else { return }
+            self.pause()
+            self.strictDevice = nil
+            self.dopConfirmed = false
+            self.save(true)
+        }
         for name in [NSWorkspace.didMountNotification, NSWorkspace.didUnmountNotification] {
             _ = NSWorkspace.shared.notificationCenter.addObserver(forName: name, object: nil, queue: .main) {
                 [weak self] _ in
-                self?.nasPath = NAS.mounted
+                self?.updateNASStatus()
                 self?.redraw()
             }
         }
@@ -94,16 +106,22 @@ extension Player {
             setupMedia()
         #endif
         NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] e in
-            guard let s = self, NSApp.keyWindow === s.window, !(s.window.firstResponder is NSTextView),
-                e.modifierFlags.intersection([.command, .control, .option]).isEmpty
-            else { return e }
+            guard let s = self, NSApp.keyWindow === s.window, !(s.window.firstResponder is NSTextView) else { return e }
+            if e.keyCode == 0 && e.modifierFlags.intersection([.command,.control,.option]) == .command,
+               !s.albums, !s.onPeople, !s.full, !s.mini {
+                s.selectedRows = IndexSet(integersIn: s.selected.indices)
+                s.page.needsDisplay = true
+                return nil
+            }
+            guard e.modifierFlags.intersection([.command, .control, .option]).isEmpty else { return e }
             switch e.keyCode {
             case 49: s.toggle()
             case 123: s.seek(s.elapsed - 5)
             case 124: s.seek(s.elapsed + 5)
             case 126: s.gain(Double(s.prefs.gain) + 0.03)
             case 125: s.gain(Double(s.prefs.gain) - 0.03)
-            case 53: s.back()
+            case 53:
+                if !s.selectedRows.isEmpty { s.selectedRows = []; s.page.needsDisplay = true } else { s.back() }
             default: return e
             }
             return nil
@@ -115,7 +133,9 @@ extension Player {
         #endif
         window.makeFirstResponder(nil)
         layout()
+        updateNASStatus()
         library.load()
+        if recordStore.unavailable { message("歌曲身份记录无法读取，请从备份还原。已保留歌单和本地资料。", seconds: 12) }
         #if DEBUG
             if testing() { return }
         #endif
@@ -149,6 +169,7 @@ extension Player {
         samplePlayCount()
         save(true)
         library.cancel()
+        analysis?.cancel()
         engine.shutdown()
     }
     func application(_ sender: NSApplication, openFiles filenames: [String]) {
@@ -175,12 +196,15 @@ extension Player {
         a.option("退出听屿", false, "q") { NSApp.terminate(nil) }
         let f = group("曲库")
         f.option("添加音乐…", false, "o") { self.addFiles() }
-        f.option("添加NAS music") { self.addNAS() }
+        f.option("添加 NAS 文件夹…") { self.addNAS() }
         f.option("添加三首试听曲") { self.demo() }
         f.option("刷新曲库", false, "r") { self.library.refresh() }
         f.option("新建播放列表…", false, "n") { self.newList() }
+        f.option("导入 M3U / M3U8…") { self.importM3U() }
+        f.option("导出当前列表为 M3U / M3U8…") { self.exportM3U(self.selected, self.title) }
         f.option("新建智能歌单…") { self.smartEditor() }
         f.sep()
+        f.option("曲库工具…") { self.libraryTools().show() }
         f.option("备份曲库…") { self.exportLibraryBackup() }
         f.option("还原曲库…") { self.restoreLibraryBackup() }
         f.sep()
@@ -201,10 +225,16 @@ extension Player {
             self.search.selectText(nil)
         }
         let p = group("播放")
+        p.option("等响对比 · 切换 A/B", false, "b") { self.switchComparison() }
+        p.option("退出等响对比") { self.restoreComparison() }
+        p.option("专业音频…") { self.audioMenu().show() }
+        p.option("实时播放诊断…") { self.showDiagnostics() }
+        p.sep()
         p.option("播放或暂停") { self.toggle() }
         p.option("上一首", false, "\u{F702}") { self.prev() }
         p.option("下一首", false, "\u{F703}") { self.next() }
         p.option("喜欢或取消喜欢", false, "l") { if let t = self.now { self.like(t) } }
+        p.option("清空队列…") { self.clearQueue() }
         p.option("播放队列", false, "j") { self.showQueue() }
         let view = group("显示")
         view.option("正在播放", false, "p") { self.toggleFull() }
@@ -230,24 +260,16 @@ extension Player {
     }
     func add(_ urls: [URL]) {
         if mini { toggleMini() }
-        navigate(1)
-        library.add(urls)
-    }
-    func addNAS() {
-        guard !connecting else { return }
-        connecting = true
-        message("正在连接 storage…")
-        NAS.connect { [weak self] path in
-            guard let s = self else { return }
-            s.connecting = false
-            s.nasPath = path
-            if let path {
-                s.add([URL(fileURLWithPath: path, isDirectory: true)])
-                s.message("已添加NAS music · 放入新歌后按 ⌘R 刷新")
-            } else {
-                s.message("请先在访达连接 storage，再点「添加NAS music」。", seconds: 8)
-            }
+        let lists = urls.filter { ["m3u","m3u8"].contains($0.pathExtension.lowercased()) }
+        let sources = urls.filter { !["m3u","m3u8"].contains($0.pathExtension.lowercased()) }
+        if !lists.isEmpty {
+            if !sources.isEmpty || pendingRestore || library.scanning { pendingPlaylists += lists }
+            else { for url in lists { readPlaylist(url) } }
         }
+        guard !sources.isEmpty else { return }
+        navigate(1)
+        library.add(sources)
+        updateNASStatus()
     }
     func demo() {
         guard let folder = Bundle.main.resourceURL?.appendingPathComponent("Demo") else { return }

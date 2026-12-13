@@ -83,6 +83,18 @@ private struct PlaybackFailure: LocalizedError {
 
 /// All public methods, properties and callbacks of AudioEngine belong to the main thread.
 /// File operations and device control never wait on each other on the render callback.
+struct RenderOptions {
+    var integer = false
+    var seconds = 0.0
+    var whole = false
+    var memory: UInt32 = 256
+    var scale: (Track) -> Float = { _ in 1 }
+}
+struct LiveAudio {
+    var bits: UInt32, transport: UInt32, underruns: UInt32, retries: Int
+    var ahead: Double, target: Double, speed: Double, uptime: Double
+    var gain: Float
+}
 final class AudioEngine {
     fileprivate let control = DispatchQueue(label: "com.tingyu.audio.device", qos: .userInitiated)
     fileprivate let readers: OperationQueue = {
@@ -94,11 +106,12 @@ final class AudioEngine {
     }()
     fileprivate var active: PlaySession?
     fileprivate var lastPosition: Double = 0
+    var live: LiveAudio? { active?.live }
     var nextTrack: (() -> Track?)?
     var onTransition: ((Track) -> Void)?
     var onBuffering: ((Bool) -> Void)?
     var volume: Float = 0.35 {
-        didSet { if let current = active, !current.direct { tyGain(current.output, volume) } }
+        didSet { if let current = active, !current.direct && !current.options.integer { tyGain(current.output, volume) } }
     }
     var position: Double { active?.position ?? lastPosition }
     // Main thread. No filesystem, decoder or driver queries.
@@ -117,17 +130,17 @@ final class AudioEngine {
         }
     }
     func play(
-        _ track: Track, from: Double, uid: String, exclusive: Bool, match: Bool, dop: Bool = false,
+        _ track: Track, from: Double, uid: String, exclusive: Bool, match: Bool, dop: Bool = false, options: RenderOptions = RenderOptions(),
         onStart: @escaping (String, Double, Bool) -> Void,
         onEnd: @escaping (String?) -> Void
     ) {
         stop()
         let session = PlaySession(
             engine: self, from: from.isFinite ? max(0, from) : 0, direct: dop && track.isDSD,
-            network: tyVolumePath(track.path),
+            network: tyVolumePath(track.path), options: options,
             onStart: onStart, onEnd: onEnd)
         active = session
-        if !session.direct { tyGain(session.output, volume) }
+        if !session.direct && !options.integer { tyGain(session.output, volume) }
         control.async { session.open(track, uid: uid, exclusive: exclusive, match: match) }
     }
     // Main thread, after an edit to the queue, loop mode or shuffle mode.
@@ -156,6 +169,16 @@ final class AudioEngine {
 private final class PlaySession {
     let output = tyCreate()!
     let direct: Bool
+    let options: RenderOptions
+    private var retries = 0, speed = 0.0
+    private let launched = ProcessInfo.processInfo.systemUptime
+    private var currentGain: Float = 1
+    var live: LiveAudio {
+        let ahead = max(0, Double(tySubmitted(output)) - Double(tyPlayed(output))) / max(1, clockRate)
+        return LiveAudio(bits: tyOutputBits(output), transport: tyTransport(output), underruns: tyUnderruns(output),
+                         retries: retries, ahead: ahead, target: targetSeconds, speed: speed,
+                         uptime: ProcessInfo.processInfo.systemUptime - launched, gain: currentGain)
+    }
     private weak var engine: AudioEngine?
     private let control: DispatchQueue
     private let readers: OperationQueue
@@ -194,11 +217,12 @@ private final class PlaySession {
     private let startupDeadline: DispatchTime
 
     init(
-        engine: AudioEngine, from: Double, direct: Bool, network: Bool, onStart: @escaping (String, Double, Bool) -> Void,
+        engine: AudioEngine, from: Double, direct: Bool, network: Bool, options: RenderOptions, onStart: @escaping (String, Double, Bool) -> Void,
         onEnd: @escaping (String?) -> Void
     ) {
         self.engine = engine
         self.direct = direct
+        self.options = options
         self.network = network
         startupDeadline = .now() + (network ? 7 : 20)
         control = engine.control
@@ -218,7 +242,12 @@ private final class PlaySession {
             guard let self, !self.closed, !self.running else { return }
             self.finish(Hardware.message(7))
         }
-        if direct {
+        tyBuffer(output, options.whole ? 86400 : options.seconds, options.memory)
+        if direct || options.integer {
+            if options.integer && (!match || track.isDSD || ![16,24,32].contains(track.bits) || uid.isEmpty || !exclusive) {
+                finish("原精度模式需要指定设备、独占、跟随采样率和双声道整数无损音源。")
+                return
+            }
             guard !uid.isEmpty && exclusive else {
                 finish("请在音频输出中明确选择 USB DX5 II 并开启独占。")
                 return
@@ -228,17 +257,19 @@ private final class PlaySession {
             readers.addOperation { [self] in
                 guard !cancelled else { return }
                 do {
-                    let reader = Feed(self, track: track, offset: initialPosition, rate: track.rate / 16)
+                    let reader = Feed(self, track: track, offset: initialPosition, rate: direct ? track.rate / 16 : track.rate)
                     try reader.prepare()
                     let ready = control.sync { () -> Bool in
                         guard !closed, !cancelled else { return false }
                         guard let (id, key, name) = Hardware.route(uid), uid == key else {
-                            finish(Hardware.message(1, direct: true))
+                            finish(Hardware.message(1, direct: direct))
                             return false
                         }
-                        let code = tyOpenDoP(output, id, key, reader.rate)
+                        let code = direct ? tyOpenDoP(output, id, key, reader.rate)
+                            : tyOpenInteger(output, id, key, reader.rate, UInt32(track.bits))
                         guard code == 0 else {
-                            finish(Hardware.message(code, direct: true))
+                            finish(direct ? Hardware.message(code, direct: true) :
+                                "设备未通过原精度检查，请检查独占、整数格式、静音和系统音量。已停止。")
                             return false
                         }
                         monitorDevice(name, exclusive: true)
@@ -362,6 +393,7 @@ private final class PlaySession {
         origin = join.frame
         offset = 0
         network = tyVolumePath(join.item.path)
+        currentGain = direct || options.integer ? 1 : options.scale(join.item)
         engine?.onTransition?(join.item)
     }
     private func watchBoundary(_ frame: UInt64) {
@@ -408,7 +440,8 @@ private final class PlaySession {
             updateTimeline()
             guard !producerStopped, pending == nil, let next = engine.nextTrack?(),
                 next.rate > 0, next.duration.isFinite, next.duration > 0,
-                next.isDSD == previous.isDSD, next.rate == previous.rate else { return nil }
+                next.isDSD == previous.isDSD, next.rate == previous.rate,
+                !options.integer || next.bits == previous.bits else { return nil }
             return next
         }
     }
@@ -440,7 +473,7 @@ private final class PlaySession {
     }
     private func produce(_ first: Track, rate: Double, firstFeed: Feed? = nil) {
         let capacity = Int(tySpace(output))
-        let block = SampleBlock(direct: direct, capacity: min(capacity / 2, max(16384, Int(rate * 0.40))))
+        let block = SampleBlock(direct: direct, integer: options.integer, capacity: min(capacity / 2, max(16384, Int(rate * 0.40))))
         var track = first
         var started = false
         var fault: String?
@@ -449,7 +482,11 @@ private final class PlaySession {
             let boundary = tySubmitted(output)
             let network = tyVolumePath(track.path)
             let prefill = min(capacity / 2, Int(rate * (network ? (direct ? 0.50 : 0.38) : 0.10)))
-            if network { setTarget(plan.seconds) }
+            let fixed = min(options.whole ? max(0.5, track.duration) : options.seconds, Double(capacity) / rate)
+            let scale: Float = direct || options.integer ? 1 : DispatchQueue.main.sync { options.scale(track) }
+            block.scale = scale
+            if !started { DispatchQueue.main.async { [weak self] in self?.currentGain = scale } }
+            setTarget(fixed > 0 ? fixed : (network ? plan.seconds : 1.25))
             do {
                 let stream = !started ? firstFeed ?? Feed(self, track: track, offset: initialPosition, rate: rate)
                     : Feed(self, track: track, offset: 0, rate: rate)
@@ -474,7 +511,7 @@ private final class PlaySession {
                 while !producerStopped && stream.remaining > 0 {
                     let buffered = tySubmitted(output) - tyPlayed(output)
                     let available = Int(tySpace(output))
-                    let target = min(UInt64(capacity), UInt64(rate * (network ? plan.seconds : 1.25)))
+                    let target = min(UInt64(capacity), UInt64(rate * (fixed > 0 ? fixed : (network ? plan.seconds : 1.25))))
                     if buffered >= target || available < 4096 {
                         usleep(40_000)
                         continue
@@ -482,9 +519,14 @@ private final class PlaySession {
                     let before = DispatchTime.now().uptimeNanoseconds
                     let count = try stream.read(block, offset: 0, count: min(16384, available))
                     guard !producerStopped else { return }
-                    if network, count > 0 {
+                    if count > 0 {
                         let elapsed = Double(DispatchTime.now().uptimeNanoseconds - before) / 1e9
-                        if plan.sample(delay: elapsed, frames: count, depleted: started && buffered == 0) {
+                        let mb = Double(count * (direct ? 4 : 8)) / max(1e-6, elapsed) / 1048576
+                        DispatchQueue.main.async { [weak self] in
+                            guard let self else { return }
+                            self.speed = self.speed == 0 ? mb : self.speed * 0.9 + mb * 0.1
+                        }
+                        if network && fixed == 0 && plan.sample(delay: elapsed, frames: count, depleted: started && buffered == 0) {
                             setTarget(plan.seconds)
                         }
                     }
@@ -529,33 +571,42 @@ private final class PlaySession {
 
 // Exactly one representation exists for the lifetime of an output session.
 // A DoP payload never passes through the floating-point decoder or volume ramp.
-private final class SampleBlock {
+final class SampleBlock {
+    let integers: UnsafeMutablePointer<Int32>?
+    var scale: Float = 1
     let words: UnsafeMutablePointer<UInt16>?
     let pcm: UnsafeMutablePointer<Float>?
     let capacity: Int
-    init(direct: Bool, capacity: Int) {
+    init(direct: Bool, integer: Bool = false, capacity: Int) {
         self.capacity = capacity
         words = direct ? .allocate(capacity: 2 * capacity) : nil
-        pcm = direct ? nil : .allocate(capacity: 2 * capacity)
+        integers = integer ? .allocate(capacity: 2 * capacity) : nil
+        pcm = direct || integer ? nil : .allocate(capacity: 2 * capacity)
     }
-    deinit { words?.deallocate(); pcm?.deallocate() }
+    deinit { words?.deallocate(); pcm?.deallocate(); integers?.deallocate() }
     func submit(to output: OpaquePointer, count: Int) throws {
         guard count > 0, count <= tySpace(output) else { throw PlaybackFailure("播放缓冲区异常。") }
         if let words {
             guard tyWriteDoP(output, words, UInt32(count)) == UInt32(count)
             else { throw PlaybackFailure("DSD 数据不完整或传输中断，直通已停止。") }
+        } else if let integers {
+            guard tyWriteInteger(output, integers, UInt32(count)) == UInt32(count)
+            else { throw PlaybackFailure("原精度传输中断。") }
         } else if let pcm {
+            if scale != 1 {
+                for i in 0..<(2 * count) { pcm[i] = max(-1, min(1, pcm[i] * scale)) }
+            }
             tyPut(output, pcm, UInt32(count))
         }
     }
 }
 
-private final class TrackStream {
+final class TrackStream {
     private let dsd: DoPReader?
     private let ext: OpaquePointer?
     let helper: ExtraDecoder?
     private(set) var remaining: Int
-    init(_ track: Track, from: Double, rate: Double, direct: Bool) throws {
+    init(_ track: Track, from: Double, rate: Double, direct: Bool, integer: Bool = false) throws {
         let offset = track.start + from
         let cue = track.id.hasPrefix(track.path + "#cue:")
         let length = cue ? max(0, track.duration - from) : 0
@@ -571,6 +622,13 @@ private final class TrackStream {
             dsd = reader
             helper = nil
             ext = nil
+        } else if integer {
+            dsd = nil
+            helper = nil
+            guard [16,24,32].contains(track.bits),
+                let handle = tyReadOpenInteger(track.path, rate, offset, UInt32(track.bits))
+            else { throw PlaybackFailure("无法验证原始位深。需要双声道 16/24/32 位整数 WAV、AIFF、CAF、FLAC 或 ALAC。") }
+            ext = handle
         } else if ExtraDecoder.accepts(track.path) {
             dsd = nil
             helper = try ExtraDecoder(path: track.path, offset: offset, duration: length, rate: rate)
@@ -591,6 +649,8 @@ private final class TrackStream {
             n = try dsd.read(words + 2 * offset, frames: request)
         } else if let pcm = block.pcm, let helper {
             n = try helper.read(pcm + 2 * offset, frames: request)
+        } else if let ints = block.integers, let ext {
+            n = Int(tyReadInteger(ext, ints + 2 * offset, UInt32(request)))
         } else if let pcm = block.pcm, let ext {
             n = Int(tyRead(ext, pcm + 2 * offset, UInt32(request)))
         } else { throw PlaybackFailure("音频格式不一致。") }
@@ -688,7 +748,7 @@ extension PlaySession {
         private func open() throws -> TrackStream {
             try checkFile()
             let from = delivered == 0 ? offset : offset + Double(delivered) / rate
-            let reader = try TrackStream(track, from: from, rate: rate, direct: owner.direct)
+            let reader = try TrackStream(track, from: from, rate: rate, direct: owner.direct, integer: owner.options.integer)
             if budget < 6 { try checkFile() }
             if let decoder = reader.helper {
                 owner.control.sync { if !owner.closed { owner.extra = decoder } }
@@ -733,6 +793,7 @@ extension PlaySession {
                     if retries == 0 { owner.setRetry(true) }
                     let wait = [100, 250, 500][retries]
                     retries += 1
+                    DispatchQueue.main.async { [weak owner] in owner?.retries += 1 }
                     budget -= 1
                     for _ in 0..<(wait / 25) {
                         guard !owner.producerStopped, DispatchTime.now() < deadline

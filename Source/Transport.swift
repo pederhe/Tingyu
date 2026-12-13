@@ -17,11 +17,7 @@ extension Player {
             if chosen { box(R(x: p - 2, y: center + w / 2 - 1, width: 4, height: 4), 2, tint) }
         }
         b(0, "shuffle", "随机播放", prefs.shuffle) {
-            self.prefs.shuffle.toggle()
-            self.engine.queueChanged()
-            self.historyBack = []
-            self.save()
-            self.redraw()
+            self.toggleShuffle()
         }
         b(1, large ? "backward.end.fill" : "backward.fill", "上一首") { self.prev() }
         b(2, playing ? "pause.fill" : "play.fill", playing ? "暂停  空格" : "播放  空格") { self.toggle() }
@@ -48,7 +44,7 @@ extension Player {
     }
     func volumeMenu() {
         guard !volumeLocked else {
-            message("DSD 直通时请用耳放调节音量，按空格可暂停。")
+            message("音量旁路时请用耳放调节音量，按空格可暂停。")
             return
         }
         let m = NSMenu()
@@ -185,7 +181,8 @@ extension Player {
                     desc = actualRate > 0 && width(detail, 11) + 1 <= available ? detail : conversion
                 }
             }
-            label(desc, R(x: tx, y: y, width: available, height: 19), 11, dopActive ? linkBlue : pale)
+            if usesInteger { desc = actualRate > 0 ? "原精度 · " + hz(actualRate) : "原精度待机" }
+            label(desc, R(x: tx, y: y, width: available, height: 19), 11, dopActive || usesInteger ? linkBlue : pale)
             c.tap(R(x: tx - 3, y: y - 22, width: available + 8, height: 44), device + " · " + desc + " · 信号路径") {
                 self.outputs()
             }
@@ -193,7 +190,7 @@ extension Player {
         c.button("list.bullet", R(x: q, y: y - 17, width: 32, height: 34), 15, section == 7 ? accent : ink, "播放队列") {
             self.showQueue()
         }
-        let volumeTip = volumeLocked ? "DSD 直通 · 请用耳放调节音量" : "音量 \(Int(round(prefs.gain*100)))%"
+        let volumeTip = volumeLocked ? "音量旁路 · 请用耳放调节音量" : "音量 \(Int(round(prefs.gain*100)))%"
         c.button(volumeLocked ? "lock.fill" : volumeIcon, R(x: q + 35, y: y - 17, width: 32, height: 34),
                  volumeLocked ? 13 : 16, volumeLocked ? pale : ink, volumeTip) {
             self.volumeMenu()
@@ -301,11 +298,11 @@ extension Player {
         c.tap(R(x: tx, y: bottom, width: size, height: 95), "配置输出设备") { self.outputs() }
         let fy = h - 77
         box(R(x: x, y: fy, width: w - 2 * x, height: 1), 0, white.withAlphaComponent(0.20))
-        icon(nasPath == nil ? "wifi.slash" : "wifi", R(x: x, y: fy + 17, width: 24, height: 33), 14, dim)
-        label(nasPath == nil ? "NAS 未连接" : "NAS 已连接", R(x: x + 32, y: fy + 17, width: 220, height: 33), 13, dim)
+        icon(onlineShares == 0 ? "wifi.slash" : "wifi", R(x: x, y: fy + 17, width: 24, height: 33), 14, dim)
+        label(library.network.protected.isEmpty ? "NAS · 未添加" : "NAS · " + nasStatus, R(x: x + 32, y: fy + 17, width: 220, height: 33), 13, dim)
         let up = queueNext()
         label(
-            prefs.shuffle ? "随机播放" : up.map { "下一首     " + $0.title } ?? "队列末尾",
+            up.map { "下一首     " + $0.title } ?? "队列末尾",
             R(x: w * 0.36, y: fy + 17, width: w * 0.32, height: 33), 14, dim, .medium, .center)
         if volumeLocked {
             icon("lock.fill", R(x: w - x - 148, y: fy + 16, width: 28, height: 34), 13, dim)

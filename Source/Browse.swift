@@ -17,7 +17,7 @@ extension Player {
         if sidebar {
             // Edge-to-edge source list with a quiet separator and standard 32 pt rows.
             let active = window.isMainWindow || !window.isVisible
-            let off = nasPath == nil || library.offline.contains(nasPath ?? "")
+            let off = onlineShares == 0
             box(R(x: 0, y: 0, width: 200, height: h), 0, sidebarBase)
             box(R(x: 199.5, y: 0, width: 0.5, height: h), 0, ink.withAlphaComponent(0.06))
             c.button("sidebar.left", R(x: 154, y: 13, width: 34, height: 32), 15, pale, "隐藏边栏") {
@@ -30,15 +30,15 @@ extension Player {
                 "externaldrive", R(x: 26, y: a.minY, width: 24, height: a.height), 16,
                 active && !off ? sidebarGlyph : pale, .regular)
             label(
-                "NAS", R(x: 55, y: a.minY + 3, width: 106, height: 21), 13,
+                "NAS 曲库", R(x: 55, y: a.minY + 3, width: 106, height: 21), 13,
                 active ? sidebarLabel : pale, .medium)
             label(
-                connecting ? "正在连接…" : (off ? "点此连接 music" : "已连接 · music"),
+                nasStatus,
                 R(x: 55, y: a.minY + 23, width: 130, height: 18), 11, pale)
             icon(off ? "wifi.slash" : "wifi", R(x: 158, y: a.minY, width: 21, height: a.height), 12, pale)
-            let action = off ? "连接 storage 的音乐目录" : library.roots.contains(nasPath ?? "") ? "管理音乐来源" : "添加NAS music"
-            c.tap(a, action, menu: { self.sources() }) {
-                if off || !self.library.roots.contains(self.nasPath ?? "") { self.addNAS() } else { self.sources() }
+            let adding = library.network.protected.isEmpty
+            c.tap(a, adding ? "添加 NAS 文件夹" : "管理 NAS 共享", menu: { self.sources() }) {
+                if adding { self.addNAS() } else { self.networkMenu().show() }
             }
             box(R(x: 0, y: h - 53, width: 200, height: 0.75), 0, edge)
             if let mark = appMark { pic(mark, R(x: 14, y: h - 45, width: 36, height: 36)) }
@@ -197,19 +197,13 @@ extension Player {
             NSGraphicsContext.restoreGraphicsState()
         }
         let base = y + size + 34
-        let mounted = library.roots.contains(nasPath ?? "")
-        let title = library.scanning ? "正在整理音乐" : mounted ? "NAS music 已添加" : "把喜欢的音乐带到听屿"
+        let title = library.scanning ? "正在整理音乐" : "把喜欢的音乐带到听屿"
         label(title, R(x: 0, y: base, width: w, height: 42), 27, ink, .bold, .center)
-        let desc =
-            library.scanning
-            ? library.status
-            : mounted
-                ? "将音乐放入 NAS 的 music 文件夹，再按 ⌘R 刷新曲库。" : library.status.isEmpty ? "拖入音乐文件或文件夹，或直接连接 NAS 上的曲库。" : library.status
+        let desc = library.status.isEmpty ? "拖入音乐文件或文件夹，或选择 NAS 上的音乐目录。" : library.status
         label(desc, R(x: 10, y: base + 45, width: w - 20, height: 25), 14, pale, .regular, .center)
         c.pill("添加音乐", "plus", R(x: mid - 162, y: base + 89, width: 136, height: 39), primary: true) { self.addFiles() }
-        c.pill(mounted ? "刷新NAS music" : "添加NAS music", "externaldrive", R(x: mid - 12, y: base + 89, width: 174, height: 39))
-        {
-            if mounted { self.library.refresh() } else { self.addNAS() }
+        c.pill("添加 NAS 文件夹", "externaldrive", R(x: mid - 12, y: base + 89, width: 174, height: 39)) {
+            self.addNAS()
         }
         let a = R(x: mid - 112, y: base + 144, width: 224, height: 34)
         label("添加三首试听曲", a, 13, linkBlue, .medium, .center)
@@ -258,6 +252,13 @@ extension Player {
                     box(b, 20, rgb(0xFFFFFF, 0.92))
                     icon("play.fill", b, 16, rgb(0x202023))
                 }
+                if prefs.shelf.favorites.contains(a.first.albumID) || prefs.shelf.albumRatings[a.first.albumID] != nil {
+                    let marked = prefs.shelf.favorites.contains(a.first.albumID) ? "♥ " : ""
+                    let score = prefs.shelf.albumRatings[a.first.albumID].map { "★\($0)" } ?? ""
+                    let badge = R(x: r.maxX - 61, y: r.minY + 8, width: 53, height: 24)
+                    box(badge, 10, rgb(0,0.58))
+                    label(marked + score, badge, 12, .white, .semibold, .center)
+                }
                 label(a.title, R(x: x, y: y + t + 6, width: t - 30, height: 26), 16, ink, .semibold)
                 let caption = onProfile
                     ? (a.first.year > 0 ? String(a.first.year) : "年份未知") + a.discCaption + a.versionCaption
@@ -295,10 +296,10 @@ extension Player {
             let tint = sidebarGlyph
             if selected || c.hover == c.hits.count { box(r, 8, selected ? selectionFill : soft) }
             icon(
-                path.hasPrefix("/Volumes/") && level == 0 ? "externaldrive" : "folder",
+                level == 0 && (path.hasPrefix("/Volumes/") || library.network.volume(for: path) != nil) ? "externaldrive" : "folder",
                 R(x: x + 22, y: y, width: 20, height: 32), 14, tint)
             label(
-                path == nasPath ? "NAS · music" : leaf(path), R(x: x + 48, y: y, width: w - x - 56, height: 32), 13, ink,
+                leaf(path), R(x: x + 48, y: y, width: w - x - 56, height: 32), 13, ink,
                 selected ? .medium : .regular)
             c.tap(r, path) {
                 self.folder = path
@@ -345,7 +346,7 @@ extension Player {
         let y = rowTop - 32
         let fmt = w - (wide ? 302 : 247)
         label("#", R(x: 14, y: y, width: 25, height: 31), 12, pale, .medium, .center)
-        label("歌曲", R(x: 57, y: y, width: 104, height: 31), 12, pale)
+        label(selectedRows.isEmpty ? "歌曲" : "已选 \(selectedRows.count) 首", R(x: 57, y: y, width: 130, height: 31), 12, pale)
         label(onPopular ? "播放次数" : "文件规格", R(x: fmt, y: y, width: 111, height: 31), 12, pale)
         icon("clock", R(x: w - 91, y: y, width: 46, height: 31), 12, pale)
         box(R(x: 0, y: rowTop - 1, width: w, height: 1), 0, edge)
@@ -356,12 +357,14 @@ extension Player {
             let active = now?.id == t.id && (section != 7 || cursor == i)
             let color = ink
             let left: CGFloat = detail == nil && treeW == 0 ? 99 : 53
-            if active || c.hover == c.hits.count { box(r, 8, active ? selectionFill : soft) }
+            if active || selectedRows.contains(i) || c.hover == c.hits.count {
+                box(r, 8, selectedRows.contains(i) ? accent.withAlphaComponent(0.19) : (active ? selectionFill : soft))
+            }
             let n = R(x: 8, y: r.minY, width: 36, height: 51)
             if active || c.hover == c.hits.count {
                 icon(active && playing ? "waveform" : "play.fill", n, 14, active ? accent : color)
             } else {
-                label("\(number)", n, 11, pale, .regular, .center, true)
+                label(detail != nil ? (t.number > 0 ? "\(t.number)" : "–") : "\(number)", n, 11, pale, .regular, .center, true)
             }
             if left > 60 { cover(t, R(x: 51, y: r.minY + 6, width: 39, height: 39), 5) }
             let tw = fmt - left - 51
@@ -369,20 +372,22 @@ extension Player {
                 detail?.edition == nil ? t.title : t.displayTitle, R(x: left, y: r.minY + 4, width: tw, height: 22), 14,
                 color, active ? .semibold : .medium)
             label(
-                t.artist + (detail == nil && treeW == 0 ? "  ·  " + t.album : ""),
+                (prefs.shelf.ratings[t.id].map { "★\($0)  ·  " } ?? "") + t.artist + (detail == nil && treeW == 0 ? "  ·  " + t.album : ""),
                 R(x: left, y: r.minY + 25, width: tw, height: 19), 12, pale)
             let spec = onPopular ? "\(prefs.playCounts?[t.id] ?? 0) 次" : t.pretty
             label(spec, R(x: fmt, y: r.minY, width: w - fmt - 97, height: 51), wide ? 12 : 11, pale)
             label(clock(t.duration), R(x: w - 100, y: r.minY, width: 60, height: 51), 12, color, .regular, .right, true)
             let menu = { self.songMenu(t, i) }
-            c.tap(r, "播放 · " + t.title, menu: menu) {
-                if active {
-                    self.toggle()
-                } else if self.section == 7, self.queue.indices.contains(i) {
-                    self.cursor = i
-                    self.start(t)
-                } else {
-                    self.play(items, i)
+            c.tap(r, "播放 · " + t.title + "  ⌘ / ⇧ 多选", menu: menu) {
+                self.trackGesture(c, items: items, index: i, start: start) {
+                    if self.selectRow(i) { return }
+                    if active {
+                        self.toggle()
+                    } else if self.section == 7, self.queue.indices.contains(i) {
+                        self.jumpQueue(i)
+                    } else {
+                        self.play(items, i)
+                    }
                 }
             }
             let liked = prefs.liked.contains(t.id)

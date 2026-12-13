@@ -19,6 +19,10 @@ bool tyStamp(const char *path, TYStamp *stamp);
 
 TYAudio *tyCreate(void);
 // Call once before setting up AudioUnit or DoP.
+void tyBuffer(TYAudio *s, double seconds, uint32_t mib);
+uint32_t tyUnderruns(TYAudio *s);
+uint32_t tyOutputBits(TYAudio *s);
+uint32_t tyTransport(TYAudio *s);
 void tyNetwork(TYAudio *s, bool network);
 bool tyStarved(TYAudio *s);
 void tyDestroy(TYAudio *s);
@@ -34,6 +38,10 @@ int tyConfigure(TYAudio *s,uint32_t device,const char *uid,double requested,bool
 // tyCanDoP checks advertised formats without acquiring or changing the device.
 // Additional errors 5 = incompatible device, 6 = unsafe gain/mute.
 bool tyCanDoP(uint32_t device, double rate);
+int tyOpenInteger(TYAudio *s, uint32_t device, const char *uid, double rate, uint32_t bits);
+uint32_t tyWriteInteger(TYAudio *s,const int32_t *src,uint32_t frames);
+TYPCM *tyReadOpenInteger(const char *path, double outputRate,double offset,uint32_t bits);
+int tyReadInteger(TYPCM *d,int32_t *samples,uint32_t count);
 int tyOpenDoP(TYAudio *s, uint32_t device, const char *uid, double rate);
 // Two MSB-first DSD words per frame (L, R). The HAL callback appends the marker.
 uint32_t tyWriteDoP(TYAudio *s, const uint16_t *interleaved, uint32_t frames);
@@ -50,5 +58,17 @@ uint32_t tyTailMS(TYAudio *s);
 TYPCM *tyReadOpen(const char *path, double outputRate,double absoluteOffset);
 int tyRead(TYPCM *d, float *samples, uint32_t count);
 void tyReadClose(TYPCM *d);
+
+typedef struct TYMeter TYMeter;
+typedef struct {
+    double peak,crest,treble;
+    uint64_t clipped;
+    int32_t bits;
+    const uint32_t *bins;
+} TYReport;
+TYMeter *tyMeterCreate(double rate);
+bool tyMeterAdd(TYMeter *m,const float *pcm,const int32_t *integer,uint32_t count,int bits);
+TYReport tyMeterFinish(TYMeter *m);
+void tyMeterFree(TYMeter *m);
 
 #endif

@@ -139,6 +139,7 @@ final class Surface: NSView {
     var dragWindow = false
     var hits: [(r: R, click: () -> Void, menu: (() -> Void)?, drag: ((CGFloat, Bool) -> Void)?, tip: String)] = []
     var sliding: ((P, Bool) -> Void)?
+    var insertion: CGFloat?
     var hover: Int?
     var activeArea: NSTrackingArea?
     override func updateTrackingAreas() {
@@ -153,6 +154,7 @@ final class Surface: NSView {
     override func draw(_ dirtyRect: R) {
         hits.removeAll(keepingCapacity: true)
         paint?(self)
+        if let insertion { box(R(x: 0,y: insertion - 1,width: bounds.width,height: 3),1,accent) }
     }
     func tap(
         _ r: R, _ tip: String = "", menu: (() -> Void)? = nil, drag: ((CGFloat, Bool) -> Void)? = nil,

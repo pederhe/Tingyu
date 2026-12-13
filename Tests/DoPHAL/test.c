@@ -287,7 +287,60 @@ static void rejected(int code,const char *uid,double rate) {
     tyDestroy(s);
     assert(!hal.writes&&!hal.hasProc);
 }
+static void integerTest(void) {
+    reset();
+    TYAudio *s=tyCreate();
+    tyBuffer(s,30,32);
+    assert(tyOpenInteger(s,10,"USB-TEST",176400,32)==0);
+    assert(tySpace(s)==4194304 && tyOutputBits(s)==32);
+    int32_t src[]={INT32_MIN,INT32_MAX,0,-1,1,0x12345679};
+    assert(tyWriteInteger(s,src,3)==3 && !tyWriteDoP(s,(uint16_t*)src,3));
+    assert(tyBegin(s)==0);
+    renderFrames(4,2);
+    assert(!memcmp(src,output,sizeof(src)) && output[6]==0 && output[7]==0);
+    assert(tyUnderruns(s)==1 && tyPlayed(s)==3);
+    assert(tyWriteInteger(s,src,3)==3);
+    tyCancel(s);
+    renderFrames(3,2);
+    for (int i=0;i<6;i++) assert(!output[i]);
+    restored(s);
+    reset();hal.formatFlags=84;hal.bits=24;
+    s=tyCreate();assert(tyOpenInteger(s,10,"USB-TEST",176400,32)==4);restored(s);
+    reset();hal.gain=.7f;
+    s=tyCreate();assert(tyOpenInteger(s,10,"USB-TEST",176400,16)==6);restored(s);
+}
+static void soak(int hours) {
+    reset();
+    TYAudio *s=tyCreate();
+    assert(tyOpenInteger(s,10,"USB-TEST",176400,32)==0);
+    assert(tyBegin(s)==0);
+    int32_t source[8192],dest[8192];
+    for (int i=0;i<8192;i++) source[i]=(int32_t)(i*35834017u);
+    AudioBufferList io={.mNumberBuffers=1,.mBuffers={{2,sizeof(dest),dest}}};
+    AudioTimeStamp time={0};
+    AudioBufferList input={0};
+    uint64_t frames=(uint64_t)176400*3600*hours;
+    for (uint64_t at=0;at<frames;at+=4096) {
+        source[0]=(int32_t)at;
+        assert(tyWriteInteger(s,source,4096)==4096);
+        assert(hal.proc(10,&time,&input,&time,&io,&time,hal.ctx)==noErr);
+        assert(!memcmp(source,dest,sizeof(dest)));
+        assert(tyPlayed(s)==at+4096 && tySubmitted(s)==at+4096 && !tyUnderruns(s));
+    }
+    restored(s);
+    printf("Accelerated PCM simulation: %d hours of stereo frames at 176400 Hz, all samples matched. No hardware.\n", hours);
+}
 int main(void) {
+    const char *stress=getenv("TINGYU_STRESS_HOURS");
+    if (stress && atoi(stress)>0 && atoi(stress)<=24) soak(atoi(stress));
+    integerTest();
+    const struct statfs mounts[]={
+        {.f_mntonname="/mnt/studio",.f_flags=0},
+        {.f_mntonname="/mnt/studio/local",.f_flags=MNT_LOCAL}
+    };
+    assert(networkMount("/mnt/studio/live/song.wav",mounts,2));
+    assert(!networkMount("/mnt/studio2/song.wav",mounts,2));
+    assert(!networkMount("/mnt/studio/local/song.wav",mounts,2));
     seamTest(); networkTest();
     packetTest(176400,false);packetTest(352800,true);packetTest(705600,false);
     reset();hal.transport=kAudioDeviceTransportTypeBuiltIn;rejected(5,"USB-TEST",176400);

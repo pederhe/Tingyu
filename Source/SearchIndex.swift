@@ -63,6 +63,7 @@ final class HanIndex {
         } else {
             for t in tracks {
                 collect(t.title)
+                if let fields = t.fields { for (k,v) in fields where !k.hasPrefix("replaygain") { collect(v) } }
                 collect(t.album)
                 collect(t.artist)
                 if t.artist != t.albumArtist { collect(t.albumArtist) }
@@ -142,6 +143,7 @@ struct TrackLookup {
             var key = field(t.title)
             key.append(field(t.album))
             key.append(field(t.artist))
+            if let fields = t.fields { for (k,v) in fields where !k.hasPrefix("replaygain") { key.append(field(v)) } }
             if t.artist != t.albumArtist { key.append(field(t.albumArtist)) }
             if !labelIDs.isEmpty {
                 var refs = directory.ids(t.artist, albumID: t.albumID).compactMap { labelIDs[$0] }

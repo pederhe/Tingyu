@@ -23,7 +23,8 @@ struct Edition {
     var first: Track { songs[0] }
     var subtitle: String {
         let folder = leaf(first.albumID.components(separatedBy: "\u{1f}")[0])
-        let label = first.year > 0 ? "\(first.year) · " : ""
+        let year = (first.editionYear ?? 0) > 0 ? first.editionYear! : first.year
+        let label = year > 0 ? "\(year) · " : ""
         return label + first.pretty + " · " + folder
     }
 }
@@ -152,6 +153,7 @@ extension Player {
             item.toolTip = e.name + " · " + e.subtitle + "\n" + parent(e.first.path)
         }
         menu.sep()
+        menu.option("分析与版本对比…") { self.measurements(a.versions.flatMap(\.songs)) }
         if defaultKey != a.choice {
             menu.option("将当前版本设为默认") { self.changeEdition(a, a.choice, remember: true) }
         }

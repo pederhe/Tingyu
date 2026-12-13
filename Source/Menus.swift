@@ -11,7 +11,7 @@ extension Player {
         if connecting {
             menu.option("正在连接 NAS…")
         } else {
-            menu.option("添加NAS music") { self.addNAS() }
+            menu.option("添加 NAS 文件夹…") { self.addNAS() }
         }
         menu.sub("NAS 与自动刷新", networkMenu())
         menu.option("添加试听曲") { self.demo() }
@@ -58,8 +58,10 @@ extension Player {
 
     func settings() {
         let menu = NSMenu()
+        menu.sub("专业音频", audioMenu())
         menu.option("音频输出…") { self.outputs() }
         menu.sub("曲库与来源", sourceMenu())
+        menu.sub("曲库工具", libraryTools())
         menu.sub("NAS 与自动刷新", networkMenu())
         menu.sep()
         menu.option("新建智能歌单…") { self.smartEditor() }
@@ -83,8 +85,12 @@ extension Player {
         let menu = NSMenu()
         let songs = selected
         let fromRow = songs.indices.contains(row) && songs[row].id == t.id
+        if fromRow { batchMenu(songs, row, menu) }
         if fromRow {
-            menu.option("播放") { self.play(songs, row) }
+            menu.option("播放") {
+                if self.section == 7 && songs.map(\.id) == self.prefs.queue { self.jumpQueue(row) }
+                else { self.play(songs, row) }
+            }
         } else if now?.id == t.id {
             menu.option(playing ? "暂停" : "播放") {
                 if self.now?.id == t.id { self.toggle() }
@@ -121,6 +127,10 @@ extension Player {
             }
         }
         menu.sep()
+        menu.sub("歌曲评分", ratingMenu(t.id))
+        menu.option("音频分析…") { self.measurements([t]) }
+        menu.option("编辑歌曲资料…") { self.editTags([t]) }
+        menu.option("校正整碟曲序…") { self.orderDisc(t) }
         if t.isDSD { menu.option("检查 DSD 直通条件…") { self.inspectDoP(t) } }
         menu.option("在访达中显示") { self.revealSong(t) }
         menu.option("在曲库中隐藏") {
@@ -140,11 +150,15 @@ extension Player {
         menu.sep()
         menu.sub("添加到歌单", playlistMenu(songs))
         menu.option("在访达中显示") { self.revealSong(a.first) }
+        if a.edition != nil || songs.allSatisfy({ $0.albumID == a.first.albumID }) { albumCollection(a, menu) }
+        menu.option("分析与版本对比…") { self.measurements(a.versions.isEmpty ? songs : a.versions.flatMap(\.songs)) }
+        menu.option("编辑整版资料…") { self.editTags(songs) }
+        menu.option("校正曲序…") { self.orderDisc(a.first) }
         organizationMenu(a, menu)
         menu.show()
     }
 
-    private func revealSong(_ t: Track) {
+    func revealSong(_ t: Track) {
         if library.offline.contains(where: { $0 == t.path || t.path.hasPrefix($0 + "/") }) {
             message("音乐来源暂不可用，请重新连接后刷新曲库")
             return
@@ -166,28 +180,14 @@ extension Player {
             message("播放队列已更新，请重新选择歌曲")
             return
         }
-        var items = queue
+        var order = Array(queue.indices)
         switch edit {
         case .move(let offset):
-            let other = row + offset
-            guard items.indices.contains(other) else { return }
-            items.swapAt(row, other)
-            func remap(_ index: Int) -> Int {
-                if index == row { return other }
-                return index == other ? row : index
-            }
-            cursor = remap(cursor)
-            historyBack = historyBack.map(remap)
-        case .remove:
-            items.remove(at: row)
-            if cursor > row { cursor -= 1 }
-            historyBack = historyBack.compactMap { index in
-                if index == row { return nil }
-                return index > row ? index - 1 : index
-            }
+            guard order.indices.contains(row + offset) else { return }
+            order.swapAt(row, row + offset)
+        case .remove: order.remove(at: row)
         }
-        setQueue(items)
-        recompute()
+        applyOrder(order)
     }
 
     func playlistMenu(_ songs: [Track]) -> NSMenu {
@@ -237,6 +237,14 @@ extension Player {
         let menu = NSMenu()
         if prefs.lists[n].rule != nil {
             menu.option("编辑智能歌单…") { self.smartEditor(n) }
+        } else {
+            menu.option("拖动排序…") { self.reorder(n) }
+        }
+        menu.option("导出 M3U / M3U8…") {
+            let entry = self.prefs.lists[n]
+            let items = entry.rule?.select(self.catalog.byID, liked: self.prefs.liked, state: self.prefs)
+                ?? entry.ids.compactMap { self.catalog.byID[$0] }
+            self.exportM3U(items, name)
         }
         menu.option("重命名…") {
             guard self.matchesList(n, name), let updated = self.listName(n),
@@ -298,7 +306,7 @@ extension Player {
         }
     }
 
-    private func confirm(_ title: String, _ detail: String, _ action: String) -> Bool {
+    func confirm(_ title: String, _ detail: String, _ action: String) -> Bool {
         let alert = NSAlert()
         alert.messageText = title
         alert.informativeText = detail

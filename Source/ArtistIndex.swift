@@ -107,6 +107,16 @@ enum ArtistNames {
         for piece in marked.components(separatedBy: "\u{1f}") {
             let value = piece.trimmingCharacters(in: .whitespacesAndNewlines)
             guard !value.isEmpty else { continue }
+            // Compact Western duet credits. A short initialism such as AC/DC
+            // or a numeric group name stays intact.
+            if value.contains("/") {
+                let parts = value.components(separatedBy: "/").map { $0.trimmingCharacters(in: .whitespaces) }
+                if parts.allSatisfy({ $0.filter(\.isLetter).count >= 3 }),
+                   parts.contains(where: { $0.contains(" ") }) {
+                    result += parts.flatMap(split)
+                    continue
+                }
+            }
             if value.contains("&") || value.contains("＆") {
                 let compact = value.lowercased().filter { !$0.isWhitespace }.replacingOccurrences(of: "＆", with: "&")
                 if !bands.contains(compact) {

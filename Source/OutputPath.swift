@@ -66,7 +66,7 @@ struct OutputPath {
         if !active {
             title = player.starting ? "正在准备" : (song == nil ? "未播放" : "已暂停")
             processing = song == nil ? "—" : (player.usesDoP ? "待直通 · DoP" : (dsd ? "待转换为 PCM" : "待输出 PCM"))
-            level = player.usesDoP ? "直通时旁路" : percent
+            level = player.usesDoP || player.usesInteger ? "直通时旁路" : percent
             stream = "—"
             verification = "尚未输出"
             if unavailable {
@@ -87,7 +87,13 @@ struct OutputPath {
         let mode = player.realHog ? "独占" : "共享"
         let resampled = !dsd && abs((song?.rate ?? 0) - rate) > 0.1
         title = player.buffering ? "正在缓冲" : (direct ? "DSD 直通" : (dsd ? "DSD → PCM" : "PCM"))
-        if direct {
+        if player.usesInteger {
+            processing = "整数 PCM · 原精度"
+            level = "已旁路 · 请用耳放调节"
+            stream = mode + " · " + hz(rate) + " · \(player.engine.live?.bits ?? 0) 位"
+            verification = "端到端未验证"
+            note = "主机已校验物理和虚拟整数格式。无重采样和响度调整。"
+        } else if direct {
             processing = "DoP 封装 · 保留 DSD 数据"
             level = "已旁路 · 请用耳放调节"
             stream = mode + " · 载波 " + hz(rate)
@@ -99,7 +105,10 @@ struct OutputPath {
                 settings.gain > 0
                 ? percent + String(format: "  ·  %.2f dB", 20 * log10(Double(settings.gain))) : percent
             stream = mode + " · PCM " + hz(rate)
-            if dsd || resampled || settings.gain != 1 {
+            if (player.engine.live?.gain ?? 1) != 1 {
+                verification = "音频已处理"
+                note = "正在应用响度增益。请在实时播放诊断中查看增益值。"
+            } else if dsd || resampled || settings.gain != 1 {
                 verification = "音频已处理"
                 if dsd {
                     note = "当前已将 DSD 解码为 PCM。直通需单独开启。"

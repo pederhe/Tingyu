@@ -106,6 +106,13 @@ extension Player {
         recompute(top: true)
     }
     func playCountDidChange() {
-        if onPopular { recompute() }
+        if let id = prefs.playProgress?.trackID {
+            let now = Date().timeIntervalSince1970
+            var events = prefs.shelf.events[id] ?? []
+            events.removeAll { $0 < now - 30 * 86400 }
+            events.append(now)
+            prefs.shelf.events[id] = events
+        }
+        if onPopular || smartIndex != nil { recompute() }
     }
 }

@@ -262,6 +262,7 @@ private final class OutputPanel: NSViewController, NSMenuDelegate {
             pausedForChange = true
             player.message("输出设置已更改，按播放键继续。")
         }
+        player.strictDevice = nil
         change(&player.prefs)
         if !player.prefs.dop { player.dopConfirmed = false }
         player.save()

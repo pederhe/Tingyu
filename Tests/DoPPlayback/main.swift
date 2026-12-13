@@ -379,3 +379,29 @@ for pause in [true, false] {
     precondition(outcome.opened == (pause ? 0 : 1) && outcome.played == (pause ? 0 : frameCount))
 }
 print("Network mock passed: adaptive target, exact resume after partial reads, bounded retries, stamp mismatch, disconnect, pause and latched underrun.")
+
+for rejection in [0,4,6] {
+    fakeReset(0,Int32(rejection),0,false,false)
+    var second = pcm
+    second.id = "second"
+    var offer: Track? = second
+    var joined = false, done = false
+    engine.nextTrack = { offer }
+    engine.onTransition = { t in
+        precondition(t.id == second.id)
+        joined = true
+        offer = nil
+    }
+    let config = RenderOptions(integer: true, seconds:30, memory:128, scale:{ _ in fatalError("Integer ReplayGain") })
+    engine.play(pcm, from:0, uid:"fake-usb",exclusive:true,match:true,options:config,
+        onStart:{ _,rate,hog in
+            precondition(rate==44100 && hog && rejection==0)
+            engine.volume = 0.05
+        },onEnd:{ error in precondition((error != nil) == (rejection != 0)); done = true })
+    waitUntil("integer carrier") { done }
+    let report = finish()
+    assertNoPCM(report)
+    precondition(report.opened==1 && report.gains==0 && report.frames == (rejection == 0 ? 1024 : 0))
+    precondition(joined == (rejection == 0))
+}
+print("Integer session passed: exact frames, no volume or ReplayGain, no fallback, gapless transition.")

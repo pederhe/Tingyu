@@ -14,6 +14,10 @@ struct Settings: Codable {
         get { directDSD == true }
         set { directDSD = newValue }
     }
+    var registryFile: UUID?
+    var collection: RecordShelf?
+    var listening: ListeningOptions?
+    var queueOrder: [Int]?, visited: [Int]?, priorityCount: Int?
     var organization: AlbumRules?
     var artistRules: ArtistRules?
     var playCounts: [String: Int]?
@@ -77,25 +81,37 @@ final class Player: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSearchF
     let writer = DispatchQueue(label: "tingyu.state", qos: .utility)
     let builder = DispatchQueue(label: "tingyu.search", qos: .userInitiated)
     let settingsURL = homeDir.appendingPathComponent("Settings.json")
+    lazy var recordStore = RecordStore(settingsURL)
+    var registryRevision: UInt64 = 0
     var prefs = Settings(), catalog = Catalog()
-    var position = 0.0, actualRate = 0.0, starting = false, buffering = false, playing = false, realHog = false
+    var position = 0.0, actualRate = 0.0, starting = false, buffering = false, realHog = false
+    var playing = false { didSet { analysis?.pause(playing) } }
+    var strictDevice: String?, lastAudioError: String?, diagnostics: DiagnosticPanel?
+    var analysis: AnalysisJob?, analysisErrors = [String]()
+    var compareSongs = [Track]()
+    var savedComparison: (queue: [Track], cursor: Int, position: Double, order: [Int]?, visited: [Int]?)?
+    var matchGains = [String: Float]()
     var dopConfirmed = false, checkingDSD = false
     private var confirmingDoP = false
     var usesDoP: Bool { prefs.dop && now?.isDSD == true }
     var dopActive: Bool { usesDoP && realHog && playing && !starting && actualRate > 0 }
-    var volumeLocked: Bool { usesDoP && (playing || prefs.gain > 0) }
+    var volumeLocked: Bool { (usesInteger || usesDoP) && (playing || prefs.gain > 0) }
     var deviceName = "", now: Track?, preview: Double?, queue = [Track](), cursor = 0
-    var section = 1, previous = 1, detail: Album?, folder = "", collapsed = Set<String>()
+    var section = 1, previous = 1, folder = "", collapsed = Set<String>()
+    var detail: Album? { didSet { selectedRows.removeAll(); selectionOrigin = 0 } }
     var quality: Fidelity = .any
     var artistID: String?, artistTab: ArtistTab = .records, newestFirst = true
     var artistReturn = P.zero, restorePeopleScroll = false
+    var pendingPlaylists = [URL]()
+    var previousEdits: Corrections?
+    var selectedRows = IndexSet(), selectionOrigin = 0
     var lastArtistEdit: (before: ArtistRules, after: ArtistRules)?
     var query = "", debounce: DispatchWorkItem?, version = 0, thumbnails = Set<String>(), missing = Set<String>()
     var timer: Timer?, ticks = 0, saveJob: DispatchWorkItem?, filterJob: DispatchWorkItem?
     var full = false, mini = false, sidebar = true, normalFrame = R.zero, albumScroll = P.zero
-    var banner = "", bannerSerial = 0, nasPath = NAS.mounted, connecting = false
+    var banner = "", bannerSerial = 0, connecting = false, onlineShares = 0
     var gradient: [Color] = [], gradientKey = "", artRefresh = false
-    var historyBack: [Int] = [], followQueue = false
+    var nextRound: [Int]?, followQueue = false
     var oldCount = -1, pendingRestore = true, revision = 0
     var photos: [NSImage] = []
     var title: String {
@@ -128,8 +144,11 @@ final class Player: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSearchF
                 s.prefs.seconds = s.elapsed
             }
             let state = s.prefs
-            let url = s.settingsURL
-            s.writer.async { if let data = try? JSONEncoder().encode(state) { try? data.write(to: url, options: .atomic) } }
+            let store = s.recordStore, generation = s.registryRevision
+            s.writer.async {
+                do { try store.write(state, revision: generation) }
+                catch { DispatchQueue.main.async { s.message("无法保存曲库资料，请检查本地磁盘空间") } }
+            }
         }
         saveJob = task
         if immediate {
@@ -139,10 +158,12 @@ final class Player: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSearchF
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.4, execute: task)
         }
     }
-    func setQueue(_ items: [Track]) {
+    func setQueue(_ items: [Track], order: [Int]? = nil, notify: Bool = true) {
+        nextRound = nil
+        prefs.queueOrder = prefs.shuffle ? order : nil
         queue = items
         prefs.queue = items.map(\.id)
-        engine.queueChanged()
+        if notify { engine.queueChanged() }
         save()
     }
     func message(_ text: String, seconds: Double = 4) {
@@ -165,8 +186,10 @@ final class Player: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSearchF
         }
         oldCount = library.tracks.count
         if !library.scanning {
+            if prefs.shelf.capture(library.indexedTracks) { registryRevision &+= 1; save() }
+            if listening.idleAnalysis && analysis == nil && !library.indexedTracks.isEmpty { analyze(library.indexedTracks) }
             missing = []
-            nasPath = NAS.mounted
+            updateNASStatus()
             // A warm scan returns the same immutable snapshot if no files
             // changed. Do not rebuild the search keys or all 50k rows twice.
             let old = catalog.byID.entries
@@ -182,7 +205,7 @@ final class Player: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSearchF
     func recompute(index: Bool = false, top: Bool = false) {
         version += 1
         let token = version
-        let data = library.tracks
+        let rawTracks = library.tracks
         let roots = library.roots
         let q = query.lowercased()
         let mode = section
@@ -204,6 +227,7 @@ final class Player: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSearchF
         let ready = !library.scanning
         filterJob?.cancel()
         let job = DispatchWorkItem { [weak self] in
+            let data = !needsIndex ? oldMap.entries : (state.shelf.edits.isEmpty ? rawTracks : rawTracks.map(state.shelf.apply))
             var result = Catalog()
             result.byID = needsIndex ? TrackLookup(data, rev, artists: state.artistRules ?? ArtistRules()) : oldMap
             var list = data
@@ -212,7 +236,7 @@ final class Player: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSearchF
             if mode == 7 { list = play }
             if mode >= 8 && state.lists.indices.contains(mode - 8) {
                 let playlist = state.lists[mode - 8]
-                list = playlist.rule?.select(result.byID, liked: state.liked)
+                list = playlist.rule?.select(result.byID, liked: state.liked, state: state)
                     ?? playlist.ids.compactMap { result.byID[$0] }
             }
             if mode == 4 {
@@ -270,6 +294,8 @@ final class Player: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSearchF
             result.display = list
             DispatchQueue.main.async { [weak self] in
                 guard let s = self, s.version == token else { return }
+                s.selectedRows.removeAll()
+                s.selectionOrigin = 0
                 s.catalog = result
                 if mode == 2 && focus != nil && result.profile == nil {
                     s.artistID = nil
@@ -284,8 +310,16 @@ final class Player: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSearchF
                 if s.pendingRestore && (ready || result.byID[state.current] != nil || (state.queue.isEmpty && !data.isEmpty))
                 {
                     s.pendingRestore = false
-                    s.queue = s.prefs.queue.compactMap { result.byID[$0] }
-                    let saved = s.prefs.queueCursor ?? -1
+                    let present = s.prefs.queue.indices.filter { result.byID[s.prefs.queue[$0]] != nil }
+                    let saved = present.firstIndex(of: s.prefs.queueCursor ?? -1) ?? -1
+                    s.queue = present.compactMap { result.byID[s.prefs.queue[$0]] }
+                    if s.queue.count != s.prefs.queue.count && ready {
+                        if let ranks = s.prefs.queueOrder, ranks.count == s.prefs.queue.count {
+                            s.prefs.queueOrder = present.map { ranks[$0] }
+                        }
+                        s.prefs.queue = s.queue.map(\.id)
+                        s.prefs.visited = nil
+                    }
                     if let i = s.queue.indices.contains(saved) && s.queue[saved].id == s.prefs.current
                         ? Optional(saved) : s.queue.firstIndex(where: { $0.id == s.prefs.current })
                     {
@@ -318,8 +352,9 @@ final class Player: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSearchF
                         s.preview = nil
                     }
                     if removed {
-                        s.historyBack.removeAll()
-                        s.setQueue(updated)
+                        s.prefs.visited = nil
+                        let ranks = s.ranks
+                        s.setQueue(updated, order: s.queue.indices.compactMap { result.byID[s.queue[$0].id] == nil ? nil : ranks[$0] })
                     } else {
                         s.queue = updated
                         s.engine.queueChanged()
@@ -327,6 +362,11 @@ final class Player: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSearchF
                     if mode == 7 { s.recompute() }
                 }
                 s.layout()
+                if ready && !s.pendingPlaylists.isEmpty {
+                    let urls = s.pendingPlaylists
+                    s.pendingPlaylists.removeAll()
+                    for url in urls { s.readPlaylist(url) }
+                }
                 if s.restorePeopleScroll && s.onPeople {
                     s.restorePeopleScroll = false
                     s.scroll.contentView.scroll(to: s.artistReturn)
@@ -448,9 +488,8 @@ final class Player: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSearchF
     func play(_ list: [Track], _ at: Int) {
         guard list.indices.contains(at) else { return }
         pendingRestore = false
-        setQueue(list)
-        cursor = at
-        historyBack = []
+        endComparison()
+        prepareQueue(list, at: at)
         start(list[at])
         if section == 7 { recompute() }
     }
@@ -462,12 +501,20 @@ final class Player: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSearchF
             now = t
             position = from
             preview = nil
-            message("请重新连接原来的NAS music 共享，再按播放。", seconds: 8)
+            message("请重新连接原来的 NAS 共享，再按播放。", seconds: 8)
             save()
             redraw()
             return
         }
+        if t.isDSD { strictDevice = nil }
         let direct = prefs.dop && t.isDSD
+        let strict = strictDevice != nil && !t.isDSD
+        if strict && (strictDevice != prefs.uid || !prefs.match || !prefs.exclusive || prefs.gain <= 0) {
+            pause()
+            strictDevice = nil
+            message("设备、音量或独占状态已变化，请重新确认原精度输出。")
+            return
+        }
         if direct && (!dopConfirmed || prefs.gain <= 0) {
             pause()
             now = t
@@ -500,6 +547,7 @@ final class Player: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSearchF
         library.playing = true
         engine.play(
             t, from: from, uid: prefs.uid, exclusive: prefs.exclusive, match: prefs.match, dop: direct,
+            options: renderOptions(t, strict: strict),
             onStart: { [weak self] dev, rate, hog in
                 guard let s = self else { return }
                 s.starting = false
@@ -516,6 +564,8 @@ final class Player: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSearchF
                 s.stopped()
                 if let err {
                     if direct { s.dopConfirmed = false }
+                    if strict { s.strictDevice = nil }
+                    s.lastAudioError = err
                     s.message(err, seconds: 10)
                     s.save()
                 } else {
@@ -573,13 +623,13 @@ final class Player: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSearchF
             start(queue[cursor])
             return
         }
-        if prefs.shuffle && queue.count > 1 {
-            historyBack.append(cursor)
-            cursor = (cursor + Int.random(in: 1..<queue.count)) % queue.count
-        } else if cursor + 1 < queue.count {
+        if cursor + 1 < queue.count {
+            consumePriority()
+            rememberCurrent()
             cursor += 1
         } else if !auto || prefs.loop == 1 {
-            cursor = 0
+            rememberCurrent()
+            wrapQueue()
         } else {
             position = 0
             save()
@@ -590,27 +640,30 @@ final class Player: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSearchF
     }
     func prev() {
         guard !queue.isEmpty else { return }
-        if prefs.shuffle, let i = historyBack.popLast(), queue.indices.contains(i) {
-            cursor = i
-        } else {
-            cursor = max(0, cursor - 1)
-        }
+        if prefs.shuffle, let last = prefs.visited?.popLast(), queue.indices.contains(last) { cursor = last }
+        else { cursor = max(0, cursor - 1) }
         start(queue[cursor])
     }
     func queueNext() -> Track? {
-        guard playing, !prefs.shuffle, !queue.isEmpty else { return nil }
+        guard playing, !queue.isEmpty else { return nil }
         let next: Track?
         if prefs.loop == 2 { next = now }
         else if cursor + 1 < queue.count { next = queue[cursor + 1] }
-        else { next = prefs.loop == 1 ? queue.first : nil }
+        else { next = prefs.loop == 1 ? queue[prefs.shuffle ? roundOrder()[0] : 0] : nil }
         guard let t = next, library.canAccess(t.path) else { return nil }
         return t
     }
     func enqueue(_ list: [Track], next: Bool = false) {
         guard !list.isEmpty else { return }
         var items = queue
-        items.insert(contentsOf: list, at: next && !items.isEmpty ? min(cursor + 1, items.count) : items.count)
-        setQueue(items)
+        let at = next && !items.isEmpty ? min(cursor + 1, items.count) : items.count
+        if next && !items.isEmpty { prefs.priorityCount = priority + list.count }
+        var order = ranks
+        prefs.visited = prefs.visited?.map { $0 < at ? $0 : $0 + list.count }
+        let base = (order.max() ?? -1) + 1
+        order.insert(contentsOf: base..<(base + list.count), at: at)
+        items.insert(contentsOf: list, at: at)
+        setQueue(items, order: order)
         if now == nil {
             cursor = 0
             now = items[0]
@@ -633,7 +686,7 @@ final class Player: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSearchF
     }
     func gain(_ v: CGFloat) {
         guard !volumeLocked else {
-            message("DSD 直通时请用耳放调节音量，按空格可暂停。")
+            message("旁路时请用耳放调节音量，按空格可暂停。")
             return
         }
         prefs.gain = Float(max(0, min(1, v)))

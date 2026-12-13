@@ -28,6 +28,10 @@
             let t0 = ProcessInfo.processInfo.systemUptime
             print("ready \(t0-began)")
             checkAlbums()
+            if let wave = env["CHECK_UPGRADE"] {
+                try! checkUpgrade(wave)
+                return true
+            }
             if let expected = env["CHECK_ARTISTS"].flatMap(Int.init) {
                 checkArtistRules()
                 func checkEdits(_ lead: ArtistCard, _ count: Int) {

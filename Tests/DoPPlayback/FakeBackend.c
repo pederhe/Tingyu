@@ -187,3 +187,42 @@ int tyRead(TYPCM *d, float *out, uint32_t count) {
     return (int)n;
 }
 void tyReadClose(TYPCM *d) { free(d); }
+
+void tyBuffer(TYAudio *s,double seconds,uint32_t mib) {}
+uint32_t tyOutputBits(TYAudio *s) {return 32;}
+uint32_t tyUnderruns(TYAudio *s) {return 0;}
+uint32_t tyTransport(TYAudio *s) {return 0;}
+int tyOpenInteger(TYAudio *s,uint32_t d,const char *uid,double rate,uint32_t bits) {
+    assert(d==1 && !strcmp(uid,"fake-usb") && bits==16 && rate==44100);
+    LOCK(); ++stats.opened; stats.rate=rate; UNLOCK();
+    return rejectOpen;
+}
+TYPCM *tyReadOpenInteger(const char *path,double rate,double offset,uint32_t bits) {
+    assert(bits==16 && rate==44100);
+    TYPCM *reader=calloc(1,sizeof(*reader));
+    reader->remaining=512;
+    reader->offset=(uint32_t)llround(offset*rate);
+    return reader;
+}
+int tyReadInteger(TYPCM *s,int32_t *out,uint32_t n) {
+    if(n>s->remaining) n=s->remaining;
+    for(uint32_t i=0;i<n;i++) {
+        out[2*i]=(int32_t)(65536*(s->offset+i));
+        out[2*i+1]=-out[2*i];
+    }
+    s->remaining-=n;
+    s->offset+=n;
+    return (int)n;
+}
+uint32_t tyWriteInteger(TYAudio *s,const int32_t *out,uint32_t n) {
+    LOCK();
+    assert(stats.opened==1 && !stats.gains && !stats.pcmConfigs);
+    for(uint32_t i=0;i<n;i++){
+        int32_t v=65536*((stats.frames+start+i)%512);
+        assert(out[2*i]==v && out[2*i+1]==-v);
+    }
+    stats.frames+=n;
+    if(!held && stats.started) stats.played=stats.frames;
+    UNLOCK();
+    return n;
+}

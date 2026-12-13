@@ -1,6 +1,7 @@
 import Foundation
 
 struct Track {
+    var fields: [String:String]?
     let path, id, title, artist, album, albumArtist, albumID: String
     init(_ artist: String, _ title: String, _ album: String, _ index: Int, _ aa: String? = nil) {
         self.artist = artist

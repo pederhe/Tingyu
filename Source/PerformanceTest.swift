@@ -1,7 +1,6 @@
-#if DEBUG
     import AppKit
     import CoreAudio
-    private func metrics() -> (cpu: Double, time: Double, memory: Double) {
+    func metrics() -> (cpu: Double, time: Double, memory: Double) {
         var usage = rusage()
         getrusage(RUSAGE_SELF, &usage)
         func seconds(_ t: timeval) -> Double { Double(t.tv_sec) + Double(t.tv_usec) / 1e6 }
@@ -17,6 +16,7 @@
             Double(info.phys_footprint) / 1e6
         )
     }
+#if DEBUG
     extension Player {
         func measureIdle() {
             let start = metrics()

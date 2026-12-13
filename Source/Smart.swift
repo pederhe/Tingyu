@@ -42,26 +42,92 @@ enum Fidelity: String, Codable, CaseIterable {
     }
 }
 
+struct SmartFilters: Codable, Equatable {
+    var any = false, favoriteAlbum = false, never = false
+    var exclude = "", tag = "", genre = "", language = ""
+    var rating = 0, albumRating = 0, since = 0, until = 0, plays = 0, lastDays = 0
+    var limit = 0, sort = 0
+    static let sorting = ["曲库顺序","最近添加","播放次数最多","近 30 天播放最多","最近播放","评分最高","原发行年最新","版本年份最新","歌曲名称"]
+    var valid: Bool {
+        (0...5).contains(rating) && (0...5).contains(albumRating) && Self.sorting.indices.contains(sort)
+            && [since,until].allSatisfy { (0...9999).contains($0) } && (until == 0 || since <= until)
+            && (-36500...36500).contains(lastDays) && (0...1000000).contains(plays) && (0...100000).contains(limit)
+            && [tag,genre,language,exclude].allSatisfy { $0.utf8.count <= 1024 && !$0.utf8.contains(0) }
+    }
+}
+
 struct SmartRule: Codable, Equatable {
     var quality: Fidelity = .any
     var text = ""
     var liked = false
     var days = 0
     var decade = 0
+    var filters: SmartFilters?
     static let intervals = [0, 7, 30, 90, 365]
     static let decades = [0] + Array(stride(from: 2020, through: 1900, by: -10))
     var valid: Bool {
-        Self.intervals.contains(days) && Self.decades.contains(decade)
+        (filters?.valid ?? true) && Self.intervals.contains(days) && Self.decades.contains(decade)
             && text.count <= 200 && !text.utf8.contains(0) && text.utf8.count <= 1024
     }
-    func select(_ index: TrackLookup, liked ids: Set<String>, now: Double = Date().timeIntervalSince1970) -> [Track] {
+    func select(_ index: TrackLookup, liked ids: Set<String>, now: Double = Date().timeIntervalSince1970,
+                state: Settings = Settings()) -> [Track] {
         guard valid else { return [] }
+        let f = filters ?? SmartFilters()
+        let shelf = state.shelf
         let start = now - Double(days) * 86400
-        let candidates = text.isEmpty ? index.entries : index.matching(index.entries, text, path: false, all: true)
-        return candidates.filter {
-            (!liked || ids.contains($0.id)) && (days == 0 || $0.added >= start)
-                && (decade == 0 || ($0.year >= decade && $0.year < decade + 10)) && quality.matches($0)
+        let matches = text.isEmpty ? Set<String>() : Set(index.matching(index.entries, text, path: false, all: true).map(\.id))
+        let excluded = f.exclude.isEmpty ? Set<String>() : Set(index.matching(index.entries, f.exclude, path: false, all: true).map(\.id))
+        let ratings = shelf.ratings, counts = state.playCounts ?? [:]
+        func last(_ t: Track) -> Double { shelf.events[t.id]?.last ?? 0 }
+        var recent = [String: Int]()
+        var items = index.entries.filter { t in
+            guard !excluded.contains(t.id) else { return false }
+            var checks = [Bool]()
+            if liked { checks.append(ids.contains(t.id)) }
+            if days > 0 { checks.append(t.added >= start) }
+            if decade > 0 { checks.append(t.year >= decade && t.year < decade + 10) }
+            if quality != .any { checks.append(quality.matches(t)) }
+            if !text.isEmpty { checks.append(matches.contains(t.id)) }
+            if f.favoriteAlbum { checks.append(shelf.favorites.contains(t.albumID)) }
+            if f.never { checks.append((counts[t.id] ?? 0) == 0) }
+            if f.plays > 0 { checks.append((counts[t.id] ?? 0) >= f.plays) }
+            if f.lastDays != 0 {
+                let threshold = now - Double(abs(f.lastDays))*86400
+                checks.append(f.lastDays > 0 ? last(t) >= threshold : (last(t) > 0 && last(t) < threshold || (counts[t.id] ?? 0) == 0))
+            }
+            if f.rating > 0 { checks.append((ratings[t.id] ?? 0) >= f.rating) }
+            if f.albumRating > 0 { checks.append((shelf.albumRatings[t.albumID] ?? 0) >= f.albumRating) }
+            if f.since > 0 || f.until > 0 { checks.append(t.year > 0 && t.year >= f.since && (f.until == 0 || t.year <= f.until)) }
+            if !f.genre.isEmpty { checks.append(t.field("genre").localizedCaseInsensitiveContains(f.genre)) }
+            if !f.language.isEmpty { checks.append(t.field("language").localizedCaseInsensitiveContains(f.language)) }
+            if !f.tag.isEmpty {
+                checks.append(t.field("tags").components(separatedBy: CharacterSet(charactersIn:",，、")).contains {
+                    $0.trimmingCharacters(in: .whitespaces).localizedCaseInsensitiveCompare(f.tag) == .orderedSame
+                })
+            }
+            guard checks.isEmpty || (f.any ? checks.contains(true) : !checks.contains(false)) else { return false }
+            if f.sort == 3 {
+                let n = shelf.events[t.id]?.filter { $0 >= now - 30*86400 && $0 <= now }.count ?? 0
+                guard n > 0 else { return false }
+                recent[t.id] = n
+            }
+            return true
         }
+        if f.sort > 0 {
+            items.sort { l,r in
+                switch f.sort {
+                case 1: return l.added > r.added
+                case 2: return (counts[l.id] ?? 0) > (counts[r.id] ?? 0)
+                case 3: return (recent[l.id] ?? 0) > (recent[r.id] ?? 0)
+                case 4: return last(l) > last(r)
+                case 5: return (ratings[l.id] ?? 0) > (ratings[r.id] ?? 0)
+                case 6: return l.year > r.year
+                case 7: return (l.editionYear ?? 0) > (r.editionYear ?? 0)
+                default: return l.title.localizedStandardCompare(r.title) == .orderedAscending
+                }
+            }
+        }
+        return f.limit > 0 ? Array(items.prefix(f.limit)) : items
     }
 }
 
@@ -89,9 +155,16 @@ extension Player {
     }
     func newPlaylistMenu() {
         let m = NSMenu()
+        m.option("导入 M3U / M3U8…") { self.importM3U() }
         m.option("新建播放列表…") { self.newList() }
         m.option("新建智能歌单…") { self.smartEditor() }
         m.sep()
+        m.option("近 30 天常听前 50…") {
+            self.smartEditor(preset: SmartRule(filters: SmartFilters(limit: 50, sort: 3)), suggested: "近 30 天常听")
+        }
+        m.option("已收藏的专辑…") {
+            self.smartEditor(preset: SmartRule(filters: SmartFilters(favoriteAlbum: true)), suggested: "收藏专辑")
+        }
         m.option("最近 30 天添加的音乐…") {
             self.smartEditor(preset: SmartRule(days: 30), suggested: "最近 30 天")
         }
@@ -107,14 +180,16 @@ extension Player {
         let rule = previous?.rule ?? preset ?? SmartRule(quality: quality, text: query)
         let alert = NSAlert()
         alert.messageText = index == nil ? "新建智能歌单" : "编辑智能歌单"
-        alert.informativeText = "自动收录曲库中满足以下全部条件的歌曲。"
-        let view = NSView(frame: R(x: 0, y: 0, width: 378, height: 212))
+        alert.informativeText = "留空表示不限。排除词始终生效。播放日期从 2.1 开始记录。"
+        let f = rule.filters ?? SmartFilters()
+        let view = NSView(frame: R(x: 0, y: 0, width: 586, height: 374))
         func row(_ caption: String, _ control: NSControl, _ n: Int) {
-            let y = CGFloat(180 - 35 * n)
+            let y = CGFloat(343 - 34 * (n % 11))
+            let x = CGFloat(n / 11 * 297)
             let label = NSTextField(labelWithString: caption)
-            label.frame = R(x: 0, y: y + 3, width: 76, height: 21)
+            label.frame = R(x: x, y: y + 3, width: 88, height: 21)
             label.textColor = .secondaryLabelColor
-            control.frame = R(x: 80, y: y, width: 296, height: 26)
+            control.frame = R(x: x + 90, y: y, width: 193, height: 26)
             control.setAccessibilityLabel(caption)
             view.addSubview(label)
             view.addSubview(control)
@@ -141,8 +216,36 @@ extension Player {
                         SmartRule.intervals.firstIndex(of: rule.days), 4)
         let heart = NSButton(checkboxWithTitle: "仅限我喜欢的歌曲", target: nil, action: nil)
         heart.state = rule.liked ? .on : .off
-        heart.frame = R(x: 80, y: 4, width: 270, height: 24)
-        view.addSubview(heart)
+        row("", heart, 8)
+        let any = pop("条件", ["全部满足","任意满足"], f.any ? 1 : 0, 5)
+        let sort = pop("排序", SmartFilters.sorting, f.sort, 6)
+        func input(_ title: String, _ value: String, _ hint: String, _ i: Int) -> NSTextField {
+            let field = NSTextField()
+            field.placeholderString = hint
+            field.stringValue = value
+            row(title, field, i)
+            return field
+        }
+        func number(_ title: String, _ value: Int, _ hint: String, _ i: Int) -> NSTextField {
+            input(title, value > 0 || value < 0 ? String(value) : "", hint, i)
+        }
+        let limit = number("最多收录", f.limit, "例 50", 7)
+        let favorite = NSButton(checkboxWithTitle: "收藏专辑中的歌曲", target: nil, action: nil)
+        favorite.state = f.favoriteAlbum ? .on : .off
+        row("", favorite, 9)
+        let never = NSButton(checkboxWithTitle: "从未播放", target: nil, action: nil)
+        never.state = f.never ? .on : .off
+        row("", never, 10)
+        let exclude = input("排除词", f.exclude, "歌名、专辑或艺人", 11)
+        let tag = input("个人标签", f.tag, "例 夜听", 12)
+        let genre = input("流派", f.genre, "例 Jazz", 13)
+        let language = input("语言", f.language, "例 粤语", 14)
+        let rating = number("歌曲最低星", f.rating, "1–5", 15)
+        let albumRating = number("专辑最低星", f.albumRating, "1–5", 16)
+        let since = number("原发行起年", f.since, "例 1980", 17)
+        let until = number("原发行止年", f.until, "例 1989", 18)
+        let plays = number("播放至少", f.plays, "次数", 19)
+        let lastDays = number("最近播放", f.lastDays, "30 天内，-30 天前", 20)
         alert.accessoryView = view
         alert.addButton(withTitle: index == nil ? "创建" : "保存")
         alert.addButton(withTitle: "取消").keyEquivalent = "\u{1b}"
@@ -150,13 +253,18 @@ extension Player {
         while alert.runModal() == .alertFirstButtonReturn {
             let value = name.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
             let keyword = words.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+            func int(_ field: NSTextField) -> Int { field.stringValue.isEmpty ? 0 : Int(field.stringValue) ?? Int.max }
+            let advanced = SmartFilters(any: any.indexOfSelectedItem == 1, favoriteAlbum: favorite.state == .on,
+                never: never.state == .on, exclude: exclude.stringValue, tag: tag.stringValue, genre: genre.stringValue,
+                language: language.stringValue, rating: int(rating), albumRating: int(albumRating), since: int(since),
+                until: int(until), plays: int(plays), lastDays: int(lastDays), limit: int(limit), sort: sort.indexOfSelectedItem)
             let chosen = SmartRule(quality: qualities[source.indexOfSelectedItem], text: keyword,
                                    liked: heart.state == .on, days: SmartRule.intervals[added.indexOfSelectedItem],
-                                   decade: SmartRule.decades[year.indexOfSelectedItem])
+                                   decade: SmartRule.decades[year.indexOfSelectedItem], filters: advanced)
             if value.isEmpty || value.count > 80 {
                 alert.informativeText = "请填写 1 到 80 个字的歌单名称。"
             } else if !chosen.valid {
-                alert.informativeText = "请缩短搜索关键词，最多 200 个字。"
+                alert.informativeText = "请检查星级、年份范围和数字，关键词最多 200 个字。"
             } else if prefs.lists.indices.contains(where: {
                 $0 != index && prefs.lists[$0].name.localizedCaseInsensitiveCompare(value) == .orderedSame
             }) {

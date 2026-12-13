@@ -17,6 +17,7 @@ private struct LibrarySnapshot: Codable {
     // clear those settings instead of inheriting them from the destination.
     var artistRules: ArtistRules?
     var playCounts: [String: Int]?
+    var collection: RecordShelf?
 
     init(_ prefs: Settings, roots: [String], hidden: Set<String>) {
         created = Date()
@@ -28,16 +29,19 @@ private struct LibrarySnapshot: Codable {
         organization = prefs.organization ?? AlbumRules()
         artistRules = prefs.artistRules ?? ArtistRules()
         playCounts = prefs.playCounts ?? [:]
+        collection = prefs.shelf
     }
 
     var artworkKeys: Set<String> {
         var ids = Set(organization.covers.values)
         if let artistRules { ids.formUnion(artistRules.photos.values) }
+        if let collection { for attachments in collection.booklets.values { ids.formUnion(attachments) } }
         return ids
     }
 
     mutating func omitUnavailable(_ unavailable: Set<String>) {
         guard !unavailable.isEmpty else { return }
+        if let books = collection?.booklets { collection?.booklets = books.mapValues { $0.filter { !unavailable.contains($0) } } }
         organization.covers = organization.covers.filter { !unavailable.contains($0.value) }
         if var artists = artistRules {
             artists.photos = artists.photos.filter { !unavailable.contains($0.value) }
@@ -63,7 +67,8 @@ private struct LibrarySnapshot: Codable {
               organization.split.allSatisfy(safe),
               [organization.covers, organization.labels, organization.preferred, organization.families]
                 .allSatisfy({ $0.allSatisfy { safe($0.key) && safe($0.value) } }),
-              artworkKeys.allSatisfy({ UUID(uuidString: $0) != nil })
+              organization.covers.values.allSatisfy({ UUID(uuidString: $0) != nil }),
+              collection?.valid ?? true
         else { throw BackupError.invalid }
         // Duplicated or overlapping joins can duplicate an album repeatedly.
         var members = Set<String>()
@@ -77,6 +82,7 @@ private struct LibrarySnapshot: Codable {
         var refs = liked.union(hidden).union(history)
         for list in lists { refs.formUnion(list.ids) }
         if let playCounts { refs.formUnion(playCounts.keys) }
+        if let collection { refs.formUnion(collection.known.keys) }
         for t in tracks where !refs.isEmpty { refs.remove(t.id) }
         return refs.count
     }
@@ -89,6 +95,7 @@ private struct LibrarySnapshot: Codable {
         result.organization = organization
         if let artistRules { result.artistRules = artistRules }
         if let playCounts { result.playCounts = playCounts }
+        if let collection { result.collection = collection }
         return result
     }
 }
@@ -98,8 +105,8 @@ private enum BackupError: LocalizedError {
     var errorDescription: String? {
         switch self {
         case .invalid: return "备份格式不兼容、内容损坏或校验失败。"
-        case .size: return "备份超过上限。单份最多 128 MB，曲库资料最多 32 MB，单张图片最多 4 MB。"
-        case .cover: return "专辑封面或艺人照片缺失、已损坏或无法保存，请检查图片后重试。"
+        case .size: return "备份超过上限。单份最多 128 MiB，曲库资料最多 96 MiB，封面最多 4 MiB，单份图册资料最多 32 MiB。"
+        case .cover: return "专辑封面、图册或艺人照片缺失、已损坏或无法保存，请检查图片后重试。"
         case .busy: return "请等曲库刷新完成，并在暂停播放后还原。"
         case .rollback: return "未能完整写回原设置。请检查磁盘空间或权限，再使用还原前的回滚副本。"
         case .unavailable: return "无法读取文件，请选择可用的本地备份文件。"
@@ -113,9 +120,10 @@ private enum BackupError: LocalizedError {
 private struct LibraryBackup {
     static let suffix = "tingyubackup"
     static let type = UTType(filenameExtension: suffix, conformingTo: .data) ?? .data
-    private static let magic = Data("TingyuLibrary/2\n".utf8)
+    private static let magic = Data("TingyuLibrary/3\n".utf8)
+    private static let secondMagic = Data("TingyuLibrary/2\n".utf8)
     private static let legacyMagic = Data("TingyuLibrary/1\n".utf8)
-    private static let limit = 128 << 20, textLimit = 32 << 20, imageLimit = 4 << 20
+    private static let limit = 128 << 20, textLimit = 96 << 20, imageLimit = 4 << 20
     let snapshot: LibrarySnapshot
     let images: [String: Data]
 
@@ -148,12 +156,19 @@ private struct LibraryBackup {
         }
     }
 
+    private static func asset(_ key: String) -> URL? { LocalCover.file(key) ?? Booklet.url(key) }
+    private static func maxSize(_ key: String) -> Int { Booklet.url(key) == nil ? imageLimit : Booklet.limit }
+    private static func validateAsset(_ data: Data, _ key: String) throws {
+        if Booklet.url(key) == nil { try checkImage(data) }
+        else if !Booklet.valid(data,key) { throw BackupError.cover }
+    }
+
     // A missing local override must not prevent recovery from a good copy.
     // Only the pre-restore snapshot may omit these, after an explicit warning.
     static func unavailableArtwork(_ keys: Set<String>) -> Set<String> {
         Set(keys.filter { key in
-            guard let url = LocalCover.file(key), let data = try? read(url, limit: imageLimit) else { return true }
-            do { try checkImage(data); return false } catch { return true }
+            guard let url = asset(key), let data = try? read(url, limit: maxSize(key)) else { return true }
+            do { try validateAsset(data,key); return false } catch { return true }
         })
     }
 
@@ -171,9 +186,9 @@ private struct LibraryBackup {
         guard metadata.count <= textLimit else { throw BackupError.size }
         try append(metadata)
         for key in state.artworkKeys.sorted() {
-            guard let local = LocalCover.file(key),
-                  let data = try? read(local, limit: imageLimit) else { throw BackupError.cover }
-            try checkImage(data)
+            guard let local = asset(key),
+                  let data = try? read(local, limit: maxSize(key)) else { throw BackupError.cover }
+            try validateAsset(data,key)
             try append(data)
         }
         let hash = SHA256.hash(data: bytes)
@@ -185,7 +200,8 @@ private struct LibraryBackup {
         let bytes = try Self.read(url, limit: Self.limit)
         let end = bytes.count - 32
         let legacy = bytes.starts(with: Self.legacyMagic)
-        let header = legacy ? Self.legacyMagic : Self.magic
+        let v2 = bytes.starts(with: Self.secondMagic)
+        let header = legacy ? Self.legacyMagic : v2 ? Self.secondMagic : Self.magic
         guard bytes.starts(with: header), end > header.count,
               SHA256.hash(data: bytes.prefix(end)).elementsEqual(bytes.suffix(32)) else { throw BackupError.invalid }
         var pos = header.count
@@ -199,11 +215,12 @@ private struct LibraryBackup {
         }
         guard let state = try? JSONDecoder().decode(LibrarySnapshot.self, from: next(limit: Self.textLimit))
         else { throw BackupError.invalid }
+        guard (legacy || v2) == (state.collection == nil) else { throw BackupError.invalid }
         try state.validate(legacy: legacy)
         var pictures = [String: Data]()
         for key in state.artworkKeys.sorted() {
-            let data = try next(limit: Self.imageLimit)
-            try Self.checkImage(data)
+            let data = try next(limit: Self.maxSize(key))
+            try Self.validateAsset(data,key)
             pictures[key] = data
         }
         guard pos == end else { throw BackupError.invalid }
@@ -216,15 +233,16 @@ private struct LibraryBackup {
     func stage() throws -> (LibrarySnapshot, [URL]) {
         if images.isEmpty { return (snapshot, []) }
         try FileManager.default.createDirectory(at: LocalCover.directory, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: Booklet.directory, withIntermediateDirectories: true)
         var result = snapshot
         var remap = [String: String](), staged = [URL]()
         do {
             for (key, data) in images {
-                let fresh = UUID().uuidString
-                guard let file = LocalCover.file(fresh) else { throw BackupError.cover }
+                let fresh = UUID().uuidString + (Booklet.url(key) == nil ? "" : String(key.suffix(4)))
+                guard let file = Self.asset(fresh) else { throw BackupError.cover }
                 try data.write(to: file, options: .withoutOverwriting)
                 staged.append(file)
-                guard try Self.read(file, limit: Self.imageLimit) == data else { throw BackupError.cover }
+                guard try Self.read(file, limit: Self.maxSize(key)) == data else { throw BackupError.cover }
                 remap[key] = fresh
             }
             func replacement(_ source: String) throws -> String {
@@ -235,6 +253,9 @@ private struct LibraryBackup {
             if var artists = result.artistRules {
                 artists.photos = try artists.photos.mapValues(replacement)
                 result.artistRules = artists
+            }
+            if let books = result.collection?.booklets {
+                result.collection?.booklets = try books.mapValues { try $0.map(replacement) }
             }
             try result.validate(legacy: snapshot.artistRules == nil)
             return (result, staged)
@@ -288,7 +309,7 @@ extension Player {
         stamp.locale = Locale(identifier: "en_US_POSIX")
         stamp.dateFormat = "yyyy-MM-dd HH.mm.ss"
         panel.nameFieldStringValue = "听屿曲库-\(stamp.string(from: Date())).\(LibraryBackup.suffix)"
-        panel.message = "保存歌单、收藏、历史、播放次数、隐藏项、专辑与艺人分组、自选封面和艺人照片。备份含歌曲与来源路径，请妥善保管。还原需听屿 1.7 或更高版本。不含音乐和音频设备设置。"
+        panel.message = "保存歌单、收藏、历史、播放次数、隐藏项、专辑与艺人分组、图片、修正、评分、图册和分析结果。备份含歌曲与来源路径，请妥善保管。还原需听屿 2.1 或更高版本。不含音乐和音频设备设置。"
         panel.prompt = "备份"
         panel.beginSheetModal(for: window) { [weak self] choice in
             guard let self, choice == .OK, let url = panel.url else { return }
@@ -342,8 +363,11 @@ extension Player {
 
             保留本机来源和输出设置，不会连接备份中的路径。\(missingCount > 0 ? "\(missingCount) 首曲目待匹配，按 ⌘O 重新添加原路径即可。" : "歌曲引用均已匹配。")
             """
+        if let collection = incoming.collection {
+            alert.informativeText += "\n\n同时替换本地修正、评分、收藏、听歌日期、分析结果和图册（\(collection.edits.count) 首修正、\(collection.booklets.count) 本图册）。"
+        }
         if !unavailable.isEmpty {
-            alert.informativeText += "\n\n本机有 \(unavailable.count) 张专辑封面或艺人照片缺失或损坏。继续还原时，回滚副本将略过这些图片。"
+            alert.informativeText += "\n\n本机有 \(unavailable.count) 份封面、照片或图册资料缺失或损坏。继续还原时，回滚副本将略过这些图片。"
         }
         if !incoming.roots.isEmpty {
             let scroll = NSScrollView(frame: R(x: 0, y: 0, width: 344, height: 82))
@@ -407,7 +431,22 @@ extension Player {
     // preference snapshot and authorized roots survive a failure in either.
     private func commitBackup(_ snapshot: LibrarySnapshot) throws {
         guard !playing, !library.scanning else { throw BackupError.busy }
-        let merged = snapshot.applying(to: prefs)
+        var merged = snapshot.applying(to: prefs)
+        _ = merged.shelf.capture(library.indexedTracks)
+        try replaceStoredSettings(merged, hidden: snapshot.hidden)
+        analysis?.cancel()
+        analysis = nil
+        previousEdits = nil
+        lastArtistEdit = nil
+        customArt.removeAllObjects()
+        gradientKey = ""
+        missing.removeAll()
+        if mini { toggleMini() }
+        revision += 1
+        navigate(1)
+        previous = 1
+    }
+    func replaceStoredSettings(_ merged: Settings, hidden: Set<String>) throws {
         saveJob?.cancel()
         let original = try JSONEncoder().encode(prefs)
         do {
@@ -417,21 +456,15 @@ extension Player {
             throw error
         }
         do {
-            try library.replaceHiddenForRestore(snapshot.hidden)
+            try library.replaceHiddenForRestore(hidden)
         } catch {
             do { try writer.sync { try original.write(to: settingsURL, options: .atomic) } }
             catch { throw BackupError.rollback }
             throw error
         }
         prefs = merged
-        lastArtistEdit = nil
-        customArt.removeAllObjects()
-        gradientKey = ""
-        missing.removeAll()
-        if mini { toggleMini() }
-        revision += 1
-        navigate(1)
-        previous = 1
+        registryRevision &+= 1
+        save()
     }
 }
 
@@ -472,6 +505,10 @@ extension Player {
         artists.photos = [artistID: portrait, "artist:远岸": custom]
         from.artistRules = artists
         from.playCounts = [one: 37, two: 0, root + "/03.flac": 6]
+        from.shelf.edits[one] = ["year":"1985","tags":"夜听"]
+        from.shelf.ratings[one] = 5
+        from.shelf.events[one] = [123]
+        from.shelf.favorites = ["album"]
         let snapshot = LibrarySnapshot(from, roots: [root], hidden: [two])
         let url = homeDir.appendingPathComponent("test.\(LibraryBackup.suffix)")
         let rollback = homeDir.appendingPathComponent("before.\(LibraryBackup.suffix)")
@@ -495,6 +532,17 @@ extension Player {
             precondition(restoredData == incoming.images[portrait])
             try commitBackup(staged)
             precondition(library.hiddenIDs == [two] && library.roots.isEmpty && !playing)
+            precondition(prefs.shelf.ratings[one] == 5 && prefs.shelf.favorites.contains("album"))
+            precondition(prefs.shelf.events[one] == [123] && prefs.shelf.edits[one]?["year"] == "1985")
+            var booklet = snapshot
+            let picture = Booklet.store(Bundle.main.url(forResource: "Amber", withExtension: "jpg")!)!
+            booklet.collection?.booklets["album"] = [picture]
+            try LibraryBackup.write(booklet, to: oldURL)
+            let (withBook, stagedFiles) = try LibraryBackup(oldURL).stage()
+            let page = withBook.collection!.booklets["album"]![0]
+            precondition(page != picture && stagedFiles.count == 3 && FileManager.default.fileExists(atPath: Booklet.url(page)!.path))
+            booklet.collection?.booklets["album"] = ["../bad.pdf"]
+            precondition((try? booklet.validate()) == nil)
             precondition(prefs.gain == original.gain && prefs.uid == original.uid && prefs.dop == original.dop)
             precondition(prefs.lists.first?.ids == [two, one] && prefs.liked == [one] && prefs.history == [two])
             precondition(prefs.lists.last?.rule == smart)
@@ -516,13 +564,18 @@ extension Player {
                 buffer.append(contentsOf: hash)
                 try buffer.write(to: oldURL, options: .atomic)
             }
-            var legacy = snapshot
+            var second = snapshot
+            second.collection = nil
+            try archive(second, version: 2, pictures: second.artworkKeys.sorted().map { incoming.images[$0]! })
+            let readSecond = try LibraryBackup(oldURL)
+            precondition(readSecond.snapshot.collection == nil && readSecond.snapshot.playCounts == from.playCounts)
+            var legacy = second
             legacy.artistRules = nil
             legacy.playCounts = nil
             let albumJPEG = incoming.images[custom]!
             try archive(legacy, version: 2, pictures: [albumJPEG])
             precondition((try? LibraryBackup(oldURL)) == nil)
-            try archive(snapshot, version: 2, pictures: [albumJPEG, Data([0xff, 0xd8, 0xff, 0xd9])])
+            try archive(second, version: 2, pictures: [albumJPEG, Data([0xff, 0xd8, 0xff, 0xd9])])
             precondition((try? LibraryBackup(oldURL)) == nil)
             try archive(legacy, version: 1, pictures: [albumJPEG])
             let old = try LibraryBackup(oldURL)
@@ -568,7 +621,7 @@ extension Player {
                 broken.playCounts = counts
                 precondition((try? broken.validate()) == nil)
             }
-            print("Backup tests passed: v1 migration, v2 artist groups, shared photos, play counts, rollback, missing IDs, privacy, corruption and limits")
+            print("Backup tests passed: v1/v2 migration, v3 ratings, booklets, edits, artist groups, shared photos, play counts, rollback, missing IDs, privacy, corruption and limits")
         } catch { fatalError(error.localizedDescription) }
     }
 }

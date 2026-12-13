@@ -3,14 +3,27 @@
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 tmp=$(mktemp -d "$PWD/build-tests.XXXXXXXX")
-BUILD_DIR="$tmp/build" ./build.sh test
-app="$tmp"/build/听屿.app/Contents/MacOS/Tingyu
+product=$(mktemp -d "$tmp/.product.XXXXXXXX")
+trap 'rm -rf "$product"' EXIT
+BUILD_DIR="$product" ./build.sh test
+app="$product/.test.noindex/听屿测试.app/Contents/MacOS/Tingyu"
 export TINGYU_TEST="$tmp/screenshots"
 export TINGYU_HOME="$tmp/testUI"
 "$app"
 RESTORE=1 "$app"
 CHECK_SMART=1 "$app"
 TINGYU_HOME="$tmp/backup" CHECK_BACKUP=1 "$app"
+fixture="$tmp/1985 - fixture"
+mkdir -p "$fixture"
+python3 - "$fixture" <<'PYTHON'
+import sys,math,struct,wave,shutil
+path=sys.argv[1]+'/音频 #1.wav'
+with wave.open(path,'wb') as f:
+    f.setparams((2,2,48000,0,'NONE',''))
+    f.writeframes(b''.join(struct.pack('<h',round(3276.8*math.sin(2*math.pi*i/48)))*2 for i in range(96000)))
+shutil.copy(path,sys.argv[1]+'/副本 2.wav')
+PYTHON
+TINGYU_HOME="$tmp/upgrade" CHECK_UPGRADE="$fixture/音频 #1.wav" "$app"
 python3 Tests/Bench/artists.py "$tmp/artists"
 TINGYU_HOME="$tmp/artists" CHECK_ARTISTS=4 "$app"
 export TINGYU_HOME="$tmp/bench"

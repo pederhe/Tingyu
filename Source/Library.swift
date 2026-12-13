@@ -23,6 +23,15 @@ struct Track: Codable {
     var albumArtist: String
     var disc: Int
     var year: Int
+    var editionYear: Int?
+    var fields: [String: String]?
+    var stamp: String?
+    var suggestedYear: Int? {
+        let folder = (albumID.components(separatedBy: "\u{1f}")[0] as NSString).lastPathComponent
+        guard folder.count > 4, let y = Int(folder.prefix(4)), (1800...2099).contains(y),
+              " -–—._".contains(folder.dropFirst(4).first!) else { return nil }
+        return y
+    }
     // nil for a normal album, false for a disc, true only in an album-wall
     // request. Old JSON rows omit this field. Album grouping and audio IDs
     // stay independent of the cover used by the current view.
@@ -239,7 +248,9 @@ private enum TrackParser {
             guard
                 [
                     "track", "tracknumber", "title", "artist", "album", "albumartist", "year", "date", "disc", "discnumber",
-                    "recordeddate",
+                    "recordeddate", "originaldate", "originalyear", "genre", "language", "composer", "lyricist",
+                    "producer", "arranger", "label", "catalognumber", "country", "media", "copyright", "comment",
+                    "replaygaintrackgain", "replaygainalbumgain", "replaygaintrackpeak", "replaygainalbumpeak",
                 ].contains(k)
             else { return }
             let s = TrackParser.clean(String(describing: value))
@@ -383,7 +394,7 @@ private enum TrackParser {
         p.executableURL = exe
         p.arguments = [
             "-v", "error", "-protocol_whitelist", "file", "-select_streams", "a:0", "-show_entries",
-            "stream=codec_name,sample_rate,duration,bits_per_sample,bits_per_raw_sample:format=duration:format_tags=album,title,artist,album_artist,date,year,track,disc",
+            "stream=codec_name,sample_rate,duration,bits_per_sample,bits_per_raw_sample:format=duration:format_tags=album,title,artist,album_artist,date,year,track,disc,originaldate,genre,language,composer,lyricist,producer,arranger,label,catalognumber,country,media,replaygain_track_gain,replaygain_album_gain,replaygain_track_peak,replaygain_album_peak",
             "-of", "json", url.path,
         ]
         p.standardOutput = pipe
@@ -444,11 +455,15 @@ private enum TrackParser {
         }
         let album = meta.tag["album"] ?? folder.lastPathComponent
         let artist = meta.tag["artist"] ?? meta.tag["albumartist"] ?? guess ?? "未知艺人"
-        return Track(
+        var item = Track(
             path: url.path, title: meta.tag["title"] ?? name, artist: artist, album: album, format: meta.format,
             rate: meta.rate, bits: meta.bits, duration: meta.duration, number: number, added: added,
             albumID: folder.path + "\u{1f}" + album, albumArtist: meta.tag["albumartist"] ?? artist, disc: max(disc, 1),
-            year: meta.int(["year", "date", "recordeddate"]))
+            year: meta.int(["originaldate", "originalyear", "year", "date", "recordeddate"]))
+        item.editionYear = meta.int(["year", "date"])
+        let tags = meta.tag.filter { !["title", "artist", "album", "albumartist", "track", "tracknumber", "date", "year", "disc", "discnumber"].contains($0.key) }
+        if !tags.isEmpty { item.fields = tags }
+        return item
     }
 
     static func embedded(_ url: URL) -> Data? {
@@ -876,13 +891,14 @@ private final class ScanJob {
     var missing = Set<String>()
     var invalidated = Set<String>()
     private(set) var skipped = 0
+    private(set) var failures = [String]()
     private var count = 0
     private var dirty = 0
     private var lastUpdate = Date.timeIntervalSinceReferenceDate
     private let now = Date().timeIntervalSince1970
     private var seen = Set<String>()
     private var root = ""
-    var protectedRoots = Set<String>()
+    var network = NASOptions()
     private var verifyingVolume: String?
     private var mountLost = false
     private var lastCheck: TimeInterval = 0
@@ -892,7 +908,7 @@ private final class ScanJob {
         let now = ProcessInfo.processInfo.systemUptime
         if now - lastCheck > 1 {
             lastCheck = now
-            if NAS.mounts.state(volume) != .online {
+            if network.state(volume, in: NAS.mounts) != .online {
                 mountLost = true
                 missing.insert(root)
             }
@@ -940,7 +956,7 @@ private final class ScanJob {
             missing.insert(root)
             return
         }
-        let audioStamp = fileStamp + suffix
+        let audioStamp = "3/" + fileStamp + suffix
         let version = audioStamp + shared
         guard old?.version != version else { return }
         // A changed box cover does not warrant opening each audio file again.
@@ -953,10 +969,12 @@ private final class ScanJob {
             Thread.sleep(forTimeInterval: 0.03)
             if stopped { return }
         }
-        guard let base = TrackParser.parse(url, added: old?.tracks.first?.added ?? now) else {
+        guard var base = TrackParser.parse(url, added: old?.tracks.first?.added ?? now) else {
             skipped += 1
+            failures.append(path)
             return
         }
+        base.stamp = fileStamp
         var updated = TrackParser.split(base, cues: cue)
         TrackParser.organizeDiscs(&updated)
         if let old {
@@ -985,16 +1003,20 @@ private final class ScanJob {
         var audio = [URL]()
         var cues = [URL]()
         var related = [String]()
-        for item in items {
+        // Preserve the selected root spelling even if Foundation expands /var to /private/var.
+        let expanded = items.first.map { $0.deletingLastPathComponent().path != dir.path } ?? false
+        for child in items {
+            let item = expanded ? dir.appendingPathComponent(child.lastPathComponent, isDirectory: child.hasDirectoryPath) : child
             if stopped { return [] }
-            // Some NAS devices expose their recycle bin as a visible directory at the share root.
-            if item.lastPathComponent == "#recycle", dir.path == NAS.mounted { continue }
             guard let props = try? item.resourceValues(forKeys: keys) else {
                 missing.insert(root)
                 continue
             }
             if props.isSymbolicLink == true || props.isPackage == true { continue }
             if props.isDirectory == true {
+                // Skip a shared trash folder only on an implicit walk of the
+                // volume root. An explicitly chosen folder is always visited.
+                if dir.path == verifyingVolume, item.lastPathComponent == "#recycle" { continue }
                 dirs.append(item)
                 continue
             }
@@ -1037,9 +1059,9 @@ private final class ScanJob {
     }
     private func visit(_ path: String) {
         root = path
-        verifyingVolume = protectedRoots.first { $0 == path || path.hasPrefix($0 + "/") }
+        verifyingVolume = network.volume(for: path)
         mountLost = false
-        if let volume = verifyingVolume, NAS.mounts.state(volume) != .online {
+        if let volume = verifyingVolume, network.state(volume, in: NAS.mounts) != .online {
             missing.insert(path)
             return
         }
@@ -1065,12 +1087,13 @@ private final class ScanJob {
             }
             let split = TrackParser.cues(location, audio: items)
             let stamp = stamp(location) ?? ""
-            if split.isEmpty { skipped += 1 }
+            if split.isEmpty { skipped += 1; failures.append(location.path) }
             for item in items where split[item.path] != nil { inspect(item, split[item.path] ?? [], stamp) }
         } else if TrackParser.audioExtensions.contains(location.pathExtension.lowercased()) {
             inspect(location, [], "")
         } else {
             skipped += 1
+            failures.append(location.path)
         }
     }
     func run(_ roots: [String]) {
@@ -1088,10 +1111,10 @@ private final class ScanJob {
         }
         guard !stopped else { return }
         // A vanished mount can leave a readable but empty mountpoint behind.
-        // Verify the exact SMB share a second time before removing any entries.
-        if !protectedRoots.isEmpty {
+        // Verify the exact network share a second time before removing any entries.
+        if !network.protected.isEmpty {
             let table = NAS.mounts
-            for path in protectedRoots where table.state(path) != .online {
+            for path in network.protected where network.state(path, in: table) != .online {
                 missing.formUnion(roots.filter { $0 == path || $0.hasPrefix(path + "/") })
             }
         }
@@ -1130,6 +1153,7 @@ final class Library {
     var roots: [String] { options.roots }
     private(set) var offline: Set<String> = []
     private(set) var status = ""
+    private(set) var failures = [String]()
     private(set) var scanning = false
     var changed: (() -> Void)?
     var hiddenCount: Int { options.hidden.count }
@@ -1184,12 +1208,12 @@ final class Library {
         guard !matching.isEmpty else { return }
         if mounted {
             rememberNetwork()
-            maintenance.connected()
+            maintenance.connected(path)
             checkMaintenance()
         } else {
             active?.cancel()
             maintenance.waitingForIdle = false
-            if network.protected.contains(path) { maintenance.disconnected() }
+            if network.protected.contains(path) { maintenance.disconnected(path) }
             offline.formUnion(matching)
             status = "\(offline.count) 个来源暂不可用"
             changed?()
@@ -1203,16 +1227,19 @@ final class Library {
     private func rememberNetwork(migration: Bool = false, selection: Set<String> = []) {
         let old = network
         network.reconcile(roots, NAS.mounts, migration: migration, selection: selection)
+        if old.shares != network.shares {
+            maintenance.retries = maintenance.retries.filter { network.shares[$0.key] != nil }
+        }
         if old != network || (migration && !roots.isEmpty) { saveOptions() }
         if old.minutes != network.minutes { maintenance.schedule(network.minutes) }
         scheduleTimer()
     }
     func canAccess(_ path: String) -> Bool {
-        guard let root = network.protected.first(where: { $0 == path || path.hasPrefix($0 + "/") }) else { return true }
-        return NAS.mounts.state(root) == .online
+        guard let root = network.volume(for: path) else { return true }
+        return network.state(root, in: NAS.mounts) == .online
     }
     func setAutoReconnect(_ on: Bool) {
-        network.reconnect = on && !network.bound.isEmpty
+        network.reconnect = on && !network.reconnectable.isEmpty
         saveOptions()
         scheduleTimer()
     }
@@ -1241,41 +1268,40 @@ final class Library {
         switch action {
         case .none: break
         case .refresh: refresh(automatic: true)
-        case .connect: retryNAS()
+        case .connect(let volume): retryNAS(volume)
         }
         scheduleTimer()
     }
     // Never switches to another local mountpoint or appends a new source.
-    func retryNAS(_ result: ((String) -> Void)? = nil) {
+    func retryNAS(_ volume: String, _ result: ((String) -> Void)? = nil) {
         guard !reconnecting else { result?("正在重连 NAS…"); return }
-        let selected = network.bound
-        guard !selected.isEmpty else { result?("请先添加NAS music。"); return }
-        let table = NAS.mounts
-        if selected.contains(where: { table.state($0) == .online }) {
+        guard let share = network.shares[volume] else { result?("请重新选择 NAS 文件夹。"); return }
+        switch network.state(volume, in: NAS.mounts) {
+        case .online:
             let busy = playing || scanning
-            maintenance.connected()
+            maintenance.connected(volume)
             checkMaintenance()
-            result?(busy ? "已连接，空闲时刷新曲库。" : "已连接NAS music。")
+            result?(busy ? "已连接，空闲时刷新曲库。" : "已连接 " + share.label)
             return
-        }
-        guard selected.allSatisfy({ table.state($0) == .absent }) else {
+        case .conflict, .unknown:
             result?("挂载位置有冲突或暂不可用，已保留原曲库。")
             return
+        case .absent: break
         }
+        guard share.scheme == "smb" else { result?("请先在访达连接 " + share.label); return }
         reconnecting = true
-        maintenance.attempted()
-        NAS.connect(allowFinder: false) { [weak self] path in
+        maintenance.attempted(volume)
+        NAS.connect(share) { [weak self] path in
             guard let self else { return }
             self.reconnecting = false
-            guard self.network.bound == selected else { return }
-            guard let path, selected.contains(path), NAS.mounts.state(path) == .online else {
-                result?(path == nil ? "未能静默重连，请先在访达连接NAS music。" : "挂载位置已变化，已保留原曲库。")
+            guard self.network.shares[volume] == share else { return }
+            guard path == volume, self.network.state(volume, in: NAS.mounts) == .online else {
+                result?(path == nil ? "请先在访达连接 " + share.label : "挂载位置已变化，已保留原曲库。")
                 return
             }
-            // didMount may already have requested the same scan.
-            if !self.scanning || self.offline.contains(path) { self.maintenance.connected() }
+            self.maintenance.connected(volume)
             self.checkMaintenance()
-            result?("已连接NAS music。")
+            result?("已连接 " + share.label)
         }
     }
     private func saveOptions() {
@@ -1367,7 +1393,7 @@ final class Library {
             }
         }
         job.lowImpact = playing
-        job.protectedRoots = network.protected
+        job.network = network
         active = job
         changed?()
         queue.async { [weak self] in
@@ -1380,6 +1406,7 @@ final class Library {
                 self.scanning = false
                 self.automaticScan = false
                 self.source = rows
+                self.failures = job.failures
                 self.visible()
                 if !self.offline.isSubset(of: job.missing) { self.thumbs.retryMissing() }
                 self.offline = job.stopped ? self.offline.union(job.missing) : job.missing
