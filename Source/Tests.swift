@@ -2,6 +2,78 @@
     import Cocoa
     let began = ProcessInfo.processInfo.systemUptime
     extension Player {
+        private func checkSidebarMenus() {
+            let screen = R(x: -1440, y: -150, width: 1440, height: 850)
+            let nas = networkMenu()
+            nas.insertItem(withTitle: "example.local/music · 已连接", action: nil, keyEquivalent: "", at: 1)
+            for menu in [nas, settingsMenu()] {
+                menu.update()
+                let size = menu.size
+                precondition(size.width > 0 && size.height > 100)
+                // Leave several rows below the button, but less than a whole menu.
+                let button = R(x: -90, y: screen.minY + 94, width: 32, height: 34)
+                let up = NSMenu.popupOrigin(for: size, at: button, in: screen)
+                precondition(up.y - size.height >= button.maxY && up.y <= screen.maxY)
+                precondition(up.x >= screen.minX && up.x + size.width <= screen.maxX)
+                let high = button.offsetBy(dx: -500, dy: 540)
+                let down = NSMenu.popupOrigin(for: size, at: high, in: screen)
+                precondition(down.y <= high.minY && down.y - size.height >= screen.minY)
+                let middle = R(x: -700, y: screen.midY, width: 32, height: 34)
+                let tall = NSSize(width: size.width, height: 680)
+                let shifted = NSMenu.popupOrigin(for: tall, at: middle, in: screen)
+                precondition(shifted.y <= screen.maxY && shifted.y - tall.height >= screen.minY)
+                print("Menu placement passed", menu.items[0].title, size)
+            }
+        }
+
+        private func checkVolume(_ snap: (String, NSView?) -> Void) {
+            let initial = prefs.gain
+            let speaker = bar.hits.first { $0.tip.hasPrefix("音量 ") }!
+            precondition(bar.wheel?.area == speaker.r && !bar.hits.contains { $0.drag != nil })
+            let panel = volumePanel()
+            root.addSubview(panel)
+            snap("volume-panel", panel)
+            let rect = panel.hits.first { $0.drag != nil }!.r
+            precondition(rect.height > rect.width && panel.wheel?.area.contains(rect) == true)
+            func mouse(_ type: NSEvent.EventType, _ fraction: CGFloat) -> NSEvent {
+                let point = P(x: rect.midX, y: rect.maxY - rect.height * fraction)
+                return NSEvent.mouseEvent(with: type, location: panel.convert(point, to: nil), modifierFlags: [],
+                    timestamp: 0, windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)!
+            }
+            panel.mouseDown(with: mouse(.leftMouseDown, 0.5))
+            precondition(prefs.gain == 0.5)
+            panel.mouseDragged(with: mouse(.leftMouseDragged, -0.1))
+            precondition(prefs.gain == 0)
+            panel.mouseDragged(with: mouse(.leftMouseDragged, 1.1))
+            precondition(prefs.gain == 1)
+            panel.mouseDragged(with: mouse(.leftMouseDragged, 0.75))
+            precondition(prefs.gain == 0.75)
+            snap("volume-drag", panel)
+            panel.mouseUp(with: mouse(.leftMouseUp, 0.5))
+            precondition(prefs.gain == 0.5 && panel.sliding == nil)
+            panel.hits.first { $0.tip == "静音" }!.click()
+            snap("volume-mute", panel)
+            precondition(prefs.gain == 0 && prefs.gainBeforeMute == 0.5)
+            var switched = try! JSONDecoder().decode(Settings.self, from: JSONEncoder().encode(prefs))
+            let originalUID = switched.uid
+            switched.switchOutput(to: "test.other", name: "其他设备")
+            precondition(switched.gain == 0 && switched.gainBeforeMute == 0.25)
+            switched.switchOutput(to: originalUID, name: "原设备")
+            precondition(switched.gain == 0 && switched.gainBeforeMute == 0.5)
+            panel.hits.first { $0.tip.hasPrefix("恢复音量") }!.click()
+            precondition(prefs.gain == 0.5)
+            let scroll = CGEvent(scrollWheelEvent2Source: nil, units: .line, wheelCount: 1, wheel1: 1, wheel2: 0, wheel3: 0)!
+            bar.wheel!.scroll(NSEvent(cgEvent: scroll)!)
+            precondition(abs(abs(prefs.gain - 0.5) - 0.01) < 0.0001)
+            panel.removeFromSuperview()
+            gain(CGFloat(initial))
+            strictDevice = prefs.uid
+            snap("volume-bypass", bar)
+            precondition(volumeLocked && bar.wheel == nil && !bar.hits.contains { $0.drag != nil })
+            strictDevice = nil
+            print("Drag, scroll, mute, device-specific restore, vertical slider and PCM lock passed")
+        }
+
         func testing() -> Bool {
             let env = ProcessInfo.processInfo.environment
             guard let target = env["TINGYU_TEST"], env["TINGYU_HOME"] != nil else { return false }
@@ -247,6 +319,7 @@
                     precondition(path().stream.contains("载波") && path().level.contains("旁路"))
                     self.redraw()
                     snap("dop-bar", self.bar)
+                    precondition(self.bar.wheel == nil && !self.bar.hits.contains { $0.drag != nil })
                     panel("dop-on")
                     self.prefs.style = 2
                     self.applyAppearance()
@@ -352,8 +425,11 @@
                 return true
             }
             delay(0.24) {
+                self.checkSidebarMenus()
                 self.prefs.style = 1
                 self.applyAppearance()
+                self.window.setContentSize(NSSize(width: 1210, height: self.root.bounds.height))
+                self.layout()
                 snap("empty")
                 let demoButton = self.page.hits.first { $0.tip.contains("添加本机试听曲") }!
                 demoButton.click()
@@ -374,6 +450,7 @@
                         self.prefs.exclusive = true
                         self.redraw()
                         snap("lightDetail")
+                        self.checkVolume(snap)
                         self.prefs.style = 2
                         self.applyAppearance()
                         snap("detail")
@@ -388,8 +465,10 @@
                                 self.prefs.exclusive = previousExclusive
                                 self.toggleFull()
                                 snap("listening")
+                                precondition(self.root.wheel != nil && !self.root.hits.contains { $0.drag != nil })
                                 self.toggleMini()
                                 snap("mini")
+                                precondition(self.bar.wheel != nil && !self.bar.hits.contains { $0.drag != nil })
                                 self.toggleMini()
                                 self.full = false
                                 self.navigate(7)
@@ -397,6 +476,7 @@
                                     self.window.setContentSize(NSSize(width: 940, height: 620))
                                     self.layout()
                                     snap("queue")
+                                    precondition(self.bar.wheel != nil && !self.bar.hits.contains { $0.drag != nil })
                                     self.prefs.style = 1
                                     self.applyAppearance()
                                     self.navigate(1)

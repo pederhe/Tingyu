@@ -42,27 +42,6 @@ extension Player {
             }
         }
     }
-    func volumeMenu() {
-        guard !volumeLocked else {
-            message("音量旁路时请用耳放调节音量，按空格可暂停。")
-            return
-        }
-        let m = NSMenu()
-        m.option("听屿音量  \(Int(round(prefs.gain*100)))%")
-        m.sep()
-        for v in [100, 90, 80, 70, 60, 50, 40, 30, 25, 20, 15, 10, 5, 0] {
-            m.option(v == 0 ? "静音" : "\(v)%", Int(round(prefs.gain * 100)) == v) {
-                self.gain(Double(v) / 100)
-                self.redraw()
-            }
-        }
-        m.show()
-    }
-    var volumeIcon: String {
-        prefs.gain == 0
-            ? "speaker.slash.fill"
-            : prefs.gain < 0.4 ? "speaker.wave.1.fill" : prefs.gain < 0.75 ? "speaker.wave.2.fill" : "speaker.wave.3.fill"
-    }
     // A shared geometry keeps the hit targets and the separately composited
     // seek bar aligned at every window width, including the floating mini player.
     private struct StripLayout {
@@ -190,11 +169,7 @@ extension Player {
         c.button("list.bullet", R(x: q, y: y - 17, width: 32, height: 34), 15, section == 7 ? accent : ink, "播放队列") {
             self.showQueue()
         }
-        let volumeTip = volumeLocked ? "音量旁路 · 请用耳放调节音量" : "音量 \(Int(round(prefs.gain*100)))%"
-        c.button(volumeLocked ? "lock.fill" : volumeIcon, R(x: q + 35, y: y - 17, width: 32, height: 34),
-                 volumeLocked ? 13 : 16, volumeLocked ? pale : ink, volumeTip) {
-            self.volumeMenu()
-        }
+        volumeButton(c, R(x: q + 35, y: y - 17, width: 32, height: 34), ink)
         if mini {
             c.button("arrow.up.left.and.arrow.down.right", R(x: w - 37, y: 2, width: 28, height: 26), 11, ink, "返回大窗口") {
                 self.toggleMini()
@@ -305,14 +280,8 @@ extension Player {
             up.map { "下一首     " + $0.title } ?? "队列末尾",
             R(x: w * 0.36, y: fy + 17, width: w * 0.32, height: 33), 14, dim, .medium, .center)
         if volumeLocked {
-            icon("lock.fill", R(x: w - x - 148, y: fy + 16, width: 28, height: 34), 13, dim)
-            label("请用耳放调节音量", R(x: w - x - 117, y: fy + 17, width: 117, height: 33), 13, dim, .medium, .right)
-            return
+            label("请用耳放调节音量", R(x: w - x - 156, y: fy + 17, width: 117, height: 33), 13, dim, .medium, .right)
         }
-        c.button(volumeIcon, R(x: w - x - 151, y: fy + 16, width: 36, height: 34), 16, white, "调整音量") { self.volumeMenu() }
-        c.slider(R(x: w - x - 102, y: fy + 19, width: 102, height: 28), Double(prefs.gain), white, "音量") { v, _ in
-            self.gain(v)
-            c.needsDisplay = true
-        }
+        volumeButton(c, R(x: w - x - 36, y: fy + 16, width: 36, height: 34), white)
     }
 }

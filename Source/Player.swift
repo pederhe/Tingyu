@@ -24,6 +24,7 @@ struct Settings: Codable {
     var playProgress: PlayProgress?
     var recentGrid: Bool?
     var gain: Float = 0.25
+    var gainBeforeMute: Float?
     var outputProfiles: [String: OutputProfile]?
     var liked = Set<String>(), lists: [ListInfo] = [], history: [String] = []
     var queue: [String] = [], current = "", seconds = 0.0, queueCursor: Int?
@@ -66,6 +67,7 @@ let homeDir: URL = {
 final class Player: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSearchFieldDelegate {
     var window: NSWindow!
     var outputPopover: NSPopover?
+    var volumePopover: NSPopover?
     let root = Surface(), page = Surface(), bar = Surface(), side = Surface(), folders = Surface(), timeView = Surface()
     lazy var scroll = scrollArea(page)
     lazy var tree = scrollArea(folders)
@@ -689,11 +691,15 @@ final class Player: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSearchF
             message("旁路时请用耳放调节音量，按空格可暂停。")
             return
         }
-        prefs.gain = Float(max(0, min(1, v)))
+        let value = Float(max(0, min(1, v)))
+        guard value != prefs.gain else { return }
+        prefs.gainBeforeMute = value == 0 ? prefs.gain : nil
+        prefs.gain = value
         if prefs.gain == 0 { dopConfirmed = false }
         engine.volume = prefs.gain
         save()
         if full && !mini { root.needsDisplay = true } else { bar.needsDisplay = true }
+        refreshVolumePopover()
     }
     func mediaInfo() {
         guard let t = now, !pendingRestore else { return }

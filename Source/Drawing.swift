@@ -125,10 +125,29 @@ extension NSMenu {
         i.submenu = child
     }
     func sep() { addItem(.separator()) }
-    func show() {
-        guard let view = NSApp.keyWindow?.contentView else { return }
-        let pt = view.convert(view.window!.mouseLocationOutsideOfEventStream, from: nil)
-        popUp(positioning: nil, at: pt, in: view)
+    // AppKit positions the *top* of a popup at the supplied point. Leaving only
+    // a few rows below that point turns the rest into a scrolling menu.
+    static func popupOrigin(for size: NSSize, at anchor: R, in visibleFrame: R) -> P {
+        let padding = max(0, min(12, (visibleFrame.height - size.height) / 2))
+        let safe = visibleFrame.insetBy(dx: 12, dy: padding)
+        let x = max(safe.minX, min(anchor.minX, safe.maxX - size.width))
+        let below = anchor.minY - 5
+        if below - size.height >= safe.minY {
+            return P(x: x, y: min(below, safe.maxY))
+        }
+        // Screen coordinates increase upwards. If neither side alone fits,
+        // use the whole available height before falling back to native scrolling.
+        return P(x: x, y: min(safe.maxY, max(safe.minY, anchor.maxY + 5) + size.height))
+    }
+    func show(relativeTo rect: R? = nil, in source: NSView? = nil) {
+        guard let view = source ?? NSApp.keyWindow?.contentView, let window = view.window else { return }
+        let cursor = window.convertPoint(toScreen: window.mouseLocationOutsideOfEventStream)
+        let anchor = rect.map { window.convertToScreen(view.convert($0, to: nil)) } ?? R(origin: cursor, size: .zero)
+        let point = anchor.contains(cursor) ? cursor : P(x: anchor.midX, y: anchor.midY)
+        guard let screen = NSScreen.screens.first(where: { $0.frame.contains(point) }) ?? window.screen else { return }
+        update()
+        let origin = Self.popupOrigin(for: size, at: anchor, in: screen.visibleFrame)
+        popUp(positioning: nil, at: view.convert(window.convertPoint(fromScreen: origin), from: nil), in: view)
     }
 }
 
@@ -137,8 +156,10 @@ final class Surface: NSView {
     var paint: ((Surface) -> Void)?
     var dropFiles: (([URL]) -> Void)?
     var dragWindow = false
-    var hits: [(r: R, click: () -> Void, menu: (() -> Void)?, drag: ((CGFloat, Bool) -> Void)?, tip: String)] = []
-    var sliding: ((P, Bool) -> Void)?
+    typealias Drag = (P, Bool) -> Void
+    var hits: [(r: R, click: () -> Void, menu: (() -> Void)?, drag: Drag?, tip: String)] = []
+    var wheel: (area: R, scroll: (NSEvent) -> Void)?
+    var sliding: Drag?
     var insertion: CGFloat?
     var hover: Int?
     var activeArea: NSTrackingArea?
@@ -153,11 +174,12 @@ final class Surface: NSView {
     }
     override func draw(_ dirtyRect: R) {
         hits.removeAll(keepingCapacity: true)
+        wheel = nil
         paint?(self)
         if let insertion { box(R(x: 0,y: insertion - 1,width: bounds.width,height: 3),1,accent) }
     }
     func tap(
-        _ r: R, _ tip: String = "", menu: (() -> Void)? = nil, drag: ((CGFloat, Bool) -> Void)? = nil,
+        _ r: R, _ tip: String = "", menu: (() -> Void)? = nil, drag: Drag? = nil,
         _ click: @escaping () -> Void
     ) {
         hits.append((r, click, menu, drag, tip))
@@ -178,14 +200,24 @@ final class Surface: NSView {
         label(text, R(x: x + (sym.isEmpty ? 0 : 23), y: r.minY, width: w + 3, height: r.height), 13, c, .medium)
         tap(r, text, click)
     }
-    func slider(_ r: R, _ value: Double, _ c: Color, _ tip: String, _ change: @escaping (CGFloat, Bool) -> Void) {
-        let line = R(x: r.minX, y: r.midY - 2, width: r.width, height: 4)
-        let w = line.width * max(0, min(1, value))
+    func slider(_ r: R, _ value: Double, _ c: Color, _ tip: String, vertical: Bool = false,
+                _ change: @escaping (CGFloat, Bool) -> Void) {
+        let line = vertical ? R(x: r.midX - 2, y: r.minY, width: 4, height: r.height)
+                            : R(x: r.minX, y: r.midY - 2, width: r.width, height: 4)
+        let level = max(0, min(1, value))
+        let fill = vertical ? R(x: line.minX, y: line.maxY - line.height * level, width: 4, height: line.height * level)
+                            : R(x: line.minX, y: line.minY, width: line.width * level, height: 4)
         box(line, 2, c.withAlphaComponent(0.23))
-        box(R(x: line.minX, y: line.minY, width: w, height: 4), 2, c)
-        let s: CGFloat = hover == hits.count || sliding != nil ? 11 : 7
-        box(R(x: line.minX + w - s / 2, y: r.midY - s / 2, width: s, height: s), s / 2, c)
-        tap(r, tip, drag: change) {}
+        box(fill, 2, c)
+        let active = hover == hits.count || sliding != nil
+        let s: CGFloat = vertical ? (active ? 14 : 12) : (active ? 11 : 7)
+        let knob = vertical ? P(x: r.midX, y: fill.minY) : P(x: fill.maxX, y: r.midY)
+        let handle = R(x: knob.x - s / 2, y: knob.y - s / 2, width: s, height: s)
+        box(handle, s / 2, c)
+        tap(r.union(handle), tip, drag: { p, done in
+            let amount = vertical ? (r.maxY - p.y) / r.height : (p.x - r.minX) / r.width
+            change(max(0, min(1, amount)), done)
+        }) {}
     }
     func point(_ e: NSEvent) -> P { convert(e.locationInWindow, from: nil) }
     func hit(_ p: P) -> Int? { hits.lastIndex { $0.r.contains(p) } }
@@ -220,13 +252,18 @@ final class Surface: NSView {
         }
         let h = hits[n]
         if let drag = h.drag {
-            sliding = { p, end in drag(max(0, min(1, (p.x - h.r.minX) / h.r.width)), end) }
+            sliding = drag
             sliding?(p, false)
+            needsDisplay = true
         } else {
             h.click()
         }
     }
     override func mouseDragged(with e: NSEvent) { sliding?(point(e), false) }
+    override func scrollWheel(with e: NSEvent) {
+        if let wheel, wheel.area.contains(point(e)) { wheel.scroll(e) }
+        else { super.scrollWheel(with: e) }
+    }
     override func mouseUp(with e: NSEvent) {
         sliding?(point(e), true)
         sliding = nil

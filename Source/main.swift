@@ -328,6 +328,7 @@ extension Player {
     }
     func redraw() {
         if window != nil { positionTime() }
+        refreshVolumePopover()
         for v in [root, side, page, folders, bar, timeView] { v.needsDisplay = true }
     }
     var left: CGFloat { sidebar ? 234 : 34 }
@@ -339,6 +340,7 @@ extension Player {
     var welcome: Bool { library.tracks.isEmpty && section <= 4 && query.isEmpty }
     func layout() {
         guard window != nil else { return }
+        volumePopover?.close()
         let w = root.bounds.width
         let h = root.bounds.height
         if now == nil { full = false }

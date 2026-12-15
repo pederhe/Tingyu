@@ -1,8 +1,8 @@
 import Cocoa
 
 extension Player {
-    func sources() {
-        sourceMenu().show()
+    func sources(at rect: R? = nil) {
+        sourceMenu().show(relativeTo: rect, in: root)
     }
 
     private func sourceMenu() -> NSMenu {
@@ -56,7 +56,7 @@ extension Player {
         return menu
     }
 
-    func settings() {
+    func settingsMenu() -> NSMenu {
         let menu = NSMenu()
         menu.sub("专业音频", audioMenu())
         menu.option("音频输出…") { self.outputs() }
@@ -78,7 +78,7 @@ extension Player {
         }
         menu.sub("外观", appearance)
         menu.option(mini ? "退出迷你播放器" : "切换到迷你播放器") { self.toggleMini() }
-        menu.show()
+        return menu
     }
 
     func songMenu(_ t: Track, _ row: Int = -1) {

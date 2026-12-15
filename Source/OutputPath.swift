@@ -8,6 +8,7 @@ struct OutputProfile: Codable {
     let exclusive: Bool
     let match: Bool
     let gain: Float
+    let gainBeforeMute: Float?
 
     var boundedGain: Float { gain.isFinite ? max(0, min(1, gain)) : 0 }
 }
@@ -16,12 +17,13 @@ extension Settings {
     mutating func switchOutput(to target: String, name label: String, allowLouder: Bool = false) {
         guard uid != target else { return }
         if outputProfiles == nil { outputProfiles = [:] }
-        outputProfiles?[uid] = OutputProfile(exclusive: exclusive, match: match, gain: gain)
+        outputProfiles?[uid] = OutputProfile(exclusive: exclusive, match: match, gain: gain, gainBeforeMute: gainBeforeMute)
         let saved = outputProfiles?[target]
         let level = saved?.boundedGain ?? 0.25
         // Never unmute, ramp up, or start at full volume just because a
         // different output was selected. Raising gain requires a separate click.
         gain = allowLouder && saved != nil && gain > 0 ? level : min(gain, level)
+        gainBeforeMute = gain == 0 ? (level == 0 ? saved?.gainBeforeMute : min(level, 0.25)) : nil
         exclusive = saved?.exclusive ?? false
         match = saved?.match ?? true
         dop = false

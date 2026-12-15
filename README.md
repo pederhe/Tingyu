@@ -1,8 +1,8 @@
-# 听屿 2.1
+# 听屿 2.1.1
 
 macOS 原生本地播放器。主界面为 AppKit，自定义列表按可见范围绘制。索引、网络文件读取、封面处理和解码都在后台运行。最低编译目标为 macOS 14。主力目标为 Apple 芯片 Mac，发行包同时包含 arm64 和 x86_64。
 
-## 1.8 至 2.1
+## 1.8 至 2.1.1
 
 | 版本 | 入口 | 主要功能 |
 | --- | --- | --- |
@@ -10,6 +10,7 @@ macOS 原生本地播放器。主界面为 AppKit，自定义列表按可见范�
 | 1.9 | 歌曲列表、播放队列 | 多选拖动、待播顺序、随机循环、M3U 和 M3U8 |
 | 2.0 | 播放 → 专业音频 | 可选整数 PCM、内存预读、ReplayGain、实时诊断 |
 | 2.1 | 曲库工具、专辑和歌曲菜单 | 评分、专辑收藏、图册、指纹关联、音频分析、等响对比、进阶智能歌单 |
+| 2.1.1 | 播放栏、边栏 | 点喇叭弹出竖向音量条，支持滚轮微调和静音恢复。NAS 和齿轮菜单根据屏幕空间选择展开方向 |
 
 **原精度输出和 DoP 均会绕过听屿音量。** 开启前请摘下耳机并调低外置耳放。自动分析默认关闭，曲库修正仅在本机生效。
 
@@ -32,7 +33,7 @@ macOS 原生本地播放器。主界面为 AppKit，自定义列表按可见范�
 ## 组成
 
 - Source/main.swift 和 Player.swift 管理窗口、键盘、媒体键、后台检索、队列和状态。
-- Browse.swift、Drawing.swift、Transport.swift、Menus.swift、Outputs.swift 实现浏览、播放控件及设备选择。
+- Browse.swift、Drawing.swift、Transport.swift、Volume.swift、Menus.swift、Outputs.swift 实现浏览、播放控件及设备选择。
 - Library.swift 使用 SQLite 保存元数据并处理 CUE、增量扫描和本地缩略图。用户可以通过 SMB 地址连接 NAS，或直接选择已挂载共享中的任意文件夹。曲库按实际选择的路径扫描，支持多个服务器和共享。
 - Audio.c 的 PCM 路径使用 AUHAL，DoP 路径使用独占 AudioDeviceIOProc 和非混音整数格式。Audio.swift 管理播放会话、缓冲和设备恢复。Extra.swift 驱动独立的 PCM 解码进程。
 - DoP.swift 读取双声道未压缩 DSF 和 DSDIFF，处理位序、分块、尾部填充和定位。直通模式只向明确选中的 USB DX5 II 输出，支持 DSD64、128、256。C 回调为每帧添加交替标记，预热和缓冲不足时使用 DSD 空闲码。直通绕过软件音量，标记和载荷依据 [DoP 1.1 标准](https://dsd-guide.com/sites/default/files/white-papers/DoP_openStandard_1v1.pdf#page=2)。

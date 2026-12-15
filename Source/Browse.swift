@@ -37,13 +37,16 @@ extension Player {
                 R(x: 55, y: a.minY + 23, width: 130, height: 18), 11, pale)
             icon(off ? "wifi.slash" : "wifi", R(x: 158, y: a.minY, width: 21, height: a.height), 12, pale)
             let adding = library.network.protected.isEmpty
-            c.tap(a, adding ? "添加 NAS 文件夹" : "管理 NAS 共享", menu: { self.sources() }) {
-                if adding { self.addNAS() } else { self.networkMenu().show() }
+            c.tap(a, adding ? "添加 NAS 文件夹" : "管理 NAS 共享", menu: { self.sources(at: a) }) {
+                if adding { self.addNAS() } else { self.networkMenu().show(relativeTo: a, in: self.root) }
             }
             box(R(x: 0, y: h - 53, width: 200, height: 0.75), 0, edge)
             if let mark = appMark { pic(mark, R(x: 14, y: h - 45, width: 36, height: 36)) }
             label("听屿", R(x: 55, y: h - 42, width: 87, height: 30), 13, sidebarLabel, .medium)
-            c.button("gearshape", R(x: 153, y: h - 44, width: 32, height: 34), 15, pale, "设置") { self.settings() }
+            let gear = R(x: 153, y: h - 44, width: 32, height: 34)
+            c.button("gearshape", gear, 15, pale, "设置") {
+                self.settingsMenu().show(relativeTo: gear, in: self.root)
+            }
         } else {
             c.button("sidebar.left", R(x: 91, y: 5, width: 32, height: 32), 14, ink, "显示边栏") {
                 self.sidebar = true
