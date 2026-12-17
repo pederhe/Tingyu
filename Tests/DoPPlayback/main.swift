@@ -1,5 +1,21 @@
 import Foundation
 
+// Swift -O can turn a failed precondition into a trap without a message.
+// Keep completed sections visible when stdout is piped to the CI log.
+setbuf(stdout, nil)
+var scenario = "device enumeration"
+
+func fail(_ message: String, file: StaticString = #filePath, line: UInt = #line) -> Never {
+    let report = "\(file):\(line): error: DoPPlayback [\(scenario)] \(message)\n\(fakeStats())\n"
+    FileHandle.standardError.write(Data(report.utf8))
+    exit(EXIT_FAILURE)
+}
+
+func expect(_ condition: Bool, _ message: @autoclosure () -> String,
+            file: StaticString = #filePath, line: UInt = #line) {
+    if !condition { fail(message(), file: file, line: line) }
+}
+
 // Real playback engine and DSD reader, minimal library type. There is no
 // hardware, NAS, media service or real output device in this test program.
 struct Track {
@@ -37,55 +53,67 @@ func makeTrack(_ carrier: Int) throws -> Track {
     return Track(path: file.path, id: file.path, rate: Double(carrier * 16), duration: Double(frameCount) / Double(carrier))
 }
 
-func waitUntil(_ name: String, _ condition: () -> Bool) {
+func waitUntil(_ name: String, file: StaticString = #filePath, line: UInt = #line, _ condition: () -> Bool) {
     let limit = ProcessInfo.processInfo.systemUptime + 3
     while !condition() {
-        if ProcessInfo.processInfo.systemUptime > limit { fatalError("Timed out waiting for " + name) }
+        if ProcessInfo.processInfo.systemUptime > limit {
+            fail("Timed out after 3s waiting for \(name)", file: file, line: line)
+        }
         RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.002))
     }
 }
 let engine = AudioEngine()
 func finish() -> Stats {
     engine.shutdown()
-    waitUntil("session release") { fakeStats().created == 1 && fakeStats().destroyed == 1 }
+    waitUntil("session release") {
+        let stats = fakeStats()
+        return stats.created == 1 && stats.destroyed == 1
+    }
     let stats = fakeStats()
-    precondition(stats.closed == 1 && stats.rejectedSamples == 0)
+    expect(stats.closed == 1 && stats.rejectedSamples == 0, "Expected one close and no rejected samples")
     return stats
 }
 func assertNoPCM(_ s: Stats) {
-    precondition(s.pcmConfigs == 0 && s.pcmReaders == 0 && s.pcmWrites == 0)
+    expect(s.pcmConfigs == 0 && s.pcmReaders == 0 && s.pcmWrites == 0, "Unexpected PCM fallback")
 }
 
 let devices = AudioEngine.devices()
-precondition(devices.count == 3 && devices[0].dopFormats == [.dsd64, .dsd128, .dsd256])
-precondition(devices[1].rates.contains(176400) && !devices[1].hasDoPCarrier)
+expect(devices.count == 3, "Expected 3 devices, got \(devices.count)")
+expect(devices[0].dopFormats == [.dsd64, .dsd128, .dsd256], "Unexpected DX5 formats \(devices[0].dopFormats)")
+expect(devices[1].rates.contains(176400) && !devices[1].hasDoPCarrier, "Unexpected internal output \(devices[1])")
 let ru7 = devices[2]
-precondition(ru7.uid == "ru7" && ru7.dopFormats == [.dsd64, .dsd128] && ru7.rates.max() == 384000)
+expect(ru7.uid == "ru7" && ru7.dopFormats == [.dsd64, .dsd128] && ru7.rates.max() == 384000, "Unexpected RU7 \(ru7)")
 let normal = try makeTrack(176400)
 let pcm = Track(path: "fake.wav", id: "p", rate: 44100, duration: 512 / 44100.0, format: "WAV", bits: 16)
-engine.onTransition = { _ in fatalError("DoP must not share a PCM session") }
+engine.onTransition = { _ in fail("DoP must not share a PCM session") }
 engine.nextTrack = { pcm }
 
-func checkDirect(_ track: Track, offset: Int, expected: Int, device: OutputDevice = devices[0]) {
+func checkDirect(_ track: Track, offset: Int, expected: Int, device: OutputDevice = devices[0], next: String = "PCM") {
     let carrier = track.rate / 16
     let skip = Int((track.start * carrier).rounded()) + offset
+    scenario = "direct \(device.uid) \(carrier) Hz skip=\(skip) next=\(next)"
     fakeReset(UInt64(skip), 0, 0, false, false)
     var events = [String]()
     engine.play(track, from: Double(offset) / carrier, uid: device.uid, exclusive: true, match: false, dop: true,
         onStart: { name, rate, exclusive in
-            precondition(Thread.isMainThread && name == device.name && rate == carrier && exclusive)
+            expect(Thread.isMainThread, "onStart ran off the main thread")
+            expect(name == device.name && rate == carrier && exclusive,
+                   "Unexpected start on \(name) at \(rate) Hz exclusive=\(exclusive)")
             events.append("start")
         }, onEnd: { error in
-            precondition(Thread.isMainThread && error == nil)
+            expect(Thread.isMainThread, "onEnd ran off the main thread")
+            expect(error == nil, "Playback failed with \(error ?? "")")
             events.append("end")
         })
     waitUntil("direct completion") { events.last == "end" }
-    precondition(events == ["start", "end"])
-    precondition(abs(engine.position - Double(offset + expected) / carrier) < 1e-8)
+    expect(events == ["start", "end"], "Unexpected event order \(events)")
+    let end = Double(offset + expected) / carrier
+    expect(abs(engine.position - end) < 1e-8, "Expected position \(end), got \(engine.position)")
     let stats = finish()
     assertNoPCM(stats)
-    precondition(stats.rate == carrier && stats.opened == 1 && stats.started == 1)
-    precondition(stats.frames == expected && stats.played == expected && stats.gains == 0)
+    expect(stats.rate == carrier && stats.opened == 1 && stats.started == 1, "Expected one open and start at \(carrier) Hz")
+    expect(stats.frames == expected && stats.played == expected && stats.gains == 0,
+           "Expected \(expected) frames without gain")
 }
 checkDirect(normal, offset: 0, expected: frameCount)
 checkDirect(try makeTrack(352800), offset: 2051, expected: frameCount - 2051)
@@ -100,22 +128,25 @@ checkDirect(cue, offset: 111, expected: 33982 - 111)
 
 func checkFailure(_ track: Track, uid: String = "fake-usb", exclusive: Bool = true,
                   offset: Double = 0, open: Int32 = 0, begin: Int32 = 0, failWrite: Bool = false,
-                  beforeRoute: Bool = false, expectedMessage: String? = nil) {
+                  beforeRoute: Bool = false, expectedMessage: String? = nil, line: UInt = #line) {
+    scenario = "rejection at line \(line) uid=\(uid) open=\(open) begin=\(begin) failWrite=\(failWrite)"
     fakeReset(0, open, begin, false, failWrite)
     var reason: String?
     engine.play(track, from: offset, uid: uid, exclusive: exclusive, match: true, dop: true,
-        onStart: { _, _, _ in fatalError("Failed route unexpectedly started") },
+        onStart: { _, _, _ in fail("Failed route unexpectedly started") },
         onEnd: { error in
-            precondition(reason == nil && error?.isEmpty == false)
+            expect(reason == nil && error?.isEmpty == false, "Expected one nonempty error, got \(String(describing: error))")
             reason = error
         })
     waitUntil("failure callback") { reason != nil }
     let s = finish()
     assertNoPCM(s)
-    if let expectedMessage { precondition(reason?.contains(expectedMessage) == true) }
-    if beforeRoute { precondition(s.opened == 0) }
-    precondition(s.started == (begin == 0 ? 0 : 1))
-    if begin == 0 { precondition(s.frames == 0) }
+    if let expectedMessage {
+        expect(reason?.contains(expectedMessage) == true, "Expected \(expectedMessage) in \(reason ?? "")")
+    }
+    if beforeRoute { expect(s.opened == 0, "Opened device before validation") }
+    expect(s.started == (begin == 0 ? 0 : 1), "Unexpected start count for begin=\(begin)")
+    if begin == 0 { expect(s.frames == 0, "Submitted frames on failed route") }
 }
 checkFailure(normal, uid: "", beforeRoute: true)
 checkFailure(normal, uid: "missing", beforeRoute: true)
@@ -138,41 +169,49 @@ checkFailure(normal, begin: 4)
 checkFailure(normal, failWrite: true)
 
 func checkStall(detach: Bool) {
+    scenario = "held DoP output detach=\(detach)"
     fakeReset(103, 0, 0, true, false)
     var started = false, ended = false
     engine.play(normal, from: 103 / 176400.0, uid: "fake-usb", exclusive: true, match: true, dop: true,
         onStart: { _, _, _ in started = true },
         onEnd: { error in
-            precondition(detach && error?.isEmpty == false)
+            expect(detach && !ended && error?.isEmpty == false, "Unexpected onEnd with \(String(describing: error))")
             ended = true
         })
     waitUntil("held output") { started }
-    precondition(engine.live?.mode == .dop && engine.live?.output == nil)
-    var refreshed = false
+    let live = engine.live
+    expect(live?.mode == .dop && live?.output == nil, "Expected DoP before readback, got \(String(describing: live))")
+    var refreshes = 0
     engine.refreshOutput {
-        precondition(Thread.isMainThread && engine.live?.output?.carrierVerified == true)
-        refreshed = true
+        expect(Thread.isMainThread, "Readback ran off the main thread")
+        expect(refreshes == 0, "Duplicate host readback callback")
+        let output = engine.live?.output
+        expect(output?.carrierVerified == true, "Expected verified carrier, got \(String(describing: output))")
+        refreshes += 1
     }
-    waitUntil("host readback") { refreshed }
+    waitUntil("host readback") { refreshes == 1 }
     fakeAdvance(149)
-    precondition(abs(engine.position - 252 / 176400.0) < 1e-8)
+    expect(abs(engine.position - 252 / 176400.0) < 1e-8, "Expected position at frame 252, got \(engine.position * 176400)")
     engine.volume = 0.8
     if detach {
         fakeDisconnect()
         waitUntil("lost route") { ended }
     } else {
-        refreshed = false
+        // Stop in the same main-thread turn, before the queued completion can run.
         engine.refreshOutput {
-            precondition(engine.live == nil)
-            refreshed = true
+            expect(Thread.isMainThread, "Stale readback ran off the main thread")
+            expect(refreshes == 1, "Unexpected stale readback after \(refreshes) callbacks")
+            expect(engine.live == nil, "Readback completed with a live session after stop")
+            refreshes += 1
         }
         engine.stop()
-        waitUntil("discard stale readback") { refreshed }
+        waitUntil("discard stale readback") { refreshes == 2 }
     }
     let stats = finish()
     assertNoPCM(stats)
-    precondition(stats.cancelled > 0 && stats.gains == 0 && stats.played == 149 && stats.frames < frameCount)
-    precondition(ended == detach)
+    expect(stats.cancelled > 0 && stats.gains == 0 && stats.played == 149 && stats.frames < frameCount,
+           "Expected cancellation after 149 frames without gain")
+    expect(ended == detach, "Unexpected completion, ended=\(ended)")
 }
 checkStall(detach: false)
 checkStall(detach: true)
@@ -183,15 +222,17 @@ checkDirect(normal, offset: 252, expected: frameCount - 252)
 var next = normal
 next.rate = pcm.rate
 engine.nextTrack = { next }
+scenario = "PCM to DSD boundary"
 fakeReset(0, 0, 0, false, false)
 var started = false, ended = false
 engine.play(pcm, from: 0, uid: "fake-usb", exclusive: true, match: true, dop: true,
-    onStart: { _, rate, _ in precondition(rate == pcm.rate); started = true },
-    onEnd: { message in precondition(message == nil); ended = true })
+    onStart: { _, rate, _ in expect(rate == pcm.rate, "Unexpected PCM rate \(rate)"); started = true },
+    onEnd: { message in expect(message == nil, "PCM failed with \(message ?? "")"); ended = true })
 waitUntil("PCM boundary") { ended }
 let stats = finish()
-precondition(started && stats.opened == 0 && stats.pcmConfigs == 1 && stats.pcmReaders == 1 && stats.pcmWrites == 1)
-precondition(stats.frames == 512 && stats.gains > 0)
+expect(started && stats.opened == 0 && stats.pcmConfigs == 1 && stats.pcmReaders == 1 && stats.pcmWrites == 1,
+       "Expected a single PCM session, started=\(started)")
+expect(stats.frames == 512 && stats.gains > 0, "Expected 512 PCM frames with gain")
 print("Simulated playback passed: exact stereo words, DSD64/128/256 via DoP, seeks, CUE, rejection without fallback, cancellation, disconnect, PCM/DSD boundaries. No hardware used.")
 
 // Back-to-back files: per-file DSD bytes restart after an odd number of
@@ -199,30 +240,34 @@ print("Simulated playback passed: exact stereo words, DSD64/128/256 via DoP, see
 func pair(_ a: Track, _ b: Track, firstFrames: Int, nextFrames: Int, offset: Int = 0) {
     let direct = a.isDSD
     let rate = direct ? a.rate / 16 : a.rate
+    scenario = "gapless \(rate) Hz frames=\(firstFrames)+\(nextFrames)"
     fakeReset(UInt64(offset), 0, 0, false, false)
     fakePeriod(UInt64(frameCount))
     var upcoming: Track? = b
     var events = [String]()
     engine.nextTrack = { upcoming }
     engine.onTransition = { item in
-        precondition(Thread.isMainThread && item.id == b.id && upcoming != nil)
-        precondition(fakeStats().played > firstFrames)
+        expect(Thread.isMainThread && item.id == b.id && upcoming != nil, "Unexpected transition, events=\(events)")
+        expect(fakeStats().played > firstFrames, "Transition before crossing frame \(firstFrames)")
         upcoming = nil
         events.append("transition")
     }
     engine.play(a, from: Double(offset) / rate, uid: "fake-usb", exclusive: true, match: true, dop: direct,
-        onStart: { _, actual, _ in precondition(actual == rate); events.append("start") },
-        onEnd: { message in precondition(message == nil); events.append("end") })
+        onStart: { _, actual, _ in expect(actual == rate, "Unexpected rate \(actual)"); events.append("start") },
+        onEnd: { message in expect(message == nil, "Pair failed with \(message ?? "")"); events.append("end") })
     waitUntil("pair") { events.last == "end" }
-    precondition(events == ["start", "transition", "end"])
-    precondition(abs(engine.position - Double(nextFrames) / rate) < 1e-8)
+    expect(events == ["start", "transition", "end"], "Unexpected event order \(events)")
+    let end = Double(nextFrames) / rate
+    expect(abs(engine.position - end) < 1e-8, "Expected position \(end), got \(engine.position)")
     let stats = finish()
-    precondition(stats.started == 1 && stats.frames == firstFrames + nextFrames && stats.frames == stats.played)
+    expect(stats.started == 1 && stats.frames == firstFrames + nextFrames && stats.frames == stats.played,
+           "Expected both tracks to play fully in one session")
     if direct {
         assertNoPCM(stats)
-        precondition(stats.opened == 1 && stats.gains == 0)
+        expect(stats.opened == 1 && stats.gains == 0, "Expected one DoP open without gain")
     } else {
-        precondition(stats.opened == 0 && stats.pcmConfigs == 1 && stats.pcmReaders == 2 && stats.gains == 1)
+        expect(stats.opened == 0 && stats.pcmConfigs == 1 && stats.pcmReaders == 2 && stats.gains == 1,
+               "Expected two PCM readers sharing one output")
     }
 }
 for rate in [176400, 352800, 705600] {
@@ -247,6 +292,7 @@ pair(pcm, flac, firstFrames: 512, nextFrames: 159)
 // Revoke before and after speculative data has reached the ring. The tail
 // of the current song must survive, but no stale item gets a transition.
 func changeQueue(_ afterCommit: Bool, direct: Bool) {
+    scenario = "queue edit afterCommit=\(afterCommit) direct=\(direct)"
     let a = direct ? firstIndex : pcm
     let b = direct ? cue : flac
     let end: UInt64 = direct ? 3721 : 512
@@ -259,9 +305,12 @@ func changeQueue(_ afterCommit: Bool, direct: Bool) {
         if !afterCommit && reads == 2 { upcoming = nil }
         return upcoming
     }
-    engine.onTransition = { _ in fatalError("Removed queue item played") }
+    engine.onTransition = { _ in fail("Removed queue item played") }
     engine.play(a, from: 0, uid: "fake-usb", exclusive: true, match: true, dop: direct,
-        onStart: { _, _, _ in }, onEnd: { message in precondition(message == nil); done = true })
+        onStart: { _, _, _ in }, onEnd: { message in
+            expect(message == nil, "Queue edit failed with \(message ?? "")")
+            done = true
+        })
     waitUntil("staged audio while previous is still playing") {
         reads >= 2 && (!afterCommit || fakeStats().frames > end)
     }
@@ -269,76 +318,85 @@ func changeQueue(_ afterCommit: Bool, direct: Bool) {
         upcoming = nil
         engine.queueChanged()
     }
-    precondition(engine.position == 0)
+    expect(engine.position == 0, "Expected held position, got \(engine.position)")
     fakeAdvance(fakeStats().frames)
     waitUntil("edited end") { done }
     let stats = finish()
-    precondition(stats.played == end && stats.started == 1)
-    if !afterCommit { precondition(stats.frames == end) }
+    expect(stats.played == end && stats.started == 1, "Expected one start and playback through frame \(end)")
+    if !afterCommit { expect(stats.frames == end, "Expected only \(end) frames to be submitted") }
 }
 for direct in [false, true] {
     changeQueue(false, direct: direct)
     changeQueue(true, direct: direct)
 }
 
-engine.onTransition = { _ in fatalError("Incompatible or malformed file was joined") }
+engine.onTransition = { _ in fail("Incompatible or malformed file was joined") }
 var changed = try makeTrack(352800)
 changed.rate = normal.rate
-for candidate in [missing, stale, changed, try makeTrack(352800)] {
+for (label, candidate) in [
+    ("malformed", missing), ("stale", stale), ("changed", changed), ("other rate", try makeTrack(352800))
+] {
     engine.nextTrack = { candidate }
-    checkDirect(normal, offset: 0, expected: frameCount)
+    checkDirect(normal, offset: 0, expected: frameCount, next: label)
 }
 // Changes to the physical route between primary and speculative reads
 // must be caught even when the entire song fits inside one buffer.
 var disconnected = false
+scenario = "disconnect before handoff"
 fakeReset(0, 0, 0, false, false)
 engine.nextTrack = { fakeDisconnect(); return cue }
 engine.play(firstIndex, from: 0, uid: "fake-usb", exclusive: true, match: true, dop: true,
-    onStart: { _, _, _ in }, onEnd: { message in precondition(message != nil); disconnected = true })
+    onStart: { _, _, _ in }, onEnd: { message in expect(message != nil, "Missing disconnect error"); disconnected = true })
 waitUntil("disconnect before handoff") { disconnected }
 let lost = finish()
 assertNoPCM(lost)
-precondition(lost.frames == 3721 && lost.started == 1)
+expect(lost.frames == 3721 && lost.started == 1, "Expected only the first 3721 frames")
 // A virtual SMB file with 716 ms still queued: the second decoder is open
 // early but none of its PCM has yet been published. No real volume is touched.
 var longPCM = pcm
 longPCM.path = "/Volumes/Mock/long.wav"; longPCM.id = longPCM.path
 longPCM.duration = 31600 / 44100.0
+scenario = "early network prefetch"
 fakeReset(0, 0, 0, true, false)
 var offer: Track? = pcm
 var notified = false
 var completed = false
 engine.nextTrack = { offer }
 engine.onTransition = { track in
-    precondition(track.id == pcm.id && !notified)
+    expect(track.id == pcm.id && !notified, "Unexpected or duplicate prefetch transition")
     notified = true
     offer = nil
 }
 engine.play(longPCM, from: 0, uid: "fake-usb", exclusive: true, match: true,
-    onStart: { _, _, _ in }, onEnd: { message in precondition(message == nil); completed = true })
+    onStart: { _, _, _ in }, onEnd: { message in
+        expect(message == nil, "Prefetch failed with \(message ?? "")")
+        completed = true
+    })
 waitUntil("early network prefetch") { fakeStats().pcmReaders == 2 }
-precondition(!notified && fakeStats().frames == 31600 && fakeStats().played == 0)
+let prefetched = fakeStats()
+expect(!notified && prefetched.frames == 31600 && prefetched.played == 0, "Prefetch advanced playback, notified=\(notified)")
 fakeAdvance(30000)
 waitUntil("committed prefix") { fakeStats().frames == 31600 + 512 }
-precondition(!notified)
+expect(!notified, "Transition before the last 1600 frames")
 fakeAdvance(1600 + 512)
 waitUntil("network handoff") { completed }
-precondition(notified)
+expect(notified, "Missing network transition")
 let network = finish()
-precondition(network.pcmConfigs == 1 && network.started == 1 && network.played == 32112)
+expect(network.pcmConfigs == 1 && network.started == 1 && network.played == 32112, "Expected 32112 frames in one session")
 print("Gapless mock passed: single-session PCM, three DoP rates, CUE, queue edits before/after commit, stale files and route changes.")
 
 // Buffer pressure follows time in audio frames rather than file size.
+scenario = "adaptive buffering"
 var plan = BufferPlan(rate: 44100, capacity: 524288)
-precondition(plan.seconds == 3.5)
-precondition(plan.sample(delay: 0.2, frames: 4096, depleted: false) && plan.seconds == 5.0)
-precondition(plan.sample(delay: 0, frames: 4096, depleted: true) && plan.seconds == 6.5)
-precondition(plan.sample(delay: 3, frames: 4096, depleted: false) && plan.seconds == 8.0)
+expect(plan.seconds == 3.5, "Expected initial target 3.5s, got \(plan.seconds)")
+expect(plan.sample(delay: 0.2, frames: 4096, depleted: false) && plan.seconds == 5.0, "Expected 5s, got \(plan.seconds)")
+expect(plan.sample(delay: 0, frames: 4096, depleted: true) && plan.seconds == 6.5, "Expected 6.5s, got \(plan.seconds)")
+expect(plan.sample(delay: 3, frames: 4096, depleted: false) && plan.seconds == 8.0, "Expected 8s, got \(plan.seconds)")
 for _ in 0..<200 { _ = plan.sample(delay: 0.001, frames: 44100, depleted: false) }
-precondition(plan.seconds == 2.5)
+expect(plan.seconds == 2.5, "Expected steady target 2.5s, got \(plan.seconds)")
 var large = BufferPlan(rate: 705600, capacity: 4194304)
 _ = large.sample(delay: 3, frames: 4096, depleted: false)
-precondition(large.seconds > 5.9 && large.seconds < 6)
+expect(large.seconds > 5.9 && large.seconds < 6, "Unexpected high-rate buffer target \(large.seconds)")
 
 enum Interruption { case resume, pause, replace, prolonged, disconnect, starve }
 func networkRead(_ behavior: Interruption) {
@@ -347,7 +405,8 @@ func networkRead(_ behavior: Interruption) {
     var t = longPCM
     t.path = "/Volumes/Mock/retry.wav"; t.id = t.path; t.duration = 53200 / 44100.0
     engine.nextTrack = { nil }
-    engine.onTransition = { _ in fatalError("Unexpected transition") }
+    scenario = "network read \(behavior)"
+    engine.onTransition = { _ in fail("Unexpected transition") }
     fakeReset(333, 0, 0, false, false)
     fakeNetwork(0, behavior == .prolonged ? 10 : 1, behavior == .replace)
     var starts = 0, stopped = false
@@ -355,27 +414,38 @@ func networkRead(_ behavior: Interruption) {
     engine.play(t, from: 333 / 44100.0, uid: "fake-usb", exclusive: true, match: true, dop: false,
         onStart: { _, _, _ in starts += 1 },
         onEnd: { reason in stopped = true; problem = reason })
+    // The reader cannot finish recovery while the main thread is observing
+    // the retry or injecting an interruption, even if the backoff has elapsed.
     waitUntil("retry state") { engine.bufferStatus?.retrying == true && starts > 0 }
     let before = fakeStats().played
-    precondition(before > 0 && before < 53200)
+    expect(before > 0 && before < 53200, "Expected an interruption mid-track, got frame \(before)")
     switch behavior {
+    case .resume: waitUntil("PCM retry after backoff") { fakeStats().retryWaiting }
     case .pause: engine.stop()
     case .disconnect: fakeDisconnect()
     case .starve: fakeStarve()
-    default: break
+    case .replace, .prolonged: break
     }
-    if behavior != .pause { waitUntil("recovery or safe stop") { stopped } }
+    if behavior != .pause {
+        fakeAllowRetry()
+        waitUntil("recovery or safe stop") { stopped }
+    }
     let final = finish()
-    precondition(starts == 1 && final.started == 1 && final.network == 1 && final.pcmConfigs == 1)
-    precondition(final.pcmReaders <= 4 && engine.bufferStatus == nil)
+    expect(starts == 1 && final.started == 1 && final.network == 1 && final.pcmConfigs == 1,
+           "Expected one network session, start callbacks=\(starts)")
+    expect(final.pcmReaders <= 4 && engine.bufferStatus == nil, "Exceeded retry budget or retained buffer status")
     if behavior == .resume {
-        precondition(problem == nil && final.played == 53200 - 333 && final.pcmReaders == 2)
+        expect(problem == nil && final.played == 53200 - 333 && final.pcmReaders == 2,
+               "Expected 52867 frames after one retry, error=\(String(describing: problem))")
     } else {
-        precondition(final.played == before)
-        if behavior == .pause { precondition(!stopped) }
-        else { precondition(problem != nil) }
-        if behavior == .replace { precondition(final.pcmReaders == 1 && problem!.contains(L("audio.sourceReplaced"))) }
-        if behavior == .prolonged { precondition(final.pcmReaders == 4) }
+        expect(final.played == before, "Playback advanced past frame \(before)")
+        if behavior == .pause { expect(!stopped, "Explicit pause triggered onEnd") }
+        else { expect(problem != nil, "Expected a playback error") }
+        if behavior == .replace {
+            expect(final.pcmReaders == 1 && problem?.contains(L("audio.sourceReplaced")) == true,
+                   "Expected source replacement without reopen, got \(problem ?? "")")
+        }
+        if behavior == .prolonged { expect(final.pcmReaders == 4, "Expected three retries") }
     }
 }
 for action: Interruption in [.resume, .replace, .prolonged, .pause, .disconnect, .starve] { networkRead(action) }
@@ -386,22 +456,32 @@ var simulated = normal
 simulated.path += ".net.dsf"; simulated.id = simulated.path
 try FileManager.default.copyItem(atPath: normal.path, toPath: simulated.path)
 for pause in [true, false] {
+    scenario = "DSD preflight pause=\(pause)"
     fakeReset(0, 0, 0, false, false)
     fakeNetwork(1, 0, false)
     var ended = false
     engine.play(simulated, from: 0, uid: "fake-usb", exclusive: true, match: true, dop: true,
-        onStart: { _, _, _ in precondition(!pause) },
-        onEnd: { reason in precondition(reason == nil); ended = true })
-    waitUntil("DSD interrupted preflight") { engine.bufferStatus?.retrying == true }
-    precondition(fakeStats().opened == 0)
-    if pause { engine.stop() } else { waitUntil("DSD preflight completion") { ended } }
+        onStart: { _, _, _ in expect(!pause, "Playback started during interrupted preflight") },
+        onEnd: { reason in expect(reason == nil, "Preflight failed with \(reason ?? "")"); ended = true })
+    // Exercise both cancellation and resumption with the retry already in flight.
+    waitUntil("DSD interrupted preflight") { engine.bufferStatus?.retrying == true && fakeStats().retryWaiting }
+    expect(fakeStats().opened == 0, "Device acquired before preflight completed")
+    if pause {
+        engine.stop()
+    } else {
+        fakeAllowRetry()
+        waitUntil("DSD preflight completion") { ended }
+    }
     let outcome = finish()
     assertNoPCM(outcome)
-    precondition(outcome.opened == (pause ? 0 : 1) && outcome.played == (pause ? 0 : frameCount))
+    expect(ended == !pause, "Unexpected preflight completion, ended=\(ended)")
+    expect(outcome.opened == (pause ? 0 : 1) && outcome.played == (pause ? 0 : frameCount),
+           "Expected \(pause ? 0 : frameCount) frames after preflight")
 }
 print("Network mock passed: adaptive target, exact resume after partial reads, bounded retries, stamp mismatch, disconnect, pause and latched underrun.")
 
 for rejection in [0,4,6] {
+    scenario = "integer playback rejection=\(rejection)"
     fakeReset(0,Int32(rejection),0,false,false)
     var second = pcm
     second.id = "second"
@@ -409,20 +489,24 @@ for rejection in [0,4,6] {
     var joined = false, done = false
     engine.nextTrack = { offer }
     engine.onTransition = { t in
-        precondition(t.id == second.id)
+        expect(t.id == second.id, "Unexpected integer transition")
         joined = true
         offer = nil
     }
-    let config = RenderOptions(integer: true, seconds:30, memory:128, scale:{ _ in fatalError("Integer ReplayGain") })
+    let config = RenderOptions(integer: true, seconds:30, memory:128, scale:{ _ in fail("Integer ReplayGain") })
     engine.play(pcm, from:0, uid:"fake-usb",exclusive:true,match:true,options:config,
         onStart:{ _,rate,hog in
-            precondition(rate==44100 && hog && rejection==0)
+            expect(rate == 44100 && hog && rejection == 0, "Unexpected integer start at \(rate) Hz exclusive=\(hog)")
             engine.volume = 0.05
-        },onEnd:{ error in precondition((error != nil) == (rejection != 0)); done = true })
+        },onEnd:{ error in
+            expect((error != nil) == (rejection != 0), "Unexpected integer completion \(String(describing: error))")
+            done = true
+        })
     waitUntil("integer carrier") { done }
     let report = finish()
     assertNoPCM(report)
-    precondition(report.opened==1 && report.gains==0 && report.frames == (rejection == 0 ? 1024 : 0))
-    precondition(joined == (rejection == 0))
+    expect(report.opened == 1 && report.gains == 0 && report.frames == (rejection == 0 ? 1024 : 0),
+           "Unexpected integer output or gain")
+    expect(joined == (rejection == 0), "Unexpected integer handoff, joined=\(joined)")
 }
 print("Integer session passed: exact frames, no volume or ReplayGain, no fallback, gapless transition.")

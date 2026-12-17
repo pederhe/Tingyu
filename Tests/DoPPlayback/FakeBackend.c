@@ -8,12 +8,13 @@
 struct TYAudio { int flag; };
 struct TYPCM { uint32_t remaining,offset; bool numbered; };
 static pthread_mutex_t mutex = PTHREAD_MUTEX_INITIALIZER;
+static pthread_cond_t retryCondition = PTHREAD_COND_INITIALIZER;
 #define LOCK() pthread_mutex_lock(&mutex)
 #define UNLOCK() pthread_mutex_unlock(&mutex)
 static Stats stats;
 static int rejectOpen, rejectBegin, lostStamps, brokenReads;
 static bool replace, replaced, numbered, starved;
-static bool held, shortWrite, detached;
+static bool held, shortWrite, detached, holdRetry;
 static uint64_t start, limit, period;
 enum { capacity = 65536 };
 
@@ -29,6 +30,7 @@ void fakeReset(uint64_t firstFrame, int openError, int beginError, bool stall, b
     shortWrite = failWrite;
     detached = replace = replaced = numbered = starved = false;
     lostStamps = brokenReads = 0;
+    holdRetry = false;
     UNLOCK();
 }
 void fakeAdvance(uint64_t n) {
@@ -69,15 +71,20 @@ void tyDestroy(TYAudio *s) {
     free(s);
     LOCK(); ++stats.destroyed; UNLOCK();
 }
-void tyCancel(TYAudio *s) { LOCK(); stats.cancelled++; UNLOCK(); }
+static void allowRetryLocked(void) {
+    holdRetry = false;
+    pthread_cond_broadcast(&retryCondition);
+}
+void tyCancel(TYAudio *s) { LOCK(); stats.cancelled++; allowRetryLocked(); UNLOCK(); }
 bool tyCancelled(TYAudio *s) { return fakeStats().cancelled != 0; }
 void tyLimit(TYAudio *s, uint64_t end) { LOCK(); limit=end; UNLOCK(); }
 bool tyLimited(TYAudio *s) { LOCK(); bool active=limit!=0; UNLOCK(); return active; }
 void fakePeriod(uint64_t len) { LOCK(); period=len; UNLOCK(); }
 void tyNetwork(TYAudio *s,bool network) { LOCK(); stats.network=network; UNLOCK(); }
 void fakeNetwork(int lost, int broken, bool change) {
-    LOCK(); lostStamps=lost; brokenReads=broken; replace=change; UNLOCK();
+    LOCK(); lostStamps=lost; brokenReads=broken; replace=change; holdRetry=true; UNLOCK();
 }
+void fakeAllowRetry(void) { LOCK(); allowRetryLocked(); UNLOCK(); }
 void fakeStarve(void) { LOCK(); starved=true; UNLOCK(); }
 bool tyStarved(TYAudio *s) { LOCK(); bool v=starved; UNLOCK(); return v; }
 bool tyVolumePath(const char *path) {
@@ -87,6 +94,14 @@ bool tyStamp(const char *path,TYStamp *stamp) {
     assert(tyVolumePath(path));
     LOCK();
     stats.stamps++;
+    // Both a failed preflight and a broken read re-check the file stamp on
+    // retry. Only the reader waits here, with the stats mutex released.
+    if (stats.stamps > 1 && holdRetry) {
+        stats.retryWaiting = true;
+        while (holdRetry) pthread_cond_wait(&retryCondition, &mutex);
+        stats.retryWaiting = false;
+    }
+    if (stats.cancelled) { UNLOCK(); return false; }
     if(lostStamps>0){ lostStamps--; UNLOCK(); return false; }
     *stamp=(TYStamp){10,replaced?23:22,320000,3333,33};
     UNLOCK();
@@ -136,7 +151,7 @@ int tyHealth(TYAudio *s) {
     LOCK(); int status = detached ? 1 : starved ? 7 : 0; UNLOCK();
     return status;
 }
-void tyClose(TYAudio *s) { LOCK(); stats.closed++; stats.cancelled++; UNLOCK(); }
+void tyClose(TYAudio *s) { LOCK(); stats.closed++; stats.cancelled++; allowRetryLocked(); UNLOCK(); }
 uint64_t tyPlayed(TYAudio *s) { return fakeStats().played; }
 uint64_t tySubmitted(TYAudio *s) { return fakeStats().frames; }
 uint32_t tySpace(TYAudio *s) {
