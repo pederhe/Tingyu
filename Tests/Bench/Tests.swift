@@ -1,5 +1,6 @@
 #if DEBUG
     import Cocoa
+    import CoreAudio
     let began = ProcessInfo.processInfo.systemUptime
     extension Player {
         private func checkSidebarMenus() {
@@ -277,7 +278,7 @@
                     precondition(!profiles.dop && profiles.gain == 0.8 && profiles.exclusive && !profiles.match)
                     profiles.switchOutput(to: "", name: "系统默认")
                     precondition(profiles.name.isEmpty && !profiles.dop && profiles.gain == 0.25)
-                    let ru7 = OutputDevice(uid: "test.ru7", name: "Cayin RU7 Playback", rates: [44100, 176400, 352800, 384000],
+                    let ru7 = OutputDevice(uid: "test.ru7", name: "Cayin RU7 Playback", rates: [44100, 48000, 176400, 352800, 384000],
                                            rate: 44100, dopFormats: [.dsd64, .dsd128])
                     self.prefs = profiles
                     func toggle(_ device: OutputDevice) -> NSButton {
@@ -304,8 +305,18 @@
                     self.now = t
                     self.queue = [t]
                     self.layout()
+                    func snapshot(_ mode: LiveAudio.Mode, exclusive: Bool = true) -> LiveAudio {
+                        let physical = TYStreamFormat(rate: self.actualRate, bits: 32, channels: 2, floating: false)
+                        var client = physical
+                        client.floating = mode == .floatPCM
+                        let info = TYOutputInfo(physical: physical, virtualFormat: client, hogKnown: true,
+                                                exclusive: exclusive, carrierVerified: mode != .floatPCM && exclusive)
+                        return LiveAudio(mode: mode, output: info, transport: kAudioDeviceTransportTypeUSB,
+                                         underruns: 0, retries: 0, ahead: 2.55, target: 2.5, speed: 52.4, uptime: 214, gain: 1)
+                    }
+                    var live: LiveAudio?
                     func panel(_ file: String) {
-                        let controller = self.testOutputPanel(ru7)
+                        let controller = self.testOutputPanel(ru7, live: live)
                         let v = controller.view
                         v.appearance = NSApp.appearance
                         self.root.addSubview(v)
@@ -314,26 +325,58 @@
                     }
                     panel("dop-off")
                     func path() -> OutputPath {
-                        OutputPath(self, selected: nil, unavailable: false, pausedForChange: false)
+                        OutputPath(self, live: live)
                     }
-                    precondition(!path().active && path().verification == L("output.noOutputYet"))
+                    precondition(!path().active && path().verification == .idle)
                     self.deviceName = ru7.name
                     self.realHog = true
                     self.playing = true
                     self.actualRate = 176400
+                    live = snapshot(.floatPCM)
                     precondition(!path().direct && path().processing.contains(L("output.dsdToPCM")))
+                    precondition(path().verification == .processed)
                     panel("dop-pcm")
                     snap("dop-pcm-bar", self.bar)
-                    self.now = Track(path: "/example/album.wav", title: "试音", artist: "试听", album: "合成",
-                                     format: "WAV", rate: 96000, bits: 24, duration: 104)
-                    precondition(!path().direct && path().processing.contains(L("output.resampled")))
-                    panel("resampled")
-                    self.actualRate = 96000
-                    precondition(path().verification == L("output.audioProcessed"))
+                    self.now = Track(path: "/example/album.flac", title: "试音", artist: "试听", album: "合成",
+                                     format: "FLAC", rate: 48000, bits: 24, duration: 104)
                     self.prefs.gain = 1
-                    precondition(path().verification == L("output.endToEndUnverified"))
+                    precondition(path().verification == .processed && path().processing.contains(L("output.resampled")))
+                    precondition(path().note == L("output.resampledFromTo", hz(48000), hz(176400)))
+                    panel("resampled")
+                    self.actualRate = 48000
+                    live = snapshot(.floatPCM)
+                    self.prefs.gain = 0.999
+                    precondition(path().verification == .processed)
+                    self.prefs.gain = 1
+                    live?.gain = 0.5
+                    precondition(path().verification == .processed && path().note.contains("-6.02 dB"))
+                    live?.gain = 1
+                    precondition(path().verification == .originalRate && path().stream.contains(L("output.integerFormat", 32)))
+                    precondition(path().processing.contains(L("output.32BitFloat")) && path().note == L("output.sampleRateMatchedAt0DB"))
+                    precondition(path().verification.label == (AppLanguage.current == .english ? "Original sample rate" : "原始采样率输出"))
                     panel("pcm-matched")
+                    let diagnostics = DiagnosticPanel()
+                    snap("pcm-diagnostics", diagnostics.preview(self, live: live!))
+                    live?.output?.virtualFormat.rate = 44100
+                    precondition(path().verification == .unknown)
+                    live?.output?.physical = TYStreamFormat()
+                    precondition(path().verification == .unknown && !path().stream.contains(L("output.integerFormat", 0)))
+                    live?.output = nil
+                    precondition(path().verification == .checking)
+                    self.realHog = false
+                    live = snapshot(.floatPCM, exclusive: false)
+                    precondition(path().verification == .shared)
+                    self.realHog = true
+                    precondition(path().verification == .unknown)
+                    live = snapshot(.floatPCM)
+                    live?.output?.hogKnown = false
+                    precondition(path().verification == .unknown)
                     self.prefs.gain = 0.25
+                    live = snapshot(.integerPCM)
+                    precondition(path().verification == .verified && path().bypass)
+                    panel("pcm-integer")
+                    live?.output?.carrierVerified = false
+                    precondition(path().verification == .unknown)
                     self.now = t
                     self.prefs.dop = true
                     let persisted = try! JSONDecoder().decode(Settings.self, from: JSONEncoder().encode(self.prefs))
@@ -342,7 +385,9 @@
                     self.realHog = true
                     self.playing = true
                     self.actualRate = 352800
+                    live = snapshot(.dop)
                     precondition(self.dopActive && self.volumeLocked && path().direct)
+                    precondition(path().verification == .verified && path().note.contains("DSD"))
                     precondition(path().stream.contains(L("output.carrier")) && path().level.contains(L("output.bypassedUseHardwareVolume")))
                     self.redraw()
                     snap("dop-bar", self.bar)
@@ -355,6 +400,7 @@
                     self.layout()
                     snap("dop-now")
                     self.playing = false
+                    precondition(path().verification == .idle && !path().direct)
                     self.now = nil
                     self.prefs = original
                     print("Passed DoP UI and settings migration")

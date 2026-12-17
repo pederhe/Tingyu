@@ -414,6 +414,45 @@ static int checkDoP(TYAudio *s) {
     return 0;
 }
 
+static TYStreamFormat describePCM(const AudioStreamBasicDescription *f) {
+    if (f->mFormatID!=kAudioFormatLinearPCM || !isfinite(f->mSampleRate) || f->mSampleRate<=0 ||
+        !f->mChannelsPerFrame || !f->mBitsPerChannel) return (TYStreamFormat){0};
+    return (TYStreamFormat){f->mSampleRate,f->mBitsPerChannel,f->mChannelsPerFrame,
+                            (f->mFormatFlags & kAudioFormatFlagIsFloat)!=0};
+}
+
+static TYStreamFormat readPCMFormat(AudioStreamID stream,AudioObjectPropertySelector selector) {
+    AudioStreamBasicDescription format={0};
+    AudioObjectPropertyAddress a=address(selector);
+    UInt32 size=sizeof(format);
+    if (AudioObjectGetPropertyData(stream,&a,0,NULL,&size,&format)!=noErr || size!=sizeof(format))
+        return (TYStreamFormat){0};
+    return describePCM(&format);
+}
+
+TYOutputInfo tyReadOutput(TYAudio *s) {
+    TYOutputInfo info={0};
+    if (!s || !s->started || tyCancelled(s) || tyStarved(s) || atomic_load(&s->formatFault)) return info;
+    // For both integer PCM and DoP, checkDoP reads both live stream formats
+    // and requires an exact match, ownership and unity gain. If it fails,
+    // still report the available readings without claiming verification.
+    if (s->dop && atomic_load(&s->dop->ready) && checkDoP(s)==0) {
+        info.hogKnown=info.exclusive=info.carrierVerified=true;
+        info.physical=info.virtualFormat=describePCM(&s->dop->carrier);
+        return info;
+    }
+    pid_t pid=owner(s->device);
+    info.exclusive=pid==getpid();
+    info.hogKnown=info.exclusive || pid==-1;
+    // Don't guess the active stream on multi-stream devices. Either format
+    // may be unavailable independently, without affecting audio playback.
+    AudioStreamID stream=outputStream(s->device);
+    if (!stream) return info;
+    info.physical=readPCMFormat(stream,kAudioStreamPropertyPhysicalFormat);
+    info.virtualFormat=readPCMFormat(stream,kAudioStreamPropertyVirtualFormat);
+    return info;
+}
+
 uint32_t tyWriteDoP(TYAudio *s,const uint16_t *src,uint32_t frames) {
     if (!s || !s->dop || !s->dop->words || !src || !frames || tyCancelled(s) || tyStarved(s) ||
         atomic_load(&s->formatFault) || frames>tySpace(s)) return 0;

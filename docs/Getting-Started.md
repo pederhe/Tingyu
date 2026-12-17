@@ -27,6 +27,14 @@ Tingyu scans the selected folders and keeps an index on this Mac. If a share goe
 
 Open **Tingyu → Audio Output** with **⌘,**. Select your output or keep System Default. Enabling DoP turns on exclusive output. DoP selects its carrier rate automatically. The sample rate matching switch applies to PCM.
 
+The **Bit-Perfect** row describes the signal path on your Mac. Tingyu cannot compare the samples received by the DAC bit for bit.
+
+- **Verified on this Mac** (green) means integer PCM or DoP passed checks for exclusive access, sample rate, physical and virtual integer formats, and gain.
+- **Original sample rate** (blue) means exclusive floating-point PCM uses the source rate with 0 dB software gain.
+- **Audio processed** (orange) means Tingyu resampled the audio, adjusted volume or loudness, or converted DSD to PCM. The note below gives the reason.
+
+Shared output may include system mixing. If the checks are incomplete, open **Playback → Playback Diagnostics** to inspect the current virtual and physical formats. For example, Core Audio may use 32-bit float while the device uses 32-bit integer at the same sample rate. A format appears as unavailable if the driver does not report it or the active stream cannot be identified.
+
 **Remove your headphones and turn down the DAC or amplifier before enabling bit-perfect PCM or DoP.** These modes bypass the app’s volume and mute controls. Use a hardware output with adjustable volume.
 
 DSD plays as PCM by default. For DoP, choose a USB device explicitly, confirm that the device supports DoP, then right-click a DSD song and choose **Check DSD Passthrough**. The check is silent. Pause playback and select **DSD Passthrough (DoP)** in Audio Output when you are ready to test the device.

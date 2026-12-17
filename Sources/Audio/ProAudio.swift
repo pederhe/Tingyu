@@ -135,7 +135,7 @@ extension Player {
 }
 
 final class DiagnosticPanel: NSObject, NSWindowDelegate {
-    private let panel = NSPanel(contentRect: R(x: 0, y: 0, width: 510, height: 355),
+    private let panel = NSPanel(contentRect: R(x: 0, y: 0, width: 510, height: 390),
                                 styleMask: [.titled,.closable,.utilityWindow], backing: .buffered, defer: false)
     private let body = NSTextField(wrappingLabelWithString: "")
     private var timer: Timer?
@@ -146,7 +146,7 @@ final class DiagnosticPanel: NSObject, NSWindowDelegate {
         panel.isReleasedWhenClosed = false
         panel.delegate = self
         panel.center()
-        body.frame = R(x: 20, y: 8, width: 470, height: 325)
+        body.frame = R(x: 20, y: 8, width: 470, height: 360)
         body.font = .monospacedSystemFont(ofSize: 13, weight: .regular)
         body.isSelectable = true
         panel.contentView?.addSubview(body)
@@ -161,7 +161,24 @@ final class DiagnosticPanel: NSObject, NSWindowDelegate {
         }
     }
     private func refresh(_ p: Player) {
-        let live = p.engine.live, m = metrics()
+        p.engine.refreshOutput { [weak self, weak p] in
+            guard let self, let p, self.panel.isVisible else { return }
+            self.render(p, live: p.engine.live)
+        }
+    }
+    #if DEBUG
+        func preview(_ p: Player, live: LiveAudio) -> NSView {
+            render(p, live: live)
+            let view = panel.contentView!
+            // An offscreen content view doesn't include the window background.
+            let background = Surface(frame: view.bounds)
+            background.paint = { v in Color.windowBackgroundColor.setFill(); v.bounds.fill() }
+            view.addSubview(background, positioned: .below, relativeTo: body)
+            return view
+        }
+    #endif
+    private func render(_ p: Player, live: LiveAudio?) {
+        let m = metrics()
         let cpu = 100 * (m.cpu - previous.cpu) / max(0.01, m.time - previous.time)
         previous = m
         let type = live?.transport ?? 0
@@ -169,26 +186,27 @@ final class DiagnosticPanel: NSObject, NSWindowDelegate {
             kAudioDeviceTransportTypeBluetooth:L("advanced.bluetooth"), kAudioDeviceTransportTypeAirPlay:"AirPlay",
             kAudioDeviceTransportTypeVirtual:L("advanced.virtual"), kAudioDeviceTransportTypeThunderbolt:L("advanced.thunderbolt")]
         let gain = Double(live?.gain ?? 1)
-        let out = p.actualRate > 0 ? hz(p.actualRate) : L("advanced.ready")
-        let path = p.usesDoP ? "DoP" : p.usesInteger ? L("advanced.integerPCM") : L("advanced.floatPCM")
-        let level = p.volumeLocked ? L("advanced.bypass") : OutputPath.percent(p.prefs.gain)
-        let conversion = !p.playing || p.starting ? "—" : p.usesDoP ? L("advanced.dsdEncapsulation") : p.now?.isDSD == true
-            ? L("advanced.dsdDecoding") : p.actualRate == p.now?.rate ? L("output.sampleRateMatched") : L("output.resampled")
-        let bits = (live?.bits ?? 0) > 0 ? L("audio.bitDepth", live!.bits) : L("advanced.unknownBitDepth")
+        let path = OutputPath(p, live: live)
+        let output = path.active ? live?.output : nil
+        let pending = path.active ? L("output.checking") : "—"
+        let level = path.bypass ? L("advanced.bypass") : OutputPath.percent(p.prefs.gain)
         body.stringValue = [
-            L("advanced.source") + (p.now?.pretty ?? "—"),
+            L("advanced.source") + path.source,
             L("advanced.device") + p.device + "  ·  " + (names[type] ?? L("advanced.otherDisconnected")),
-            L("diagnostics.path", p.outText, path, conversion),
-            L("diagnostics.hardware", out, bits),
+            L("diagnostics.path", path.active ? path.access + " · " + path.processing : path.title),
+            L("diagnostics.virtualFormat", output?.virtualFormat.summary ?? pending),
+            L("diagnostics.physicalFormat", output?.physical.summary ?? pending),
             String(format: L("diagnostics.volume"), level, 20 * log10(max(1e-9,gain))),
+            "",
+            "Bit-Perfect  ·  " + path.verification.label,
+            path.note,
             "",
             String(format: L("diagnostics.buffer"), live?.ahead ?? 0, live?.target ?? 0),
             String(format: L("diagnostics.decode"), live?.speed ?? 0),
             L("diagnostics.underruns", live?.underruns ?? 0, live?.retries ?? 0),
             L("advanced.session") + clock(live?.uptime ?? 0),
             String(format: L("diagnostics.process"), cpu, m.memory),
-            "", L("advanced.lastError") + (p.lastAudioError ?? L("advanced.none")), "",
-            L("advanced.reportsTheMacsOutputOnlyDAC")
+            "", L("advanced.lastError") + (p.lastAudioError ?? L("advanced.none"))
         ].joined(separator: "\n")
     }
 }

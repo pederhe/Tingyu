@@ -32,19 +32,48 @@ extension Settings {
     }
 }
 
-/// A snapshot of the output the host *actually* started. Never infer DoP from a
-/// rate, infer exclusive access from the preference, or assert DAC readback.
+extension TYStreamFormat {
+    var precision: String { floating ? L("output.floatFormat", bits) : L("output.integerFormat", bits) }
+    var summary: String {
+        bits == 0 ? L("output.formatUnavailable") : L("output.streamFormat", hz(rate), precision, channels)
+    }
+    func matchesRate(_ expected: Double) -> Bool {
+        bits > 0 && channels > 0 && rate > 0 && abs(rate - expected) < 0.1
+    }
+}
+
+/// These are host-side observations, never a claim about samples inside a DAC.
+enum OutputVerification {
+    case idle, checking, unknown, shared, verified, originalRate, processed
+
+    var label: String {
+        switch self {
+        case .idle: return L("output.noOutputYet")
+        case .checking: return L("output.checking")
+        case .unknown: return L("output.hostUnconfirmed")
+        case .shared: return L("output.sharedOutput")
+        case .verified: return L("output.hostVerified")
+        case .originalRate: return L("output.originalRate")
+        case .processed: return L("output.audioProcessed")
+        }
+    }
+}
+
+/// A snapshot of the output the host actually started. Preferences only
+/// describe what will happen next when playback is stopped.
 struct OutputPath {
     let active: Bool
     let direct: Bool
+    let bypass: Bool
     let dsd: Bool
     let title: String
     let source: String
     let processing: String
     let level: String
+    let access: String
     let stream: String
     let device: String
-    let verification: String
+    let verification: OutputVerification
     let note: String
 
     static func percent(_ gain: Float) -> String {
@@ -54,13 +83,16 @@ struct OutputPath {
         return gain < 0.005 ? "<1%" : (gain >= 0.995 ? ">99%" : "\(Int((100 * gain).rounded()))%")
     }
 
-    init(_ player: Player, selected: OutputDevice?, unavailable: Bool, pausedForChange: Bool) {
+    init(_ player: Player, live: LiveAudio?, selected: OutputDevice? = nil,
+         unavailable: Bool = false, pausedForChange: Bool = false) {
         let song = player.now
         let settings = player.prefs
         let rate = player.actualRate
         active = player.playing && !player.starting && rate > 0 && song != nil
         dsd = song?.isDSD == true
-        direct = active && player.dopActive
+        direct = active && live?.mode == .dop
+        let integer = active && live?.mode == .integerPCM
+        bypass = active ? (direct || integer) : (player.usesDoP || player.usesInteger)
         source = song?.pretty ?? L("output.noTrackSelected")
         let name = active ? player.deviceName : (selected?.name ?? (unavailable ? L("output.disconnected") : L("output.searching")))
         device = direct ? "USB · " + name : name
@@ -68,9 +100,10 @@ struct OutputPath {
         if !active {
             title = player.starting ? L("output.preparing") : (song == nil ? L("output.stopped") : L("output.paused"))
             processing = song == nil ? "—" : (player.usesDoP ? L("output.readyForDoP") : (dsd ? L("output.readyToConvertToPCM") : L("output.readyForPCM")))
-            level = player.usesDoP || player.usesInteger ? L("output.bypassedDuringPassthrough") : percent
+            level = bypass ? L("output.bypassedDuringPassthrough") : percent
+            access = "—"
             stream = "—"
-            verification = L("output.noOutputYet")
+            verification = .idle
             if unavailable {
                 note = L("output.reconnectTheDeviceOrChooseAnother")
             } else if player.usesDoP {
@@ -86,49 +119,78 @@ struct OutputPath {
             }
             return
         }
-        let mode = player.realHog ? L("player.exclusive") : L("player.shared")
-        let resampled = !dsd && abs((song?.rate ?? 0) - rate) > 0.1
-        title = player.buffering ? L("output.buffering") : (direct ? L("output.dsdPassthrough") : (dsd ? "DSD → PCM" : "PCM"))
-        if player.usesInteger {
-            processing = L("output.bitPerfectIntegerPCM")
-            level = L("output.bypassedUseTheAmp")
-            stream = mode + " · " + hz(rate) + L("output.bitDepth", player.engine.live?.bits ?? 0)
-            verification = L("output.endToEndUnverified")
-            note = L("output.integerFormatsVerifiedOnThisMac")
-        } else if direct {
-            processing = L("output.doPDSDDataPreserved")
-            level = L("output.bypassedUseHardwareVolume")
-            stream = mode + L("output.carrier") + hz(rate)
-            verification = L("output.endToEndUnverified")
-            note = L("output.doPVerifiedOnThisMacCheck")
+        let output = live?.output
+        let sourceRate = song?.rate ?? 0
+        let resampled = !dsd && sourceRate > 0 && abs(sourceRate - rate) >= 0.1
+        if let output, output.hogKnown {
+            access = output.exclusive ? L("player.exclusive") : L("player.shared")
         } else {
-            processing = (dsd ? L("output.dsdToPCM") : (resampled ? L("output.resampled") : L("output.sampleRateMatched"))) + L("output.32BitFloat")
+            access = output == nil ? L("output.checking") : L("output.accessUnknown")
+        }
+        let transport = access + (direct ? L("output.carrier") : " · ") + hz(rate)
+        if let physical = output?.physical, physical.matchesRate(rate) {
+            stream = transport + " · " + physical.precision
+        } else {
+            stream = transport
+        }
+        title = player.buffering ? L("output.buffering") : (direct ? L("output.dsdPassthrough") : (dsd ? "DSD → PCM" : "PCM"))
+        if bypass {
+            processing = direct ? L("output.doPDSDDataPreserved") : L("output.bitPerfectIntegerPCM")
+            level = direct ? L("output.bypassedUseHardwareVolume") : L("output.bypassedUseTheAmp")
+        } else {
+            let conversion: String
+            if dsd { conversion = L("output.dsdToPCM") }
+            else if sourceRate <= 0 { conversion = L("output.unknownSourceRate") }
+            else { conversion = resampled ? L("output.resampled") : L("output.sampleRateMatched") }
+            processing = conversion + L("output.32BitFloat")
             level =
                 settings.gain > 0
                 ? percent + String(format: "  ·  %.2f dB", 20 * log10(Double(settings.gain))) : percent
-            stream = mode + " · PCM " + hz(rate)
-            if (player.engine.live?.gain ?? 1) != 1 {
-                verification = L("output.audioProcessed")
-                note = L("output.loudnessGainIsActiveSeePlayback")
-            } else if dsd || resampled || settings.gain != 1 {
-                verification = L("output.audioProcessed")
-                if dsd {
-                    note = L("output.dsdIsPlayingAsPCMEnable")
-                } else if resampled {
-                    if !player.realHog {
-                        note = L("output.sharedOutputUsesTheDevicesCurrent")
-                    } else if !settings.match {
-                        note = L("output.sampleRateMatchingIsOffAudio")
-                    } else {
-                        note = L("output.theDeviceCouldntMatchTheSource")
-                    }
+        }
+
+        // A known transformation takes precedence even if the driver cannot
+        // report its formats. Integer PCM and DoP bypass the software slider.
+        if let live, live.gain != 1 {
+            verification = .processed
+            note = String(format: L("output.loudnessGainApplied"), 20 * log10(max(1e-9, Double(live.gain))))
+        } else if !direct && dsd {
+            verification = .processed
+            note = L("output.dsdIsPlayingAsPCMEnable")
+        } else if resampled {
+            verification = .processed
+            note = L("output.resampledFromTo", hz(sourceRate), hz(rate))
+        } else if !bypass && settings.gain != 1 {
+            verification = .processed
+            note = settings.gain == 0 ? L("output.muted") : L("output.volumeReduced")
+        } else if let output {
+            if !output.hogKnown || player.realHog != output.exclusive {
+                verification = .unknown
+                note = L("output.accessUnconfirmed")
+            } else if !output.exclusive {
+                verification = .shared
+                note = L("output.sharedOutputMayIncludeSystemMixing")
+            } else if output.physical.bits == 0 || output.virtualFormat.bits == 0 {
+                verification = .unknown
+                note = L("output.incompleteFormats")
+            } else if !output.physical.matchesRate(rate) || !output.virtualFormat.matchesRate(rate) || !(sourceRate > 0) {
+                verification = .unknown
+                note = L("output.rateUnconfirmed")
+            } else if bypass {
+                let validSource = direct ? dsd && sourceRate == rate * 16 : !dsd
+                if output.carrierVerified && validSource {
+                    verification = .verified
+                    note = direct ? L("output.doPVerifiedOnThisMacCheck") : L("output.integerFormatsVerifiedOnThisMac")
                 } else {
-                    note = L("output.tingyuIsAdjustingPCMVolumeWhich")
+                    verification = .unknown
+                    note = L("output.passthroughUnconfirmed")
                 }
             } else {
-                verification = L("output.endToEndUnverified")
-                note = player.realHog ? L("output.sampleRateMatchedAt0DB") : L("output.sharedOutputMayIncludeSystemMixing")
+                verification = .originalRate
+                note = L("output.sampleRateMatchedAt0DB")
             }
+        } else {
+            verification = .checking
+            note = L("output.readingFormats")
         }
     }
 }

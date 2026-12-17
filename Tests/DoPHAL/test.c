@@ -13,7 +13,7 @@ typedef AudioObjectPropertyAddress Property;
 static struct {
     Format physical, client;
     UInt32 transport, running, muted, formatFlags, bits, listenerCount, writes;
-    bool failedClient, failedListener, failStart, hasProc, separateRate;
+    bool failedClient, failedListener, failStart, hasProc, separateRate, unreadableClient, unreadableHog;
     CFStringRef manufacturer, name;
     double maxRate, maxClientRate;
     float gain;
@@ -53,7 +53,9 @@ static OSStatus getData(AudioObjectID d,const Property *a,UInt32 n,const void *q
         case kAudioObjectPropertyManufacturer: GIVE(CFStringRef,CFRetain(hal.manufacturer));
         case kAudioObjectPropertyName: GIVE(CFStringRef,CFRetain(hal.name));
         case kAudioDevicePropertyDeviceIsAlive: GIVE(UInt32,1);
-        case kAudioDevicePropertyHogMode: GIVE(pid_t,hal.owner);
+        case kAudioDevicePropertyHogMode:
+            if (hal.unreadableHog) return -1;
+            GIVE(pid_t,hal.owner);
         case kAudioDevicePropertyDeviceIsRunningSomewhere: GIVE(UInt32,hal.running);
         case kAudioDevicePropertyStreams: GIVE(AudioStreamID,11);
         case kAudioDevicePropertyNominalSampleRate: GIVE(Float64,hal.physical.mSampleRate);
@@ -64,7 +66,9 @@ static OSStatus getData(AudioObjectID d,const Property *a,UInt32 n,const void *q
             double max=a->mSelector==kAudioStreamPropertyAvailableVirtualFormats ? hal.maxClientRate : 705600;
             GIVE(AudioStreamRangedDescription,((AudioStreamRangedDescription){f,{176400,max}}));
         }
-        case kAudioStreamPropertyVirtualFormat: GIVE(Format,hal.client);
+        case kAudioStreamPropertyVirtualFormat:
+            if (hal.unreadableClient) return -1;
+            GIVE(Format,hal.client);
         case kAudioStreamPropertyPhysicalFormat: GIVE(Format,hal.physical);
         case kAudioDevicePropertyVolumeScalar: GIVE(Float32,hal.gain);
         case kAudioDevicePropertyMute: GIVE(UInt32,hal.muted);
@@ -168,6 +172,10 @@ static void packetTest(double rate, bool aligned24) {
     assert(s->dop->preamble==rate/10);
     s->dop->preamble=1;
     assert(tyBegin(s)==0);
+    TYOutputInfo info=tyReadOutput(s);
+    assert(info.carrierVerified && info.exclusive && info.hogKnown);
+    assert(info.physical.bits==hal.bits && info.virtualFormat.bits==hal.bits);
+    assert(!info.physical.floating && !info.virtualFormat.floating && info.virtualFormat.rate==rate);
     renderFrames(3,2);
     assert(output[0]==0x05696900&&output[1]==0x05696900);
     assert(output[2]==0xfa123400&&output[3]==0xfaabcd00);
@@ -327,6 +335,30 @@ static void usbCarrierTest(void) {
     assert(!tyCanDoP(10,176400));
     rejected(5,"USB-TEST",176400);
 }
+static void outputInfoTest(void) {
+    reset();
+    TYAudio *s=tyCreate();
+    s->device=10;
+    assert(!tyReadOutput(s).physical.bits);
+    s->started=true;
+    hal.owner=getpid();
+    // RU7-style float PCM at the client, integer PCM on the device.
+    hal.physical.mSampleRate=hal.client.mSampleRate=48000;
+    TYOutputInfo info=tyReadOutput(s);
+    assert(info.hogKnown && info.exclusive && !info.carrierVerified);
+    assert(info.physical.bits==32 && !info.physical.floating && info.physical.channels==2);
+    assert(info.virtualFormat.bits==32 && info.virtualFormat.floating && info.virtualFormat.rate==48000);
+    hal.owner=-1;
+    hal.physical.mBitsPerChannel=24;
+    hal.unreadableClient=true;
+    info=tyReadOutput(s);
+    assert(info.hogKnown && !info.exclusive && !info.virtualFormat.bits && info.physical.bits==24);
+    hal.unreadableHog=true;
+    assert(!tyReadOutput(s).hogKnown && !hal.writes);
+    tyCancel(s);
+    assert(!tyReadOutput(s).physical.bits);
+    tyDestroy(s);
+}
 static void integerTest(void) {
     reset();
     TYAudio *s=tyCreate();
@@ -336,6 +368,11 @@ static void integerTest(void) {
     int32_t src[]={INT32_MIN,INT32_MAX,0,-1,1,0x12345679};
     assert(tyWriteInteger(s,src,3)==3 && !tyWriteDoP(s,(uint16_t*)src,3));
     assert(tyBegin(s)==0);
+    assert(tyReadOutput(s).carrierVerified);
+    hal.gain=.5f;
+    assert(!tyReadOutput(s).carrierVerified);
+    hal.gain=1;
+    assert(tyReadOutput(s).carrierVerified);
     renderFrames(4,2);
     assert(!memcmp(src,output,sizeof(src)) && output[6]==0 && output[7]==0);
     assert(tyUnderruns(s)==1 && tyPlayed(s)==3);
@@ -373,7 +410,7 @@ static void soak(int hours) {
 int main(void) {
     const char *stress=getenv("TINGYU_STRESS_HOURS");
     if (stress && atoi(stress)>0 && atoi(stress)<=24) soak(atoi(stress));
-    integerTest();
+    outputInfoTest(); integerTest();
     const struct statfs mounts[]={
         {.f_mntonname="/mnt/studio",.f_flags=0},
         {.f_mntonname="/mnt/studio/local",.f_flags=MNT_LOCAL}
@@ -410,6 +447,9 @@ int main(void) {
     hal.gain=0.9f;assert(tyHealth(s)==6);
     renderFrames(2,2);assert(!output[0]&&!output[3]);restored(s);
     reset();s=configure(176400);assert(tyBegin(s)==0);
-    hal.client.mFormatFlags=9;assert(tyHealth(s)==4);restored(s);
+    hal.client.mFormatFlags=9;
+    TYOutputInfo info=tyReadOutput(s);
+    assert(!info.carrierVerified && info.virtualFormat.floating && !info.physical.floating);
+    assert(tyHealth(s)==4);restored(s);
     puts("DoP HAL simulation passed for USB carrier selection (RU7, DX5 II, generic), DSD64/128/256, packed 32 and high-aligned 24, idle and error paths, PCM/DoP gapless seams and revoked tails, bounded network rings and underrun stop.");
 }

@@ -17,10 +17,6 @@
 "advanced.bypass" = "Bypass";
 "advanced.bypassedForBitPerfectAndDoP" = "Bypassed for Bit-Perfect and DoP";
 "advanced.device" = "Device    ";
-"advanced.dsdDecoding" = "DSD decoding";
-"advanced.dsdEncapsulation" = "DSD encapsulation";
-"advanced.floatPCM" = "Float PCM";
-"advanced.integerPCM" = "Integer PCM";
 "advanced.isTheAmplifierAtMinimumVolume" = "Is the amplifier at minimum volume?";
 "advanced.lastError" = "Last error    ";
 "advanced.memoryBuffer" = "Memory Buffer";
@@ -32,7 +28,6 @@
 "advanced.preventClipping1DBHeadroom" = "Prevent Clipping · 1 dB Headroom";
 "advanced.ready" = "Ready";
 "advanced.replayGain" = "ReplayGain";
-"advanced.reportsTheMacsOutputOnlyDAC" = "Reports the Mac’s output only. DAC processing can’t be read back.";
 "advanced.savedChangesTakeEffectOnThe" = "Saved. Changes take effect on the next playback.";
 "advanced.selectADeviceEnableExclusiveOutput" = "Select a device, enable exclusive output and sample rate matching, then make sure audio is unmuted.";
 "advanced.session" = "Session    ";
@@ -40,11 +35,10 @@
 "advanced.steady30Seconds" = "Steady · 30 seconds";
 "advanced.thunderbolt" = "Thunderbolt";
 "advanced.tingyuPlaybackDiagnostics" = "Tingyu · Playback Diagnostics";
-"advanced.unknownBitDepth" = "Unknown bit depth";
 "advanced.virtual" = "Virtual";
 "advanced.volumeIsLowEnableBitPerfect" = "Volume Is Low, Enable Bit-Perfect";
-"diagnostics.hardware" = "Hardware    %1$@  ·  %2$@";
-"diagnostics.path" = "Path    %1$@  ·  %2$@  ·  %3$@";
+"diagnostics.path" = "Signal path    %1$@";
+"diagnostics.physicalFormat" = "Physical format    %1$@";
 "diagnostics.underruns" = "Underruns    %1$@   ·   Retries %2$@";
 
 /* albums */
@@ -186,7 +180,6 @@
 /* audio */
 "audio.audioBufferError" = "Audio buffer error.";
 "audio.audioFormatsDontMatch" = "Audio formats don’t match.";
-"audio.bitDepth" = "%1$@-bit";
 "audio.bitPerfectModeRequiresASpecific" = "Bit-perfect mode requires a specific device, exclusive output, sample rate matching and lossless stereo integer PCM.";
 "audio.bitPerfectPlaybackInterrupted" = "Bit-perfect playback interrupted.";
 "audio.bitPerfectPlaybackStoppedCheckExclusive" = "Bit-perfect playback stopped. Check exclusive access, integer format, mute and system volume.";
@@ -367,6 +360,7 @@
 "diagnostics.buffer" = "Buffer    %.2f / %.2f s";
 "diagnostics.decode" = "Decode    %.1f MiB/s  ·  Output rate while reading";
 "diagnostics.process" = "Process    CPU %.1f%%   ·   Memory %.0f MB";
+"diagnostics.virtualFormat" = "Virtual format     %1$@";
 "diagnostics.volume" = "Volume    %@   ·   Loudness gain %+.2f dB";
 
 /* doP */
@@ -615,9 +609,10 @@
 
 /* output */
 "output.32BitFloat" = " · 32-bit float";
+"output.accessUnconfirmed" = "Couldn’t confirm exclusive access for this session.";
+"output.accessUnknown" = "Access unknown";
 "output.audioProcessed" = "Audio processed";
 "output.availableCarrierRatesSupport" = "Available carrier rates support %1$@.";
-"output.bitDepth" = " · %1$@-bit";
 "output.bitPerfectIntegerPCM" = "Bit-perfect integer PCM";
 "output.buffer" = "Buffer %.1f / %.1f s";
 "output.buffering" = "Buffering";
@@ -625,6 +620,7 @@
 "output.bypassedUseHardwareVolume" = "Bypassed · Use hardware volume";
 "output.bypassedUseTheAmp" = "Bypassed · Use the amp";
 "output.carrier" = " · Carrier ";
+"output.checking" = "Checking…";
 "output.checkingOutputDevice" = "Checking output device…";
 "output.checkingPassthrough" = "Checking passthrough…";
 "output.checkingTheSignalPath" = "Checking the Signal Path";
@@ -644,18 +640,25 @@
 "output.enableDSDPassthroughFor" = "Enable DSD passthrough for “%1$@”?";
 "output.enableExclusiveOutputToUseThis" = "Enable exclusive output to use this option.";
 "output.enablingPassthroughAlsoEnablesExclusiveOutput" = " Enabling passthrough also enables exclusive output.";
-"output.endToEndUnverified" = "End-to-end unverified";
 "output.exclusiveAccessAndDeviceFormatWill" = "Exclusive access and device format will be checked at playback.";
 "output.exclusiveOutput" = "Exclusive Output";
 "output.findingDevices" = "Finding devices…";
+"output.floatFormat" = "%1$@-bit float";
+"output.formatUnavailable" = "Unavailable";
+"output.hostUnconfirmed" = "Mac checks incomplete";
+"output.hostVerified" = "Verified on this Mac";
 "output.howToCheckTheSignalPath" = "How to Check the Signal Path";
-"output.integerFormatsVerifiedOnThisMac" = "Integer formats verified on this Mac. No resampling or loudness adjustment.";
+"output.incompleteFormats" = "Couldn’t read both the physical and virtual formats.";
+"output.integerFormat" = "%1$@-bit integer";
+"output.integerFormatsVerifiedOnThisMac" = "Exclusive integer PCM bypasses software volume and loudness gain.";
 "output.keepCurrentVolume" = "Keep Current Volume %1$@";
-"output.loudnessGainIsActiveSeePlayback" = "Loudness gain is active. See Playback Diagnostics for the gain value.";
+"output.loudnessGainApplied" = "Loudness gain of %+.2f dB applied.";
 "output.matchSampleRate" = "Match Sample Rate";
+"output.muted" = "Tingyu is muted.";
 "output.noOutputYet" = "No output yet";
 "output.noTrackSelected" = "No track selected";
 "output.onlyTingyuUsesThisDeviceDuring" = "Playback reserves this device. Pause to release it.";
+"output.originalRate" = "Original sample rate";
 "output.outputChangedCheckTheVolumeBefore" = "Output changed. Check the volume before playing.";
 "output.outputDevice" = "Output Device";
 "output.outputDeviceChangedCheckAgain" = "Output device changed. Check again.";
@@ -663,6 +666,7 @@
 "output.outputSettingsChangedPressPlayTo" = "Output settings changed. Press Play to resume.";
 "output.passthroughIsOffDSDWillPlay" = "Passthrough is off. DSD will play as PCM even in exclusive mode.";
 "output.passthroughIsOffPlaybackWillConvert" = "Passthrough is off. Playback will convert to PCM.";
+"output.passthroughUnconfirmed" = "Couldn’t verify the integer formats and gain for passthrough.";
 "output.pausePlaybackAndUnmuteTingyuBefore" = "Pause playback and unmute Tingyu before using DoP.";
 "output.paused" = "Paused";
 "output.pcmOnlyDoPSelectsItsCarrier" = "PCM only. DoP selects its carrier rate automatically.";
@@ -673,6 +677,8 @@
 "output.preparing" = "Preparing";
 "output.previousDevice" = "Previous device";
 "output.processing" = "Processing";
+"output.rateUnconfirmed" = "Couldn’t confirm that the source and device sample rates match.";
+"output.readingFormats" = "Checking the physical and virtual formats and exclusive access.";
 "output.readingTheSourceAndSupportedDevice" = "Reading the source and supported device formats…";
 "output.readyForDoP" = "Ready for DoP";
 "output.readyForPCM" = "Ready for PCM";
@@ -681,32 +687,32 @@
 "output.reconnectTheOriginalNASShareFirst" = "Reconnect the original NAS share first.";
 "output.removeYourHeadphonesAndTurnThe" = "Remove your headphones and turn the DAC or amplifier down to minimum before playing.";
 "output.resampled" = "Resampled";
+"output.resampledFromTo" = "Resampled from %1$@ to %2$@.";
 "output.restore" = "Restore %1$@";
 "output.retrying" = "Retrying";
 "output.sampleRateMatched" = "Sample rate matched";
-"output.sampleRateMatchedAt0DB" = "Sample rate matched at 0 dB gain. Device-side data is unavailable.";
-"output.sampleRateMatchingIsOffAudio" = "Sample rate matching is off. Audio is being resampled.";
+"output.sampleRateMatchedAt0DB" = "Exclusive floating-point PCM at the source rate with 0 dB software gain.";
 "output.searching" = "Searching…";
 "output.selectADoPCapableUSBDevice" = "Select a DoP-capable USB device directly in Audio Output.";
 "output.selectUSBAbove" = "Select a DoP-capable USB device above.";
 "output.selectedUSBDevice" = "Selected USB device";
+"output.sharedOutput" = "Shared output";
 "output.sharedOutputMayIncludeSystemMixing" = "Shared output may include system mixing or volume changes.";
-"output.sharedOutputUsesTheDevicesCurrent" = "Shared output uses the device’s current sample rate.";
 "output.signalPath" = "Signal Path";
-"output.signalPathHelp" = "Tingyu remembers exclusive mode, sample rate matching and software volume for each device. Confirm DSD passthrough again after changing devices.\n\nTingyu processes PCM internally as 32-bit float audio. Exclusive output, matching rates and 0 dB gain alone can’t prove the DAC receives every original bit.\n\nDoP carries DSD in integer frames. Tingyu checks exclusive access, integer format and carrier rate. It can’t read data back from the DAC. The listed rates describe what your Mac can send. Verify DoP support and check the input format on the device. Pause immediately if it continues to show PCM or you hear noise.";
+"output.signalPathHelp" = "“Verified on this Mac” means Tingyu checked exclusive access, sample rate, physical and virtual integer formats, and gain. Tingyu cannot compare the samples received by the DAC bit for bit.\n\n“Original sample rate” means exclusive floating-point PCM at the source rate with 0 dB software gain. “Audio processed” indicates resampling, volume or loudness adjustment, or DSD conversion to PCM. Shared output may include system mixing.\n\nOpen Playback → Playback Diagnostics to compare virtual and physical formats. They can differ, for example 32-bit float and 32-bit integer.\n\nConfirm DoP support again after changing devices. A carrier rate alone cannot confirm DSD playback. Check the input format on the DAC. Pause immediately if it keeps displaying PCM or you hear noise.";
 "output.source" = "Source";
 "output.sourceChanged" = "Switched to %1$@ · Tingyu volume %2$@";
 "output.startPlaybackToSeeTheActual" = "Start playback to see the actual format and sample rate.";
 "output.stopped" = "Stopped";
 "output.stream" = "Stream";
+"output.streamFormat" = "%1$@ · %2$@ · %3$@ ch";
 "output.switchesWhenSupportedRestoresTheRate" = "Switches when supported. Restores the rate on stop.";
-"output.theDeviceCouldntMatchTheSource" = "The device couldn’t match the source rate. Audio is being resampled.";
 "output.theFileChangedRefreshYourLibrary" = "The file changed. Refresh your library.";
 "output.theSelectedDeviceIsDisconnected" = "The selected device is disconnected.";
-"output.tingyuIsAdjustingPCMVolumeWhich" = "Tingyu is adjusting PCM volume, which can change the output samples.";
 "output.tingyuIsMutedDoPRemainsOff" = "Tingyu is muted. DoP remains off.";
 "output.tingyusSavedVolumeForThisDevice" = "Tingyu’s saved volume for this device is higher. Remove your headphones and turn down the amp before restoring it. Playback will stay paused.";
 "output.turnOffPassthroughToPlayAs" = "Turn off passthrough to play as PCM.";
+"output.unknownSourceRate" = "Unknown source rate";
 "output.unmuteBeforeEnablingPassthrough" = "Unmute before enabling passthrough.";
 "output.usbDeviceDisconnectedOrNoCompatible" = "USB device disconnected or no compatible carrier. DoP remains off.";
 "output.volume" = "Volume";
@@ -714,6 +720,7 @@
 "output.volumeIsLowEnable" = "Volume Is Low, Enable";
 "output.volumeIsLowPlay" = "Volume Is Low, Play";
 "output.volumePrompt" = "Which volume should “%1$@” use?";
+"output.volumeReduced" = "Tingyu has reduced the software volume.";
 
 /* player */
 "player.byArtist" = "By Artist";

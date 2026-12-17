@@ -94,7 +94,10 @@ struct RenderOptions {
     var scale: (Track) -> Float = { _ in 1 }
 }
 struct LiveAudio {
-    var bits: UInt32, transport: UInt32, underruns: UInt32, retries: Int
+    enum Mode { case floatPCM, integerPCM, dop }
+    var mode: Mode
+    var output: TYOutputInfo?
+    var transport: UInt32, underruns: UInt32, retries: Int
     var ahead: Double, target: Double, speed: Double, uptime: Double
     var gain: Float
 }
@@ -110,6 +113,20 @@ final class AudioEngine {
     fileprivate var active: PlaySession?
     fileprivate var lastPosition: Double = 0
     var live: LiveAudio? { active?.live }
+    // Only the two visible output panels request a refresh. Serialize HAL
+    // reads with teardown and never carry a result across playback sessions.
+    func refreshOutput(_ completion: @escaping () -> Void) {
+        guard let session = active, !session.readingOutput else { completion(); return }
+        session.readingOutput = true
+        control.async { [self] in
+            let info = tyReadOutput(session.output)
+            DispatchQueue.main.async {
+                session.readingOutput = false
+                if self.active === session { session.outputInfo = info }
+                completion()
+            }
+        }
+    }
     var nextTrack: (() -> Track?)?
     var onTransition: ((Track) -> Void)?
     var onBuffering: ((Bool) -> Void)?
@@ -177,9 +194,13 @@ private final class PlaySession {
     private var retries = 0, speed = 0.0
     private let launched = ProcessInfo.processInfo.systemUptime
     private var currentGain: Float = 1
+    // Main thread, just like the playback timeline.
+    var readingOutput = false
+    var outputInfo: TYOutputInfo?
     var live: LiveAudio {
         let ahead = max(0, Double(tySubmitted(output)) - Double(tyPlayed(output))) / max(1, clockRate)
-        return LiveAudio(bits: tyOutputBits(output), transport: tyTransport(output), underruns: tyUnderruns(output),
+        return LiveAudio(mode: direct ? .dop : options.integer ? .integerPCM : .floatPCM, output: outputInfo,
+                         transport: tyTransport(output), underruns: tyUnderruns(output),
                          retries: retries, ahead: ahead, target: targetSeconds, speed: speed,
                          uptime: ProcessInfo.processInfo.systemUptime - launched, gain: currentGain)
     }

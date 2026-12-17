@@ -147,6 +147,13 @@ func checkStall(detach: Bool) {
             ended = true
         })
     waitUntil("held output") { started }
+    precondition(engine.live?.mode == .dop && engine.live?.output == nil)
+    var refreshed = false
+    engine.refreshOutput {
+        precondition(Thread.isMainThread && engine.live?.output?.carrierVerified == true)
+        refreshed = true
+    }
+    waitUntil("host readback") { refreshed }
     fakeAdvance(149)
     precondition(abs(engine.position - 252 / 176400.0) < 1e-8)
     engine.volume = 0.8
@@ -154,7 +161,13 @@ func checkStall(detach: Bool) {
         fakeDisconnect()
         waitUntil("lost route") { ended }
     } else {
+        refreshed = false
+        engine.refreshOutput {
+            precondition(engine.live == nil)
+            refreshed = true
+        }
         engine.stop()
+        waitUntil("discard stale readback") { refreshed }
     }
     let stats = finish()
     assertNoPCM(stats)

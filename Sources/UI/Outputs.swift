@@ -34,8 +34,8 @@ extension Player {
     }
 
     #if DEBUG
-        func testOutputPanel(_ device: OutputDevice) -> NSViewController {
-            let panel = OutputPanel(player: self)
+        func testOutputPanel(_ device: OutputDevice, live: LiveAudio? = nil) -> NSViewController {
+            let panel = OutputPanel(player: self, preview: live)
             panel.loadTestDevice(device)
             return panel
         }
@@ -69,6 +69,7 @@ private final class OutputToggle: NSButton {
 
 private final class OutputPanel: NSViewController, NSMenuDelegate {
     private weak var player: Player?
+    private let preview: LiveAudio?
     private let surface = Surface(frame: R(x: 0, y: 0, width: 420, height: 532))
     private let picker = NSPopUpButton(frame: R(x: 130, y: 54, width: 272, height: 28), pullsDown: false)
     private let exclusive = OutputToggle(), match = OutputToggle(), dop = OutputToggle()
@@ -77,8 +78,9 @@ private final class OutputPanel: NSViewController, NSMenuDelegate {
     private var devices = [OutputDevice]()
     private var defaultID = ""
 
-    init(player: Player) {
+    init(player: Player, preview: LiveAudio? = nil) {
         self.player = player
+        self.preview = preview
         super.init(nibName: nil, bundle: nil)
     }
     required init?(coder: NSCoder) { nil }
@@ -168,6 +170,7 @@ private final class OutputPanel: NSViewController, NSMenuDelegate {
     private func refresh() {
         guard !updating, !tracking else { return }
         updating = true
+        player?.engine.refreshOutput { [weak self] in self?.surface.needsDisplay = true }
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
             let current = AudioEngine.devices()
             let uid = AudioEngine.defaultUID()
@@ -342,7 +345,7 @@ private final class OutputPanel: NSViewController, NSMenuDelegate {
     private func draw(_ view: Surface) {
         guard let player else { return }
         let selected = device(player.prefs.uid)
-        let path = OutputPath(player, selected: selected, unavailable: ready && selected == nil,
+        let path = OutputPath(player, live: preview ?? player.engine.live, selected: selected, unavailable: ready && selected == nil,
                               pausedForChange: pausedForChange)
         let w = view.bounds.width
         (dark ? rgb(0x262629, 0.86) : rgb(0xF9F9FB, 0.80)).setFill()
@@ -367,7 +370,7 @@ private final class OutputPanel: NSViewController, NSMenuDelegate {
         let rows = [
             ("music.note", L("output.source"), path.source),
             ("waveform.path", L("output.processing"), path.processing),
-            (path.direct ? "lock.fill" : "speaker.wave.2", L("output.volume"), path.level),
+            (path.bypass ? "lock.fill" : "speaker.wave.2", L("output.volume"), path.level),
             ("arrow.up.arrow.down", L("output.stream"), path.stream),
             ("hifispeaker", path.active ? L("output.outputDevice") : L("output.device"), path.device)
         ]
@@ -377,12 +380,24 @@ private final class OutputPanel: NSViewController, NSMenuDelegate {
                 box(R(x: 31.5, y: y + 11, width: 1, height: 13), 0, edge)
             }
             icon(row.0, R(x: 21, y: y - 11, width: 22, height: 22), 13, tint)
-            label(row.1, R(x: 52, y: y - 12, width: 89, height: 24), 12, pale)
+            let captionWidth = min(89, width(row.1, 12) + 1)
+            label(row.1, R(x: 52, y: y - 12, width: captionWidth, height: 24), 12, pale)
             let color = path.active && (i == 1 || i == 3) ? linkBlue : ink
-            label(row.2, R(x: 144, y: y - 12, width: w - 165, height: 24), 12.5, color, .medium, .right)
+            let valueX = 52 + captionWidth + 10
+            label(row.2, R(x: valueX, y: y - 12, width: w - valueX - 21, height: 24), 12.5, color, .medium, .right)
+        }
+        let status = path.verification.label
+        let color: Color
+        switch path.verification {
+        case .verified: color = dark ? rgb(0x67D99A) : rgb(0x13733C)
+        case .originalRate: color = linkBlue
+        case .processed: color = dark ? rgb(0xFFB55C) : rgb(0xA54F00)
+        default: color = pale
         }
         label("Bit-Perfect", R(x: 21, y: 455, width: 105, height: 23), 12, ink, .semibold)
-        label(path.verification, R(x: 128, y: 455, width: w - 149, height: 23), 12, ink, .medium, .right)
+        let statusWidth = width(status, 12, .semibold)
+        box(R(x: w - 35 - statusWidth, y: 463, width: 7, height: 7), 3.5, color)
+        label(status, R(x: 128, y: 455, width: w - 149, height: 23), 12, color, .semibold, .right)
         let paragraph = NSMutableParagraphStyle()
         paragraph.lineBreakMode = .byWordWrapping
         (path.note as NSString).draw(

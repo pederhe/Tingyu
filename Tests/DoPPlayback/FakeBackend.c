@@ -194,6 +194,12 @@ void tyReadClose(TYPCM *d) { free(d); }
 
 void tyBuffer(TYAudio *s,double seconds,uint32_t mib) {}
 uint32_t tyOutputBits(TYAudio *s) {return 32;}
+TYOutputInfo tyReadOutput(TYAudio *s) {
+    Stats state=fakeStats();
+    if (!state.started || state.cancelled) return (TYOutputInfo){0};
+    TYStreamFormat format={state.rate,32,2,false};
+    return (TYOutputInfo){format,format,true,true,state.opened!=0};
+}
 uint32_t tyUnderruns(TYAudio *s) {return 0;}
 uint32_t tyTransport(TYAudio *s) {return 0;}
 int tyOpenInteger(TYAudio *s,uint32_t d,const char *uid,double rate,uint32_t bits) {

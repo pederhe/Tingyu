@@ -23,6 +23,18 @@ void tyBuffer(TYAudio *s, double seconds, uint32_t mib);
 uint32_t tyUnderruns(TYAudio *s);
 uint32_t tyOutputBits(TYAudio *s);
 uint32_t tyTransport(TYAudio *s);
+// Read-only snapshot of the running session, on the device control queue.
+// A zero bit depth means that stream's PCM format could not be determined.
+typedef struct {
+    double rate;
+    uint32_t bits, channels;
+    bool floating;
+} TYStreamFormat;
+typedef struct {
+    TYStreamFormat physical, virtualFormat;
+    bool hogKnown, exclusive, carrierVerified;
+} TYOutputInfo;
+TYOutputInfo tyReadOutput(TYAudio *s);
 void tyNetwork(TYAudio *s, bool network);
 bool tyStarved(TYAudio *s);
 void tyDestroy(TYAudio *s);
