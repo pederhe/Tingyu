@@ -50,7 +50,7 @@ extension Player {
         }
         save()
         redraw()
-        message(prefs.shuffle ? "已打乱待播歌曲，可在队列查看" : "已恢复待播顺序", seconds: 1.8)
+        message(prefs.shuffle ? L("queue.upcomingTracksShuffledSeePlayQueue") : L("queue.upcomingTracksRestoredToTheirOriginal"), seconds: 1.8)
     }
     // Prepare a loop before the gapless reader asks for the next item.
     func roundOrder() -> [Int] {
@@ -104,23 +104,23 @@ extension Player {
         let n = section - 8
         let playlist = prefs.lists.indices.contains(n) && prefs.lists[n].rule == nil
         if items.count > 1 {
-            menu.option("播放所选 \(items.count) 首") { self.play(items, 0) }
-            menu.option("接下来播放所选") { self.enqueue(items, next: true) }
-            menu.option("所选加入队列") { self.enqueue(items) }
-            menu.sub("所选加入歌单", playlistMenu(items))
-            menu.option("分析与版本对比…") { self.measurements(items) }
-            menu.option("批量编辑资料…") { self.editTags(items) }
-            menu.option("喜欢所选") { self.prefs.liked.formUnion(items.map(\.id)); self.save(); self.recompute() }
-            menu.option("取消所选喜欢") { self.prefs.liked.subtract(items.map(\.id)); self.save(); self.recompute() }
-            menu.option("导出所选歌曲列表…") { self.exportM3U(items, "所选歌曲") }
+            menu.option(L("queue.playSelection", items.count)) { self.play(items, 0) }
+            menu.option(L("queue.playSelectionNext")) { self.enqueue(items, next: true) }
+            menu.option(L("queue.addSelectionToQueue")) { self.enqueue(items) }
+            menu.sub(L("queue.addSelectionToPlaylist"), playlistMenu(items))
+            menu.option(L("albums.analyzeAndCompareEditions")) { self.measurements(items) }
+            menu.option(L("queue.batchEditInfo")) { self.editTags(items) }
+            menu.option(L("queue.favoriteSelection")) { self.prefs.liked.formUnion(items.map(\.id)); self.save(); self.recompute() }
+            menu.option(L("queue.removeSelectionFromFavorites")) { self.prefs.liked.subtract(items.map(\.id)); self.save(); self.recompute() }
+            menu.option(L("queue.exportSelectionAsPlaylist")) { self.exportM3U(items, L("queue.selectedSongs")) }
             if section == 7 {
-                menu.option("移出所选（保留当前）") {
+                menu.option(L("queue.removeSelectionExceptCurrentTrack")) {
                     guard self.prefs.queue == songs.map(\.id) else { return }
                     self.applyOrder(songs.indices.filter { $0 == self.cursor || !rows.contains($0) })
                 }
             } else if playlist {
                 let old = prefs.lists[n].ids, removed = Set(items.map(\.id))
-                menu.option("从歌单移出所选") {
+                menu.option(L("queue.removeSelectionFromPlaylist")) {
                     guard self.prefs.lists.indices.contains(n), old == self.prefs.lists[n].ids else { return }
                     self.prefs.lists[n].ids.removeAll { removed.contains($0) }
                     self.save()
@@ -130,14 +130,14 @@ extension Player {
             menu.sep()
         }
         if section == 7 || playlist {
-            menu.option("拖动排序…") { self.reorder(playlist ? n : nil, selection: rows) }
-            if section == 7 { menu.option("清空队列…") { self.clearQueue() } }
+            menu.option(L("queue.dragToReorder")) { self.reorder(playlist ? n : nil, selection: rows) }
+            if section == 7 { menu.option(L("menu.clearQueue")) { self.clearQueue() } }
             menu.sep()
         }
     }
 
     func clearQueue() {
-        guard !queue.isEmpty, confirm("清空播放队列？", "将停止当前播放，保留歌单和曲库。", "清空") else { return }
+        guard !queue.isEmpty, confirm(L("queue.clearThePlayQueue"), L("queue.thisStopsPlaybackYourPlaylistsAnd"), L("queue.clear")) else { return }
         pause()
         now = nil
         cursor = 0
@@ -153,12 +153,12 @@ extension Player {
     }
 
     func reorder(_ n: Int?, selection: IndexSet = []) {
-        let name = n.map { prefs.lists[$0].name } ?? "播放队列"
+        let name = n.map { prefs.lists[$0].name } ?? L("player.playQueue")
         let ids = n.map { prefs.lists[$0].ids } ?? prefs.queue
         let songs = n == nil ? queue : ids.compactMap { catalog.byID[$0] }
         guard !songs.isEmpty else { return }
         let list = orderTable(songs)
-        guard list.show(name, "按住 ⌘ 或 ⇧ 多选，拖到目标行。离线未匹配的条目留在原位。", ["应用排序"], initial: selection) == 0 else { return }
+        guard list.show(name, L("queue.holdOrToSelectMultipleRows"), [L("queue.applyOrder")], initial: selection) == 0 else { return }
         if let n {
             guard prefs.lists.indices.contains(n), prefs.lists[n].ids == ids else { return }
             let visible = Set(songs.map(\.id))
@@ -203,15 +203,15 @@ enum M3U {
 
 extension Player {
     func exportM3U(_ items: [Track], _ name: String) {
-        guard !items.isEmpty else { message("没有可导出的歌曲"); return }
+        guard !items.isEmpty else { message(L("queue.noTracksToExport")); return }
         let panel = NSSavePanel()
         panel.nameFieldStringValue = name + ".m3u8"
         panel.allowedContentTypes = ["m3u8","m3u"].compactMap { UTType(filenameExtension: $0) }
         guard panel.runModal() == .OK, let url = panel.url else { return }
         do {
             try M3U.write(items).write(to: url, atomically: true, encoding: .utf8)
-            message("已导出 \(items.count) 首的播放列表")
-        } catch { message("无法导出播放列表") }
+            message(L("queue.playlistExportedTracks", items.count))
+        } catch { message(L("queue.couldntExportThePlaylist")) }
     }
     func importM3U() {
         let panel = NSOpenPanel()
@@ -224,14 +224,14 @@ extension Player {
         DispatchQueue.global(qos: .userInitiated).async {
             let limit = 16 * 1024 * 1024
             guard let file = try? FileHandle(forReadingFrom: url) else {
-                DispatchQueue.main.async { self.message("无法打开歌单") }
+                DispatchQueue.main.async { self.message(L("queue.couldntOpenThePlaylist")) }
                 return
             }
             defer { try? file.close() }
             guard let data = try? file.read(upToCount: limit+1), data.count <= limit,
                 let text = String(data: data, encoding: .utf8) ?? String(data: data, encoding: .isoLatin1)
             else {
-                DispatchQueue.main.async { self.message("无法读取歌单，请使用 UTF-8 编码，大小不超过 16 MiB") }
+                DispatchQueue.main.async { self.message(L("queue.cantReadThisPlaylistUseUTF")) }
                 return
             }
             let (ids, skipped) = M3U.parse(text, relativeTo: url.deletingLastPathComponent(), lookup: index)
@@ -239,14 +239,14 @@ extension Player {
         }
     }
     private func addPlaylist(_ url: URL, _ ids: [String], _ skipped: Int) {
-        guard !ids.isEmpty else { message("未匹配到歌曲，请先添加音乐来源"); return }
+        guard !ids.isEmpty else { message(L("queue.noMatchesAddYourMusicSources")); return }
         let base = String(url.deletingPathExtension().lastPathComponent.prefix(70))
         var name = base, n = 1
         while prefs.lists.contains(where: { $0.name == name }) { n += 1; name = base + " \(n)" }
         prefs.lists.append(ListInfo(name: name, ids: ids))
         save()
         navigate(prefs.lists.count + 7)
-        message("已导入 \(ids.count) 首 · 跳过 \(skipped) 个未匹配条目")
+        message(L("queue.importSummary", ids.count, skipped))
     }
 }
 
@@ -279,7 +279,7 @@ extension Player {
                 return
             }
             guard self.selected.map(\.id) == original, selected.isSubset(of: IndexSet(integersIn: range)) else {
-                self.message("请在同一张碟内拖动歌曲"); return
+                self.message(L("queue.dragTracksWithinTheSameDisc")); return
             }
             let order = ReviewTable.move(selected, in: Array(items.indices), to: target + range.lowerBound).0
             guard order != Array(items.indices) else { return }

@@ -1,4 +1,16 @@
-# 社区行为准则
+# Code of conduct
+
+[简体中文](#社区行为准则)
+
+These guidelines apply to issues, pull requests, reviews and other project discussions.
+
+- Respect different languages, experience levels, devices and listening habits. Discuss specific behavior or technical choices and give reasons others can verify.
+- Respect privacy and licensing. Get permission before sharing anyone else’s personal information, conversations, recordings, screenshots or device logs.
+- Harassment, discrimination, threats, personal attacks, spam and pressure to perform unsafe actions are unacceptable.
+
+Report misconduct through GitHub or a private channel provided by the maintainers. Share only the links and context necessary to review the report. Maintainers may issue reminders, hide content, restrict interactions or remove repeat offenders. See the [security policy](SECURITY.md) for vulnerabilities.
+
+## 社区行为准则
 
 本准则适用于听屿的 Issue、Pull Request、代码评审与其他项目讨论。
 

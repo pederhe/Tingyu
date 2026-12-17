@@ -1,7 +1,18 @@
-# 更新记录
+# Changelog · 更新记录
 
-## 未发布
+## 2.2.0
 
+- Choose English or Simplified Chinese in the app menu. Unsupported languages default to English.
+- Added an English home page, quick start, developer guide and translation guide. The Chinese README and user guide are still available.
+- Adjusted the playback bar, signal path, sorting controls and editors to accommodate longer labels.
+- New libraries start on the system audio output. Existing device preferences are preserved. Debug and test builds have separate data directories.
+- Added verified FFmpeg builds, off-screen tests, offline checks, a source manifest and contribution templates.
+
+### 简体中文
+
+- 新增英文界面，支持跟随系统或在应用菜单中选择简体中文和英文。未支持的语言使用英文。
+- 英文 README 作为项目首页，保留中文版和中文使用指南，新增英文快速入门。
+- 调整播放栏、信号路径、排序、资料编辑和智能歌单窗口，适应不同长度的文案。
 - 首次启动使用系统默认输出，保留已有配置中的设备选择。调试版与测试版默认使用各自的数据目录。
 - 分离播放器、离屏测试和构建产物。构建时从校验过的 FFmpeg 源码生成两个辅助程序。
 - 增加离线测试入口、公开文件清单、源码导出检查及 GitHub 协作模板。

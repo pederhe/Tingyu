@@ -22,13 +22,13 @@ final class ExtraDecoder {
         guard Self.accepts(path), path.hasPrefix("/"), offset.isFinite, offset >= 0,
             duration.isFinite, duration >= 0, rate.isFinite, rate >= 1, rate <= 1_536_000
         else {
-            throw Self.failure("无法读取歌曲的时间或采样率。")
+            throw Self.failure(L("decoder.cantReadTheTrackDurationOr"))
         }
         let url =
             Bundle.main.url(forAuxiliaryExecutable: "ffmpeg")
             ?? Bundle.main.bundleURL.appendingPathComponent("Contents/Helpers/ffmpeg")
         guard FileManager.default.isExecutableFile(atPath: url.path) else {
-            throw Self.failure("缺少 APE 和 DSD 解码组件，请重新安装完整的应用。")
+            throw Self.failure(L("decoder.theAPEAndDSDDecoderIs"))
         }
 
         // Used only in PCM mode. Direct DSD goes through DoPReader instead.
@@ -45,7 +45,7 @@ final class ExtraDecoder {
         process.standardInput = FileHandle.nullDevice
         process.standardError = FileHandle.nullDevice
         process.standardOutput = pipe
-        do { try process.run() } catch { throw Self.failure("无法启动 APE 和 DSD 解码组件，请检查应用是否完整。") }
+        do { try process.run() } catch { throw Self.failure(L("decoder.cantStartTheAPEAndDSD")) }
     }
 
     private static func seconds(_ value: Double) -> String {
@@ -70,17 +70,17 @@ final class ExtraDecoder {
             if cancelled { return 0 }
             let ready = Darwin.poll(&fd, 1, 100)
             if ready == 0 || (ready < 0 && errno == EINTR) { continue }
-            guard ready > 0 else { throw Self.failure("无法读取解码器输出。") }
+            guard ready > 0 else { throw Self.failure(L("decoder.cantReadTheDecoderOutput")) }
             let count = Darwin.read(fd.fd, out.advanced(by: filled), bytes - filled)
             if count < 0 && (errno == EINTR || errno == EAGAIN) { continue }
-            guard count >= 0 else { throw Self.failure("音频解码中断，请检查文件或网络连接。") }
+            guard count >= 0 else { throw Self.failure(L("decoder.decodingStoppedCheckTheFileOr")) }
             if count == 0 {
                 finished = true
                 if cancelled { return 0 }
                 process.waitUntilExit()
                 if cancelled { return 0 }
                 guard process.terminationStatus == 0, filled % stride == 0 else {
-                    throw Self.failure("歌曲解码失败，请检查文件格式和 NAS 连接。")
+                    throw Self.failure(L("decoder.cantDecodeTheTrackCheckIts"))
                 }
                 break
             }

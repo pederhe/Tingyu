@@ -1,0 +1,6 @@
+"CFBundleDisplayName" = "听屿";
+"CFBundleName" = "听屿";
+"Music File" = "音乐文件";
+"NSLocalNetworkUsageDescription" = "用于连接你选择的局域网音乐目录。";
+"NSNetworkVolumesUsageDescription" = "读取你选择的共享音乐目录，索引保存在本机。";
+"NSRemovableVolumesUsageDescription" = "读取你选择的音乐文件。";

@@ -104,12 +104,12 @@ private enum BackupError: LocalizedError {
     case invalid, size, cover, busy, unavailable, rollback
     var errorDescription: String? {
         switch self {
-        case .invalid: return "备份格式不兼容、内容损坏或校验失败。"
-        case .size: return "备份超过上限。单份最多 128 MiB，曲库资料最多 96 MiB，封面最多 4 MiB，单份图册资料最多 32 MiB。"
-        case .cover: return "专辑封面、图册或艺人照片缺失、已损坏或无法保存，请检查图片后重试。"
-        case .busy: return "请等曲库刷新完成，并在暂停播放后还原。"
-        case .rollback: return "未能完整写回原设置。请检查磁盘空间或权限，再使用还原前的回滚副本。"
-        case .unavailable: return "无法读取文件，请选择可用的本地备份文件。"
+        case .invalid: return L("backup.unsupportedDamagedOrInvalidBackup")
+        case .size: return L("backup.theBackupExceedsALimitMaximum")
+        case .cover: return L("backup.aCoverBookletOrArtistPhoto")
+        case .busy: return L("backup.waitForTheLibraryRefreshTo")
+        case .rollback: return L("backup.couldntRestoreAllPreviousSettingsCheck")
+        case .unavailable: return L("backup.cantReadTheFileChooseAn")
         }
     }
 }
@@ -274,7 +274,7 @@ extension Player {
     private func backupFailure(_ error: Error) {
         let alert = NSAlert()
         alert.alertStyle = .warning
-        alert.messageText = "曲库操作未完成"
+        alert.messageText = L("backup.libraryOperationIncomplete")
         alert.informativeText = error.localizedDescription
         alert.runModal()
     }
@@ -308,16 +308,16 @@ extension Player {
         let stamp = DateFormatter()
         stamp.locale = Locale(identifier: "en_US_POSIX")
         stamp.dateFormat = "yyyy-MM-dd HH.mm.ss"
-        panel.nameFieldStringValue = "听屿曲库-\(stamp.string(from: Date())).\(LibraryBackup.suffix)"
-        panel.message = "保存歌单、收藏、历史、播放次数、隐藏项、专辑与艺人分组、图片、修正、评分、图册和分析结果。备份含歌曲与来源路径，请妥善保管。还原需听屿 2.1 或更高版本。不含音乐和音频设备设置。"
-        panel.prompt = "备份"
+        panel.nameFieldStringValue = L("backup.archiveName", stamp.string(from: Date()), LibraryBackup.suffix)
+        panel.message = L("backup.savePlaylistsFavoritesHistoryPlayCounts")
+        panel.prompt = L("backup.backUp")
         panel.beginSheetModal(for: window) { [weak self] choice in
             guard let self, choice == .OK, let url = panel.url else { return }
             let snapshot = self.backupSnapshot
-            self.backupTask("正在备份曲库…") {
+            self.backupTask(L("backup.backingUpLibrary")) {
                 try LibraryBackup.write(snapshot, to: url)
             } done: {
-                self.message("曲库备份已保存 · \(snapshot.lists.count) 个歌单 · \(snapshot.liked.count) 首喜欢")
+                self.message(L("backup.saved", snapshot.lists.count, snapshot.liked.count))
             }
         }
     }
@@ -329,13 +329,13 @@ extension Player {
         panel.allowedContentTypes = [LibraryBackup.type]
         panel.canChooseDirectories = false
         panel.allowsMultipleSelection = false
-        panel.prompt = "检查备份"
-        panel.message = "选择听屿曲库备份。核对内容并确认后才会还原。"
+        panel.prompt = L("backup.checkBackup")
+        panel.message = L("backup.chooseATingyuBackupReviewIts")
         panel.beginSheetModal(for: window) { [weak self] choice in
             guard let self, choice == .OK, let url = panel.url else { return }
             let tracks = self.library.indexedTracks
             let artwork = self.backupSnapshot.artworkKeys
-            self.backupTask("正在校验备份与图片…") {
+            self.backupTask(L("backup.verifyingBackupAndImages")) {
                 let backup = try LibraryBackup(url)
                 return (backup, backup.snapshot.missingCount(in: tracks), LibraryBackup.unavailableArtwork(artwork))
             } done: { backup, unresolved, unavailable in
@@ -349,25 +349,19 @@ extension Player {
         let incoming = backup.snapshot
         let alert = NSAlert()
         alert.alertStyle = .warning
-        alert.messageText = "还原 \(incoming.created.formatted(date: .numeric, time: .shortened)) 的曲库？"
+        alert.messageText = L("backup.restoreTheLibraryFrom", incoming.created.formatted(date: .numeric, time: .shortened))
         let extra: String
         if let artists = incoming.artistRules, let counts = incoming.playCounts {
-            extra = "同时替换本机艺人分组、照片和播放次数。备份含 \(Set(artists.photos.values).count) 张艺人照片、\(counts.count) 首曲目的播放次数。"
+            extra = L("backup.artistGroupsPhotosAndPlayCounts", Set(artists.photos.values).count, counts.count)
         } else {
-            extra = "这是听屿 1.6 备份。本机的艺人分组、照片和播放次数将保留。"
+            extra = L("backup.thisTingyu16BackupWill")
         }
-        alert.informativeText = """
-            备份含 \(incoming.lists.count) 个歌单、\(incoming.liked.count) 首喜欢、\(incoming.hidden.count) 首隐藏曲目和 \(Set(incoming.organization.covers.values).count) 张自选封面。
-
-            将先创建回滚副本，再替换歌单、喜欢、历史、隐藏项、专辑整理与封面。\(extra)
-
-            保留本机来源和输出设置，不会连接备份中的路径。\(missingCount > 0 ? "\(missingCount) 首曲目待匹配，按 ⌘O 重新添加原路径即可。" : "歌曲引用均已匹配。")
-            """
+        alert.informativeText = L("backup.restoreSummary", incoming.lists.count, incoming.liked.count, incoming.hidden.count, Set(incoming.organization.covers.values).count, extra, missingCount > 0 ? L("backup.unmatchedTracksPressOTo", missingCount) : L("backup.allTracksMatched"))
         if let collection = incoming.collection {
-            alert.informativeText += "\n\n同时替换本地修正、评分、收藏、听歌日期、分析结果和图册（\(collection.edits.count) 首修正、\(collection.booklets.count) 本图册）。"
+            alert.informativeText += L("backup.restoreDetails", collection.edits.count, collection.booklets.count)
         }
         if !unavailable.isEmpty {
-            alert.informativeText += "\n\n本机有 \(unavailable.count) 份封面、照片或图册资料缺失或损坏。继续还原时，回滚副本将略过这些图片。"
+            alert.informativeText += L("backup.missingArt", unavailable.count)
         }
         if !incoming.roots.isEmpty {
             let scroll = NSScrollView(frame: R(x: 0, y: 0, width: 344, height: 82))
@@ -379,19 +373,19 @@ extension Player {
             paths.isVerticallyResizable = true
             paths.isAutomaticLinkDetectionEnabled = false
             paths.font = .systemFont(ofSize: 11.5)
-            paths.string = "备份中的来源（仅供参考）\n" + incoming.roots.joined(separator: "\n")
+            paths.string = L("backup.sourcesInTheBackupForReference") + incoming.roots.joined(separator: "\n")
             scroll.documentView = paths
             alert.accessoryView = scroll
         }
-        alert.addButton(withTitle: "取消").keyEquivalent = "\r"
-        alert.addButton(withTitle: "备份当前资料并还原").hasDestructiveAction = true
+        alert.addButton(withTitle: L("action.cancel")).keyEquivalent = "\r"
+        alert.addButton(withTitle: L("backup.backUpAndRestore")).hasDestructiveAction = true
         guard alert.runModal() == .alertSecondButtonReturn else { return }
         guard !playing, !library.scanning else { backupFailure(BackupError.busy); return }
         var previous = backupSnapshot
         previous.omitUnavailable(unavailable)
         let folder = homeDir.appendingPathComponent("Backups", isDirectory: true)
-        let rollback = folder.appendingPathComponent("还原前-\(UUID().uuidString).\(LibraryBackup.suffix)")
-        backupTask("正在保存回滚副本和图片…") {
+        let rollback = folder.appendingPathComponent(L("backup.rollbackName", UUID().uuidString, LibraryBackup.suffix))
+        backupTask(L("backup.savingRollbackCopyAndImages")) {
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
             try LibraryBackup.write(previous, to: rollback)
             return try backup.stage()
@@ -406,21 +400,21 @@ extension Player {
                 }
                 let failure = NSAlert()
                 failure.alertStyle = .warning
-                failure.messageText = "还原未完成"
-                failure.informativeText = error.localizedDescription + "\n\n原有曲库资料已备份到听屿的 Backups 文件夹。"
-                failure.addButton(withTitle: "关闭")
-                failure.addButton(withTitle: "在访达中显示副本")
+                failure.messageText = L("backup.restoreIncomplete")
+                failure.informativeText = error.localizedDescription + L("backup.thePreviousLibraryWasSavedIn")
+                failure.addButton(withTitle: L("action.close"))
+                failure.addButton(withTitle: L("backup.showCopyInFinder"))
                 if failure.runModal() == .alertSecondButtonReturn {
                     NSWorkspace.shared.activateFileViewerSelecting([rollback])
                 }
                 return
             }
             let receipt = NSAlert()
-            receipt.messageText = "已还原曲库"
-            receipt.informativeText = (missingCount > 0 ? "\(missingCount) 首曲目暂未匹配。请按 ⌘O 添加原音乐目录。\n\n" : "")
-                + "还原前的副本保存在本机听屿的 Backups 文件夹，可通过「还原曲库」重新载入。"
-            receipt.addButton(withTitle: "完成")
-            receipt.addButton(withTitle: "在访达中显示副本")
+            receipt.messageText = L("backup.libraryRestored")
+            receipt.informativeText = (missingCount > 0 ? L("backup.unmatchedTracksPressOToLabel", missingCount) : "")
+                + L("backup.theRollbackCopyIsInTingyus")
+            receipt.addButton(withTitle: L("backup.done"))
+            receipt.addButton(withTitle: L("backup.showCopyInFinder"))
             if receipt.runModal() == .alertSecondButtonReturn {
                 NSWorkspace.shared.activateFileViewerSelecting([rollback])
             }

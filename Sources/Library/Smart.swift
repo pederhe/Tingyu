@@ -5,20 +5,20 @@ enum Fidelity: String, Codable, CaseIterable {
     case any, cd, hiRes, pcm96, pcm192, dsd, dsd64, dsd128, dsd256, flac, wav, alac, aiff, ape
     var label: String {
         switch self {
-        case .any: return "全部音质"
-        case .cd: return "CD 规格 · 16 bit / 44.1 kHz"
-        case .hiRes: return "高解析 PCM · ≥ 24 bit / ≥ 88.2 kHz"
+        case .any: return L("smart.allFormats")
+        case .cd: return L("smart.cdSpecification")
+        case .hiRes: return L("smart.hiResSpecification")
         case .pcm96: return "PCM · 24 bit / 96 kHz"
         case .pcm192: return "PCM · 24 bit / 192 kHz"
-        case .dsd: return "全部 DSD"
+        case .dsd: return L("smart.allDSD")
         default: return rawValue.uppercased()
         }
     }
     var short: String {
         switch self {
-        case .any: return "音质"
-        case .cd: return "CD 规格"
-        case .hiRes: return "高解析"
+        case .any: return L("smart.quality")
+        case .cd: return L("smart.cdQuality")
+        case .hiRes: return L("smart.hiRes")
         case .pcm96: return "24/96"
         case .pcm192: return "24/192"
         case .dsd: return "DSD"
@@ -47,7 +47,7 @@ struct SmartFilters: Codable, Equatable {
     var exclude = "", tag = "", genre = "", language = ""
     var rating = 0, albumRating = 0, since = 0, until = 0, plays = 0, lastDays = 0
     var limit = 0, sort = 0
-    static let sorting = ["曲库顺序","最近添加","播放次数最多","近 30 天播放最多","最近播放","评分最高","原发行年最新","版本年份最新","歌曲名称"]
+    static let sorting = [L("smart.libraryOrder"),L("library.recentlyAdded"),L("smart.mostPlayed"),L("smart.mostPlayedIn30Days"),L("player.recentlyPlayed"),L("smart.highestRated"),L("smart.latestOriginalRelease"),L("smart.latestEdition"),L("smart.songTitle")]
     var valid: Bool {
         (0...5).contains(rating) && (0...5).contains(albumRating) && Self.sorting.indices.contains(sort)
             && [since,until].allSatisfy { (0...9999).contains($0) } && (until == 0 || since <= until)
@@ -149,27 +149,27 @@ extension Player {
         }
         if allowSmart {
             menu.sep()
-            menu.option("将当前筛选存为智能歌单…") { self.smartEditor() }
+            menu.option(L("smart.saveCurrentFiltersAsSmartPlaylist")) { self.smartEditor() }
         }
         return menu
     }
     func newPlaylistMenu() {
         let m = NSMenu()
-        m.option("导入 M3U / M3U8…") { self.importM3U() }
-        m.option("新建播放列表…") { self.newList() }
-        m.option("新建智能歌单…") { self.smartEditor() }
+        m.option(L("menu.importM3UM3U8")) { self.importM3U() }
+        m.option(L("menu.newPlaylist")) { self.newList() }
+        m.option(L("menu.newSmartPlaylist")) { self.smartEditor() }
         m.sep()
-        m.option("近 30 天常听前 50…") {
-            self.smartEditor(preset: SmartRule(filters: SmartFilters(limit: 50, sort: 3)), suggested: "近 30 天常听")
+        m.option(L("smart.top50InTheLast30")) {
+            self.smartEditor(preset: SmartRule(filters: SmartFilters(limit: 50, sort: 3)), suggested: L("smart.topTracksIn30Days"))
         }
-        m.option("已收藏的专辑…") {
-            self.smartEditor(preset: SmartRule(filters: SmartFilters(favoriteAlbum: true)), suggested: "收藏专辑")
+        m.option(L("smart.favoriteAlbums")) {
+            self.smartEditor(preset: SmartRule(filters: SmartFilters(favoriteAlbum: true)), suggested: L("booklets.favoriteAlbums"))
         }
-        m.option("最近 30 天添加的音乐…") {
-            self.smartEditor(preset: SmartRule(days: 30), suggested: "最近 30 天")
+        m.option(L("smart.musicAddedInTheLast30")) {
+            self.smartEditor(preset: SmartRule(days: 30), suggested: L("smart.last30Days"))
         }
-        m.option("我喜欢的 DSD…") {
-            self.smartEditor(preset: SmartRule(quality: .dsd, liked: true), suggested: "我喜欢的 DSD")
+        m.option(L("smart.favoriteDSDTracks")) {
+            self.smartEditor(preset: SmartRule(quality: .dsd, liked: true), suggested: L("smart.favoriteDSDTracksLabel"))
         }
         m.show()
     }
@@ -179,28 +179,28 @@ extension Player {
         let previous = index.map { prefs.lists[$0] }
         let rule = previous?.rule ?? preset ?? SmartRule(quality: quality, text: query)
         let alert = NSAlert()
-        alert.messageText = index == nil ? "新建智能歌单" : "编辑智能歌单"
-        alert.informativeText = "留空表示不限。排除词始终生效。播放日期从 2.1 开始记录。"
+        alert.messageText = index == nil ? L("smart.newSmartPlaylist") : L("smart.editSmartPlaylist")
+        alert.informativeText = L("smart.leaveFieldsBlankForNoLimit")
         let f = rule.filters ?? SmartFilters()
-        let view = NSView(frame: R(x: 0, y: 0, width: 586, height: 374))
+        let view = NSView(frame: R(x: 0, y: 0, width: 636, height: 374))
         func row(_ caption: String, _ control: NSControl, _ n: Int) {
             let y = CGFloat(343 - 34 * (n % 11))
-            let x = CGFloat(n / 11 * 297)
+            let x = CGFloat(n / 11 * 322)
             let label = NSTextField(labelWithString: caption)
-            label.frame = R(x: x, y: y + 3, width: 88, height: 21)
+            label.frame = R(x: x, y: y + 3, width: 111, height: 21)
             label.textColor = .secondaryLabelColor
-            control.frame = R(x: x + 90, y: y, width: 193, height: 26)
+            control.frame = R(x: x + 115, y: y, width: 193, height: 26)
             control.setAccessibilityLabel(caption)
             view.addSubview(label)
             view.addSubview(control)
         }
         let name = NSTextField(), words = NSTextField()
-        name.placeholderString = "歌单名称"
+        name.placeholderString = L("smart.playlistName")
         name.stringValue = previous?.name ?? suggested
-        words.placeholderString = "歌名、专辑或艺人，可留空"
+        words.placeholderString = L("smart.songAlbumOrArtistOptional")
         words.stringValue = rule.text
-        row("名称", name, 0)
-        row("关键词", words, 1)
+        row(L("smart.name"), name, 0)
+        row(L("smart.keywords"), words, 1)
         func pop(_ caption: String, _ items: [String], _ value: Int?, _ n: Int) -> NSPopUpButton {
             let button = NSPopUpButton(frame: .zero, pullsDown: false)
             button.addItems(withTitles: items)
@@ -209,16 +209,16 @@ extension Player {
             return button
         }
         let qualities = Fidelity.allCases
-        let source = pop("音质", qualities.map(\.label), qualities.firstIndex(of: rule.quality), 2)
-        let year = pop("发行年代", SmartRule.decades.map { $0 == 0 ? "不限年代" : "\($0)–\($0 + 9) 年" },
+        let source = pop(L("smart.quality"), qualities.map(\.label), qualities.firstIndex(of: rule.quality), 2)
+        let year = pop(L("smart.decade"), SmartRule.decades.map { $0 == 0 ? L("smart.anyDecade") : L("smart.decadeRange", $0, $0 + 9) },
                        SmartRule.decades.firstIndex(of: rule.decade), 3)
-        let added = pop("添加时间", SmartRule.intervals.map { $0 == 0 ? "不限时间" : "最近 \($0) 天" },
+        let added = pop(L("smart.added"), SmartRule.intervals.map { $0 == 0 ? L("smart.anyTime") : ($0 == 1 ? L("smart.oneDay") : L("smart.pastDays", $0)) },
                         SmartRule.intervals.firstIndex(of: rule.days), 4)
-        let heart = NSButton(checkboxWithTitle: "仅限我喜欢的歌曲", target: nil, action: nil)
+        let heart = NSButton(checkboxWithTitle: L("smart.favoritesOnly"), target: nil, action: nil)
         heart.state = rule.liked ? .on : .off
         row("", heart, 8)
-        let any = pop("条件", ["全部满足","任意满足"], f.any ? 1 : 0, 5)
-        let sort = pop("排序", SmartFilters.sorting, f.sort, 6)
+        let any = pop(L("smart.match"), [L("smart.allRules"),L("smart.anyRule")], f.any ? 1 : 0, 5)
+        let sort = pop(L("smart.sortBy"), SmartFilters.sorting, f.sort, 6)
         func input(_ title: String, _ value: String, _ hint: String, _ i: Int) -> NSTextField {
             let field = NSTextField()
             field.placeholderString = hint
@@ -229,26 +229,26 @@ extension Player {
         func number(_ title: String, _ value: Int, _ hint: String, _ i: Int) -> NSTextField {
             input(title, value > 0 || value < 0 ? String(value) : "", hint, i)
         }
-        let limit = number("最多收录", f.limit, "例 50", 7)
-        let favorite = NSButton(checkboxWithTitle: "收藏专辑中的歌曲", target: nil, action: nil)
+        let limit = number(L("smart.limit"), f.limit, L("smart.eg50"), 7)
+        let favorite = NSButton(checkboxWithTitle: L("smart.tracksFromFavoriteAlbums"), target: nil, action: nil)
         favorite.state = f.favoriteAlbum ? .on : .off
         row("", favorite, 9)
-        let never = NSButton(checkboxWithTitle: "从未播放", target: nil, action: nil)
+        let never = NSButton(checkboxWithTitle: L("smart.neverPlayed"), target: nil, action: nil)
         never.state = f.never ? .on : .off
         row("", never, 10)
-        let exclude = input("排除词", f.exclude, "歌名、专辑或艺人", 11)
-        let tag = input("个人标签", f.tag, "例 夜听", 12)
-        let genre = input("流派", f.genre, "例 Jazz", 13)
-        let language = input("语言", f.language, "例 粤语", 14)
-        let rating = number("歌曲最低星", f.rating, "1–5", 15)
-        let albumRating = number("专辑最低星", f.albumRating, "1–5", 16)
-        let since = number("原发行起年", f.since, "例 1980", 17)
-        let until = number("原发行止年", f.until, "例 1989", 18)
-        let plays = number("播放至少", f.plays, "次数", 19)
-        let lastDays = number("最近播放", f.lastDays, "30 天内，-30 天前", 20)
+        let exclude = input(L("smart.exclude"), f.exclude, L("smart.songAlbumOrArtist"), 11)
+        let tag = input(L("collection.tags"), f.tag, L("smart.egLateNight"), 12)
+        let genre = input(L("collection.genre"), f.genre, L("smart.egJazz"), 13)
+        let language = input(L("collection.language"), f.language, L("smart.egEnglish"), 14)
+        let rating = number(L("smart.trackStars"), f.rating, "1–5", 15)
+        let albumRating = number(L("smart.albumStars"), f.albumRating, "1–5", 16)
+        let since = number(L("smart.fromYear"), f.since, L("smart.eg1980"), 17)
+        let until = number(L("smart.toYear"), f.until, L("smart.eg1989"), 18)
+        let plays = number(L("smart.minPlays"), f.plays, L("smart.count"), 19)
+        let lastDays = number(L("player.recentlyPlayed"), f.lastDays, L("smart.within30DaysOr30For"), 20)
         alert.accessoryView = view
-        alert.addButton(withTitle: index == nil ? "创建" : "保存")
-        alert.addButton(withTitle: "取消").keyEquivalent = "\u{1b}"
+        alert.addButton(withTitle: index == nil ? L("smart.create") : L("action.save"))
+        alert.addButton(withTitle: L("action.cancel")).keyEquivalent = "\u{1b}"
         alert.window.initialFirstResponder = name
         while alert.runModal() == .alertFirstButtonReturn {
             let value = name.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -262,13 +262,13 @@ extension Player {
                                    liked: heart.state == .on, days: SmartRule.intervals[added.indexOfSelectedItem],
                                    decade: SmartRule.decades[year.indexOfSelectedItem], filters: advanced)
             if value.isEmpty || value.count > 80 {
-                alert.informativeText = "请填写 1 到 80 个字的歌单名称。"
+                alert.informativeText = L("smart.nameLength")
             } else if !chosen.valid {
-                alert.informativeText = "请检查星级、年份范围和数字，关键词最多 200 个字。"
+                alert.informativeText = L("smart.checkRatingsYearsAndNumbersKeywords")
             } else if prefs.lists.indices.contains(where: {
                 $0 != index && prefs.lists[$0].name.localizedCaseInsensitiveCompare(value) == .orderedSame
             }) {
-                alert.informativeText = "已有同名歌单，请换个名称。"
+                alert.informativeText = L("smart.aPlaylistWithThisNameAlready")
             } else {
                 let entry = ListInfo(name: value, rule: chosen)
                 if let i = index {

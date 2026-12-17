@@ -1215,7 +1215,7 @@ final class Library {
             maintenance.waitingForIdle = false
             if network.protected.contains(path) { maintenance.disconnected(path) }
             offline.formUnion(matching)
-            status = "\(offline.count) 个来源暂不可用"
+            status = L("library.unavailableSources", offline.count)
             changed?()
         }
     }
@@ -1274,21 +1274,21 @@ final class Library {
     }
     // Never switches to another local mountpoint or appends a new source.
     func retryNAS(_ volume: String, _ result: ((String) -> Void)? = nil) {
-        guard !reconnecting else { result?("正在重连 NAS…"); return }
-        guard let share = network.shares[volume] else { result?("请重新选择 NAS 文件夹。"); return }
+        guard !reconnecting else { result?(L("library.reconnectingToNAS")); return }
+        guard let share = network.shares[volume] else { result?(L("library.selectTheNASFolderAgain")); return }
         switch network.state(volume, in: NAS.mounts) {
         case .online:
             let busy = playing || scanning
             maintenance.connected(volume)
             checkMaintenance()
-            result?(busy ? "已连接，空闲时刷新曲库。" : "已连接 " + share.label)
+            result?(busy ? L("library.connectedTingyuWillRefreshTheLibrary") : L("library.connectedTo") + share.label)
             return
         case .conflict, .unknown:
-            result?("挂载位置有冲突或暂不可用，已保留原曲库。")
+            result?(L("library.theMountPointIsUnavailableOr"))
             return
         case .absent: break
         }
-        guard share.scheme == "smb" else { result?("请先在访达连接 " + share.label); return }
+        guard share.scheme == "smb" else { result?(L("library.connectInFinderFirst") + share.label); return }
         reconnecting = true
         maintenance.attempted(volume)
         NAS.connect(share) { [weak self] path in
@@ -1296,12 +1296,12 @@ final class Library {
             self.reconnecting = false
             guard self.network.shares[volume] == share else { return }
             guard path == volume, self.network.state(volume, in: NAS.mounts) == .online else {
-                result?(path == nil ? "请先在访达连接 " + share.label : "挂载位置已变化，已保留原曲库。")
+                result?(path == nil ? L("library.connectInFinderFirst") + share.label : L("library.theMountPointChangedYourLibrary"))
                 return
             }
             self.maintenance.connected(volume)
             self.checkMaintenance()
-            result?("已连接 " + share.label)
+            result?(L("library.connectedTo") + share.label)
         }
     }
     private func saveOptions() {
@@ -1311,7 +1311,7 @@ final class Library {
         storage.async { [weak self] in
             do { try JSONEncoder().encode(value).write(to: url, options: .atomic) } catch {
                 DispatchQueue.main.async {
-                    self?.status = "无法保存曲库设置"
+                    self?.status = L("library.couldntSaveLibrarySettings")
                     self?.changed?()
                 }
             }
@@ -1348,7 +1348,7 @@ final class Library {
                 guard let self, self.revision == generation else { return }
                 self.source = list
                 self.visible()
-                if warning { self.status = "本机曲库索引暂不可用" }
+                if warning { self.status = L("library.localLibraryIndexTemporarilyUnavailable") }
                 self.changed?()
             }
         }
@@ -1376,7 +1376,7 @@ final class Library {
         maintenance.schedule(network.minutes)
         automaticScan = automatic
         scanning = true
-        status = "正在检查音乐来源…"
+        status = L("library.checkingMusicSources")
         let target = roots
         let index = index
         scanID += 1
@@ -1384,7 +1384,7 @@ final class Library {
         let job = ScanJob(index) { [weak self] n, snapshot in
             DispatchQueue.main.async {
                 guard let self, self.scanID == generation, self.active?.stopped == false else { return }
-                self.status = "正在检查 · \(n) 个文件"
+                self.status = L("library.filesChecked", n)
                 if let snapshot {
                     self.source = snapshot
                     self.visible()
@@ -1413,12 +1413,12 @@ final class Library {
                 self.thumbs.clear(job.invalidated)
                 var issues = [String]()
                 if job.stopped {
-                    issues.append(self.maintenance.waitingForIdle ? "播放结束后刷新曲库" : "扫描已停止")
+                    issues.append(self.maintenance.waitingForIdle ? L("library.libraryWillRefreshAfterPlayback") : L("library.scanStopped"))
                 }
-                if !self.offline.isEmpty { issues.append("\(self.offline.count) 个来源暂不可用") }
-                if job.skipped > 0 { issues.append("\(job.skipped) 个文件未识别") }
-                if warning { issues.append("本地索引无法完整保存") }
-                if rows.isEmpty && !target.isEmpty && issues.isEmpty { issues.append("未找到支持的音乐文件") }
+                if !self.offline.isEmpty { issues.append(L("library.unavailableSources", self.offline.count)) }
+                if job.skipped > 0 { issues.append(L("library.unrecognizedFiles", job.skipped)) }
+                if warning { issues.append(L("library.couldntSaveTheEntireLocalIndex")) }
+                if rows.isEmpty && !target.isEmpty && issues.isEmpty { issues.append(L("library.noSupportedMusicFilesFound")) }
                 self.status = issues.joined(separator: " · ")
                 self.changed?()
             }
@@ -1428,7 +1428,7 @@ final class Library {
         guard let active else { return }
         maintenance.waitingForIdle = false
         active.cancel()
-        status = "正在停止扫描…"
+        status = L("library.stoppingScan")
         changed?()
     }
     func remove(_ root: String) {

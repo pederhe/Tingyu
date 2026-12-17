@@ -1,0 +1,53 @@
+# Developing Tingyu
+
+[English home](../README.md) · [中文开发指南](开发指南.md) · [Localization](Localization.md)
+
+## Build
+
+Use Xcode or the Xcode Command Line Tools with a macOS SDK supporting both arm64 and x86_64. Tests and source exports use Python 3.9 or later and the standard library.
+
+| Command | Output |
+| --- | --- |
+| `./build.sh release` | Optimized universal app in `build/听屿.app` |
+| `./build.sh debug` | Native debug app in `build/.debug.noindex/听屿调试.app` |
+| `./build.sh test` | Native optimized app with test entry points in `build/.test.noindex/听屿测试.app` |
+| `./build.sh install` | Installs or updates the app in Applications after checking the existing version and running state |
+
+Use an explicit build mode. On machines with a local `build/.install-to-applications` marker, invoking the script without arguments or a custom `BUILD_DIR` selects installation. Release builds use the existing library. Debug and test builds have separate application identifiers and data folders.
+
+The first build verifies and compiles the [FFmpeg source](../ThirdParty/NOTICE.txt). Supply the original archive with `FFMPEG_ARCHIVE` for an offline build. Downloaded sources and compiled helpers stay under `.build/`. To rebuild the helpers, run `./ThirdParty/build-codecs.sh`.
+
+## Code map
+
+| Directory | Responsibility |
+| --- | --- |
+| [App](../Sources/App) | App lifecycle, language selection, window, media keys, settings |
+| [UI](../Sources/UI) | Native views, menus, controls and output panel |
+| [Library](../Sources/Library) | Scanning, SQLite index, search, SMB, collections, analysis, backups |
+| [Playback](../Sources/Playback) | Queue, playlists and play counts |
+| [Audio](../Sources/Audio) | Core Audio, PCM, DSD, buffering and metering |
+
+Keep file access, user interface work, string lookup and network I/O outside real-time audio callbacks. Use synthetic fixtures for regression tests.
+
+## Check a change
+
+```bash
+./Tests/Localization/run.sh
+./Scripts/test.sh
+python3 Tests/Privacy/test.py
+python3 Scripts/public_source.py
+./Tests/Bench/run.sh
+```
+
+The first four checks work offline. The last command requires a graphical session and builds an app. It uses temporary library data and produces off-screen screenshots under `.build/tests/`. It covers language changes, volume, simulated DoP, backup and restore, and a 50,000-track fixture. Avoid hardware tests unless you intend to use a real audio device.
+
+## Prepare source for sharing
+
+Add reviewed files to the [public manifest](../Scripts/public-files.txt). Use `text` for text, `exec` for executable scripts, or the SHA-256 of an inspected binary asset. Stage only reviewed changes. Check the staged diff, authorship and media metadata.
+
+```bash
+git diff --cached --check
+python3 Scripts/public_source.py --tracked --zip dist/Tingyu-source.zip
+```
+
+The exporter checks the files against the Git index and refuses to overwrite an existing archive. Before distributing binaries, read the [third-party notices](../ThirdParty/NOTICE.txt) and include the corresponding source and licensing materials.

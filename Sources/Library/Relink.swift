@@ -44,12 +44,12 @@ extension RecordShelf {
                 // An already indexed copy must not acquire another version's
                 // history simply because the other source was removed.
                 let fresh = (known[items[0].id]?.registered ?? 0) >= (a.missingSince ?? .infinity)
-                add(items, "文件与音频相同", oldCount[k] == 1 && items.count == 1 && fresh)
+                add(items, L("relink.fileAndAudioMatch"), oldCount[k] == 1 && items.count == 1 && fresh)
             }
             if automatic { continue }
-            if let hash = measurements[id]?.audioHash { add(byAudio[hash], "解码内容相同", false) }
-            add(byName[leaf(id).lowercased()], "文件名与时长", false)
-            add(byTitle[a.title.lowercased()]?.filter { a.artist == $0.artist }, "艺人、歌名与时长", false)
+            if let hash = measurements[id]?.audioHash { add(byAudio[hash], L("relink.decodedAudioMatches"), false) }
+            add(byName[leaf(id).lowercased()], L("relink.filenameAndDuration"), false)
+            add(byTitle[a.title.lowercased()]?.filter { a.artist == $0.artist }, L("relink.artistTitleAndDuration"), false)
         }
         return matches
     }
@@ -129,36 +129,36 @@ extension Player {
         if !candidates.isEmpty { relink(candidates) }
     }
     func reviewLinks() {
-        guard !library.scanning, !playing else { message("请在扫描和播放结束后核对"); return }
+        guard !library.scanning, !playing else { message(L("relink.waitForScanningAndPlaybackTo")); return }
         let matches = prefs.shelf.candidates(library.indexedTracks, automatic: false)
         let missing = Set(prefs.shelf.known.keys).subtracting(library.indexedTracks.map(\.id))
-        if missing.isEmpty { message("所有已登记歌曲都在曲库中"); return }
+        if missing.isEmpty { message(L("relink.allRegisteredTracksAreInThe")); return }
         let none = missing.subtracting(matches.map(\.old)).sorted()
-        let list = ReviewTable([("匹配依据",140),("原路径",307),("现路径",307)], count: matches.count + none.count) { i,j in
-            if i >= matches.count { return ["未找到候选", none[i - matches.count], "—"][j] }
+        let list = ReviewTable([(L("relink.matchBy"),140),(L("relink.oldPath"),307),(L("relink.newPath"),307)], count: matches.count + none.count) { i,j in
+            if i >= matches.count { return [L("relink.noMatch"), none[i - matches.count], "—"][j] }
             let link = matches[i]
             return [link.reason,link.old,link.target.id][j]
         }
-        let action = list.show("迁移核对 · \(missing.count) 首缺失",
-            "对照路径选择匹配项。同一首歌只能选一项。目标已有收藏记录时会跳过，音频文件保持不变。",
-            ["关联所选", "分析未测文件", "手动指定歌曲"])
+        let action = list.show(L("relink.relinkTracksMissing", missing.count),
+            L("relink.compareThePathsAndPickOne"),
+            [L("relink.relinkSelection"), L("relink.analyzeRemaining"), L("relink.chooseManually")])
         if action == 1 { analyze(library.indexedTracks); return }
         if action == 2, let i = list.selection.first {
             let id = i < matches.count ? matches[i].old : none[i-matches.count]
             let items = catalog.byID.entries.sorted { $0.title.localizedStandardCompare($1.title) == .orderedAscending }
-            let picker = ReviewTable([("歌曲",165), ("艺人",100), ("时长",65), ("文件路径",405)], count: items.count) { n,j in
+            let picker = ReviewTable([(L("field.song"),165), (L("field.artist"),100), (L("relink.duration"),65), (L("relink.filePath"),405)], count: items.count) { n,j in
                 let t = items[n]
-                return [t.title,t.artist,clock(t.duration),t.path][j]
+                return [t.title,t.displayArtist,clock(t.duration),t.path][j]
             }
-            guard picker.show("选择迁移目标", id, ["核对"]) == 0, picker.selection.count == 1,
-                  let n = picker.selection.first, confirm("确认两条路径指向同一录音？", id + "\n↓\n" + items[n].id, "关联")
+            guard picker.show(L("relink.chooseDestinationTrack"), id, [L("relink.review")]) == 0, picker.selection.count == 1,
+                  let n = picker.selection.first, confirm(L("relink.doBothPathsPointToThe"), id + "\n↓\n" + items[n].id, L("relink.relink"))
             else { return }
-            relink([LinkCandidate(old: id, target: items[n], reason: "手动确认", verified: false)])
+            relink([LinkCandidate(old: id, target: items[n], reason: L("relink.manualMatch"), verified: false)])
             return
         }
         guard action == 0 else { return }
         let chosen = list.selection.filter { $0 < matches.count }.map { matches[$0] }
-        guard !chosen.isEmpty, confirm("将 \(chosen.count) 首的收藏迁移到所选路径？", "请核对版本。此操作会更新本地曲库引用。", "确认关联") else { return }
+        guard !chosen.isEmpty, confirm(L("relink.moveLibraryRecordsToTheSelected", chosen.count), L("relink.checkTheEditionsThisWillUpdate"), L("relink.confirmRelink")) else { return }
         relink(chosen)
     }
     func relink(_ input: [LinkCandidate]) {
@@ -175,7 +175,7 @@ extension Player {
         }
         let map = Dictionary(links.map { ($0.old,$0.target.id) }, uniquingKeysWith: { a,_ in a })
         guard !links.isEmpty, map.count == links.count, Set(map.values).count == links.count else {
-            message("存在重复选择或目标已有关联，已保留原记录"); return
+            message(L("relink.duplicateSelectionOrExistingLinkOriginal")); return
         }
         var updated = prefs
         updated.current = now?.id ?? prefs.current
@@ -191,8 +191,8 @@ extension Player {
             cursor = min(max(0, prefs.queueCursor ?? 0), max(0,queue.count - 1))
             nextRound = nil
             recompute(index: true)
-            message("已关联 \(links.count) 首 · 保留喜欢、歌单、播放次数与本地资料")
-        } catch { message("关联未完成，请检查曲库设置能否保存") }
+            message(L("relink.complete", links.count))
+        } catch { message(L("relink.couldntFinishRelinkingCheckThatLibrary")) }
     }
 
     func duplicateReport(_ kind: Int) {
@@ -213,7 +213,7 @@ extension Player {
             if kind == 2 && Set(group.map(\.albumID)).count < 2 { return [] }
             return group.count > 1 ? group.sorted { $0.path < $1.path } : []
         }
-        if items.isEmpty { message("暂无匹配项 · 文件与解码指纹仅覆盖已分析的歌曲"); return }
+        if items.isEmpty { message(L("relink.noMatchesYetOnlyAnalyzedTracks")); return }
         measurements(items)
     }
 }

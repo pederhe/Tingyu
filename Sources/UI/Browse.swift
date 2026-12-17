@@ -20,7 +20,7 @@ extension Player {
             let off = onlineShares == 0
             box(R(x: 0, y: 0, width: 200, height: h), 0, sidebarBase)
             box(R(x: 199.5, y: 0, width: 0.5, height: h), 0, ink.withAlphaComponent(0.06))
-            c.button("sidebar.left", R(x: 154, y: 13, width: 34, height: 32), 15, pale, "隐藏边栏") {
+            c.button("sidebar.left", R(x: 154, y: 13, width: 34, height: 32), 15, pale, L("sidebar.hide")) {
                 self.sidebar = false
                 self.layout()
             }
@@ -30,46 +30,47 @@ extension Player {
                 "externaldrive", R(x: 26, y: a.minY, width: 24, height: a.height), 16,
                 active && !off ? sidebarGlyph : pale, .regular)
             label(
-                "NAS 曲库", R(x: 55, y: a.minY + 3, width: 106, height: 21), 13,
+                L("browse.nasLibrary"), R(x: 55, y: a.minY + 3, width: 106, height: 21), 13,
                 active ? sidebarLabel : pale, .medium)
             label(
                 nasStatus,
                 R(x: 55, y: a.minY + 23, width: 130, height: 18), 11, pale)
             icon(off ? "wifi.slash" : "wifi", R(x: 158, y: a.minY, width: 21, height: a.height), 12, pale)
             let adding = library.network.protected.isEmpty
-            c.tap(a, adding ? "添加 NAS 文件夹" : "管理 NAS 共享", menu: { self.sources(at: a) }) {
+            c.tap(a, adding ? L("browse.addNASFolder") : L("browse.manageNASShares"), menu: { self.sources(at: a) }) {
                 if adding { self.addNAS() } else { self.networkMenu().show(relativeTo: a, in: self.root) }
             }
             box(R(x: 0, y: h - 53, width: 200, height: 0.75), 0, edge)
             if let mark = appMark { pic(mark, R(x: 14, y: h - 45, width: 36, height: 36)) }
-            label("听屿", R(x: 55, y: h - 42, width: 87, height: 30), 13, sidebarLabel, .medium)
+            label(L("app.name"), R(x: 55, y: h - 42, width: 87, height: 30), 13, sidebarLabel, .medium)
             let gear = R(x: 153, y: h - 44, width: 32, height: 34)
-            c.button("gearshape", gear, 15, pale, "设置") {
+            c.button("gearshape", gear, 15, pale, L("browse.settings")) {
                 self.settingsMenu().show(relativeTo: gear, in: self.root)
             }
         } else {
-            c.button("sidebar.left", R(x: 91, y: 5, width: 32, height: 32), 14, ink, "显示边栏") {
+            c.button("sidebar.left", R(x: 91, y: 5, width: 32, height: 32), 14, ink, L("browse.showSidebar")) {
                 self.sidebar = true
                 self.layout()
             }
         }
-        let heading = detail != nil ? "专辑" : onProfile ? "艺人" : (!query.isEmpty ? "搜索结果" : title)
+        let heading = detail != nil ? L("library.albums") : onProfile ? L("library.artists") : (!query.isEmpty ? L("browse.searchResults") : title)
         let canBack = detail != nil || onProfile || section == 7 || !query.isEmpty || quality != .any
-        if canBack { c.button("chevron.left", R(x: left - 6, y: 43, width: 34, height: 35), 19, ink, "返回") { self.back() } }
+        if canBack { c.button("chevron.left", R(x: left - 6, y: 43, width: 34, height: 35), 19, ink, L("browse.back")) { self.back() } }
         let x = left + (canBack ? 34 : 0)
         let showsFilter = !welcome && detail == nil && (section == 1 || section == 0 || section == 3)
-        let reserve: CGFloat = showsFilter ? (section == 1 ? 453 : 348) : (smartIndex == nil ? 310 : 345)
+        let sortWidth = max(124, width(sorts[prefs.sort], 13, .medium) + 68)
+        let reserve: CGFloat = showsFilter ? (section == 1 ? 329 + sortWidth : (section == 0 ? 348 : 224 + sortWidth)) : (smartIndex == nil ? 310 : 345)
         let space = w - x - reserve - 58
         let len = min(width(heading, 32, .bold) + 6, max(110, space))
         label(heading, R(x: x, y: 34, width: len, height: 53), 32, ink, .bold)
         var count: String
-        if onPeople { count = "\(catalog.people.count.formatted()) 位" }
+        if onPeople { count = artistCountText(catalog.people.count) }
         else if onProfile { count = "" }
-        else if albums { count = "\(catalog.albums.count.formatted()) 张" }
-        else { count = "\(selected.count.formatted()) 首" }
+        else if albums { count = albumCountText(catalog.albums.count) }
+        else { count = trackCountText(selected.count) }
         if !library.status.isEmpty && !welcome { count += (count.isEmpty ? "" : "   ·   ") + library.status }
         if !welcome { label(count, R(x: x + len + 11, y: 50, width: max(0, w - reserve - x - len), height: 26), 13, pale) }
-        c.button("ellipsis", R(x: w - 77, y: 43, width: 38, height: 35), 16, ink, "曲库与来源") { self.sources() }
+        c.button("ellipsis", R(x: w - 77, y: 43, width: 38, height: 35), 16, ink, L("browse.libraryAndSources")) { self.sources() }
         box(R(x: w - 77, y: 43, width: 38, height: 35), 17, .clear, edge)
         if showsFilter {
             var x = w - 92
@@ -80,7 +81,7 @@ extension Player {
                     let a = R(x: x + 3 + CGFloat(i) * 44, y: 46, width: 44, height: 29)
                     if grid == (i == 0) { box(a, 15, dark ? rgb(0x505055) : .white, shadow: 3) }
                     icon(i == 0 ? "square.grid.2x2" : "list.bullet", a, 15)
-                    c.tap(a, i == 0 ? "专辑墙" : "歌曲列表") {
+                    c.tap(a, i == 0 ? L("browse.albumGrid") : L("browse.songList")) {
                         self.grid = i == 0
                         self.save()
                         self.recompute(top: true)
@@ -89,12 +90,12 @@ extension Player {
                 x -= 14
             }
             if section != 0 {
-                let a = R(x: x - 124, y: 43, width: 124, height: 35)
+                let a = R(x: x - sortWidth, y: 43, width: sortWidth, height: 35)
                 box(a, 18, paper, edge, shadow: 3)
                 icon("line.3.horizontal.decrease", R(x: a.minX + 11, y: 43, width: 21, height: 35), 13)
-                label(sorts[prefs.sort], R(x: a.minX + 36, y: 43, width: 65, height: 35), 13, ink, .medium)
+                label(sorts[prefs.sort], R(x: a.minX + 36, y: 43, width: sortWidth - 65, height: 35), 13, ink, .medium)
                 icon("chevron.down", R(x: a.maxX - 29, y: 43, width: 20, height: 35), 10)
-                c.tap(a, "排序") {
+                c.tap(a, L("smart.sortBy")) {
                     let m = NSMenu()
                     for (i, k) in sorts.enumerated() {
                         m.option(k, self.prefs.sort == i) {
@@ -105,25 +106,25 @@ extension Player {
                     }
                     m.show()
                 }
-                x -= 136
+                x -= sortWidth + 12
             }
             c.pill(quality.short, "line.3.horizontal.decrease.circle", R(x: x - 101, y: 43, width: 101, height: 35),
                    primary: quality != .any) { self.qualityMenu().show() }
         } else if welcome {
-            c.pill("音频输出", "waveform", R(x: w - 207, y: 43, width: 116, height: 35)) { self.outputs() }
+            c.pill(L("browse.audioOutput"), "waveform", R(x: w - 226, y: 43, width: 135, height: 35)) { self.outputs() }
         } else if onProfile, let person = catalog.profile {
-            c.pill("管理艺人", "person.crop.circle", R(x: w - 209, y: 43, width: 116, height: 35)) {
+            c.pill(L("browse.manageArtist"), "person.crop.circle", R(x: w - 228, y: 43, width: 135, height: 35)) {
                 self.artistMenu(person)
             }
         } else if section == 4 || detail != nil {
-            c.pill("刷新", "arrow.clockwise", R(x: w - 182, y: 43, width: 90, height: 35)) { self.library.refresh() }
+            c.pill(L("browse.refresh"), "arrow.clockwise", R(x: w - 182, y: 43, width: 90, height: 35)) { self.library.refresh() }
         } else if !selected.isEmpty {
-            c.pill("播放全部", "play.fill", R(x: w - 206, y: 43, width: 114, height: 35), primary: true) {
+            c.pill(L("artistEdit.playAll"), "play.fill", R(x: w - 206, y: 43, width: 114, height: 35), primary: true) {
                 self.play(self.selected, 0)
             }
         }
         if let index = smartIndex {
-            c.pill("编辑规则", "slider.horizontal.3", R(x: w - (selected.isEmpty ? 198 : 324), y: 43, width: 106, height: 35)) {
+            c.pill(L("browse.editRules"), "slider.horizontal.3", R(x: w - (selected.isEmpty ? 198 : 324), y: 43, width: 106, height: 35)) {
                 self.smartEditor(index)
             }
         }
@@ -148,10 +149,10 @@ extension Player {
         func caption(_ s: String, _ y: CGFloat) {
             label(s, R(x: 8, y: y, width: 138, height: 21), 11, sidebarHeading, .medium)
         }
-        caption("资料库", 0)
-        caption("我的音乐", 201)
-        caption("播放列表", 306)
-        c.button("plus", R(x: 146, y: 302, width: 31, height: 28), 12, pale, "新建播放列表或智能歌单") { self.newPlaylistMenu() }
+        caption(L("sidebar.library"), 0)
+        caption(L("browse.myMusic"), 201)
+        caption(L("browse.playlists"), 306)
+        c.button("plus", R(x: 146, y: 302, width: 31, height: 28), 12, pale, L("sidebar.addPlaylist")) { self.newPlaylistMenu() }
         func entry(_ n: Int, _ y: CGFloat, _ name: String, _ sym: String, _ menu: (() -> Void)? = nil) {
             let r = R(x: 2, y: y, width: 180, height: 32)
             guard r.intersects(c.visibleRect) else { return }
@@ -178,8 +179,8 @@ extension Player {
             let a = R(x: 2, y: 327, width: 180, height: 32)
             if c.hover == c.hits.count { box(a, 8, soft) }
             icon("music.note.list", R(x: 18, y: 333, width: 24, height: 20), 16, tint, .regular)
-            label("新建播放列表", R(x: 47, y: 327, width: 128, height: 32), 13, fg)
-            c.tap(a, "新建播放列表或智能歌单") { self.newPlaylistMenu() }
+            label(L("browse.newPlaylist"), R(x: 47, y: 327, width: 128, height: 32), 13, fg)
+            c.tap(a, L("sidebar.addPlaylist")) { self.newPlaylistMenu() }
         }
     }
     func welcomePage(_ c: Surface) {
@@ -200,18 +201,18 @@ extension Player {
             NSGraphicsContext.restoreGraphicsState()
         }
         let base = y + size + 34
-        let title = library.scanning ? "正在整理音乐" : "把喜欢的音乐带到听屿"
+        let title = library.scanning ? L("browse.organizingYourMusic") : L("welcome.title")
         label(title, R(x: 0, y: base, width: w, height: 42), 27, ink, .bold, .center)
-        let desc = library.status.isEmpty ? "拖入音乐文件或文件夹，或选择 NAS 上的音乐目录。" : library.status
+        let desc = library.status.isEmpty ? L("welcome.hint") : library.status
         label(desc, R(x: 10, y: base + 45, width: w - 20, height: 25), 14, pale, .regular, .center)
-        c.pill("添加音乐", "plus", R(x: mid - 162, y: base + 89, width: 136, height: 39), primary: true) { self.addFiles() }
-        c.pill("添加 NAS 文件夹", "externaldrive", R(x: mid - 12, y: base + 89, width: 174, height: 39)) {
+        c.pill(L("browse.addMusic"), "plus", R(x: mid - 162, y: base + 89, width: 136, height: 39), primary: true) { self.addFiles() }
+        c.pill(L("browse.addNASFolder"), "externaldrive", R(x: mid - 12, y: base + 89, width: 174, height: 39)) {
             self.addNAS()
         }
         let a = R(x: mid - 112, y: base + 144, width: 224, height: 34)
-        label("添加三首试听曲", a, 13, linkBlue, .medium, .center)
-        icon("chevron.right", R(x: a.midX + 49, y: a.minY, width: 14, height: a.height), 10, linkBlue)
-        c.tap(a, "添加本机试听曲，不会自动播放") { self.demo() }
+        label(L("menu.addDemoTracks"), a, 13, linkBlue, .medium, .center)
+        icon("chevron.right", R(x: a.midX + width(L("menu.addDemoTracks"), 13, .medium) / 2 + 3, y: a.minY, width: 14, height: a.height), 10, linkBlue)
+        c.tap(a, L("browse.addLocalDemoTracksWithoutStarting")) { self.demo() }
     }
     func paintPage(_ c: Surface) {
         if welcome {
@@ -227,10 +228,10 @@ extension Player {
                 R(x: r.minX, y: r.midY - 73, width: r.width, height: 58), 38, pale)
             let empty =
                 section == 5
-                ? "点歌曲旁的心形，就能在这里找到它"
-                : section == 6 ? "播放过的歌曲会留在这里" : section == 7 ? "播放队列为空" : section >= 8 ? "在歌曲的更多菜单中，添加到这个播放列表" : "这里还没有歌曲"
+                ? L("browse.clickTheHeartBesideASong")
+                : section == 6 ? L("browse.songsYouPlayWillAppearHere") : section == 7 ? L("browse.theQueueIsEmpty") : section >= 8 ? L("browse.useASongsMoreMenuTo") : L("browse.noSongsHereYet")
             label(
-                smartIndex != nil ? "还没有符合规则的歌曲" : quality != .any ? "没有匹配的歌曲，请调整音质或关键词" : query.isEmpty ? empty : "没有找到与「\(query)」匹配的音乐", R(x: r.minX, y: r.midY, width: r.width, height: 38), 16,
+                smartIndex != nil ? L("browse.noSongsMatchTheseRulesYet") : quality != .any ? L("browse.noMatchesAdjustTheQualityFilter") : query.isEmpty ? empty : L("browse.noMusicFoundFor", query), R(x: r.minX, y: r.midY, width: r.width, height: 38), 16,
                 pale, .medium, .center)
             return
         }
@@ -264,8 +265,8 @@ extension Player {
                 }
                 label(a.title, R(x: x, y: y + t + 6, width: t - 30, height: 26), 16, ink, .semibold)
                 let caption = onProfile
-                    ? (a.first.year > 0 ? String(a.first.year) : "年份未知") + a.discCaption + a.versionCaption
-                    : a.first.albumArtist + a.discCaption + a.versionCaption
+                    ? (a.first.year > 0 ? String(a.first.year) : L("artistEdit.unknownYear")) + a.discCaption + a.versionCaption
+                    : a.first.displayAlbumArtist + a.discCaption + a.versionCaption
                 label(
                     caption,
                     R(x: x, y: y + t + 31, width: t - 4, height: 21), 14, pale)
@@ -277,16 +278,16 @@ extension Player {
                         self.viewAlbum(a)
                     }
                 }
-                c.button("ellipsis", R(x: x + t - 28, y: y + t + 6, width: 28, height: 25), 14, pale, "专辑操作", menu)
+                c.button("ellipsis", R(x: x + t - 28, y: y + t + 6, width: 28, height: 25), 14, pale, L("browse.albumOptions"), menu)
             }
         }
     }
     func paintFolders(_ c: Surface) {
         let w = c.bounds.width
         icon("externaldrive", R(x: 5, y: 3, width: 22, height: 32), 15)
-        label("音乐来源", R(x: 33, y: 3, width: w - 70, height: 32), 14, ink, .semibold)
-        c.button("plus", R(x: w - 32, y: 4, width: 28, height: 28), 13, ink, "添加音乐") { self.addFiles() }
-        c.tap(R(x: 0, y: 0, width: w - 45, height: 34), "全部来源") {
+        label(L("browse.musicSources"), R(x: 33, y: 3, width: w - 70, height: 32), 14, ink, .semibold)
+        c.button("plus", R(x: w - 32, y: 4, width: 28, height: 28), 13, ink, L("browse.addMusic")) { self.addFiles() }
+        c.tap(R(x: 0, y: 0, width: w - 45, height: 34), L("browse.allSources")) {
             self.folder = ""
             self.recompute(top: true)
         }
@@ -312,7 +313,7 @@ extension Player {
             if closed || (i + 1 < catalog.tree.count && catalog.tree[i + 1].1 > level) {
                 c.button(
                     closed ? "chevron.right" : "chevron.down", R(x: x, y: y, width: 21, height: 32), 10, pale,
-                    closed ? "展开" : "折叠"
+                    closed ? L("browse.expand") : L("browse.collapse")
                 ) {
                     if closed { self.collapsed.remove(path) } else { self.collapsed.insert(path) }
                     self.recompute()
@@ -326,22 +327,22 @@ extension Player {
         let wide = w >= 660
         if let t = items.first, !onProfile, rowTop > 100 && c.visibleRect.minY < 180 {
             cover(detail?.coverTrack ?? t, R(x: 5, y: 5, width: 132, height: 132), 10, 6)
-            let name = detail?.title ?? (folder.isEmpty ? "全部音乐" : leaf(folder))
+            let name = detail?.title ?? (folder.isEmpty ? L("browse.allMusic") : leaf(folder))
             label(name, R(x: 159, y: 5, width: w - 163, height: 42), 25, ink, .bold)
             let desc =
-                detail != nil ? t.albumArtist + "    ·    " + (t.year > 0 ? "\(t.year)    ·    " : "") : ""
+                detail != nil ? t.displayAlbumArtist + "    ·    " + (t.year > 0 ? "\(t.year)    ·    " : "") : ""
             let extra =
                 detail?.edition.map { e in
                     (detail?.discCaption ?? "") + "    ·    " + (albumRules.labels[e.id] ?? e.first.pretty)
                 } ?? ""
-            label(desc + "\(items.count) 首歌曲" + extra, R(x: 160, y: 49, width: w - 165, height: 28), 14, pale)
-            c.pill("播放全部", "play.fill", R(x: 160, y: 91, width: 109, height: 34), primary: true) { self.play(items, 0) }
-            c.pill("加入队列", "text.badge.plus", R(x: 279, y: 91, width: 111, height: 34)) { self.enqueue(items) }
-            c.button("ellipsis", R(x: 399, y: 91, width: 33, height: 33), 15, ink, "更多操作") {
+            label(desc + songCountText(items.count) + extra, R(x: 160, y: 49, width: w - 165, height: 28), 14, pale)
+            c.pill(L("artistEdit.playAll"), "play.fill", R(x: 160, y: 91, width: 109, height: 34), primary: true) { self.play(items, 0) }
+            c.pill(L("booklets.addToQueue"), "text.badge.plus", R(x: 279, y: 91, width: 135, height: 34)) { self.enqueue(items) }
+            c.button("ellipsis", R(x: 423, y: 91, width: 33, height: 33), 15, ink, L("browse.moreOptions")) {
                 self.albumMenu(self.detail ?? Album(first: t, songs: items, title: name))
             }
             if let a = detail, a.versions.count > 1 {
-                c.pill("\(a.versions.count) 个版本", "square.stack", R(x: 443, y: 91, width: 115, height: 34)) {
+                c.pill(L("browse.editionCount", a.versions.count), "square.stack", R(x: 467, y: 91, width: 128, height: 34)) {
                     self.versionsMenu(a).show()
                 }
             }
@@ -349,8 +350,8 @@ extension Player {
         let y = rowTop - 32
         let fmt = w - (wide ? 302 : 247)
         label("#", R(x: 14, y: y, width: 25, height: 31), 12, pale, .medium, .center)
-        label(selectedRows.isEmpty ? "歌曲" : "已选 \(selectedRows.count) 首", R(x: 57, y: y, width: 130, height: 31), 12, pale)
-        label(onPopular ? "播放次数" : "文件规格", R(x: fmt, y: y, width: 111, height: 31), 12, pale)
+        label(selectedRows.isEmpty ? L("library.songs") : L("browse.selected", selectedRows.count), R(x: 57, y: y, width: 130, height: 31), 12, pale)
+        label(onPopular ? L("browse.plays") : L("browse.fileFormat"), R(x: fmt, y: y, width: 111, height: 31), 12, pale)
         icon("clock", R(x: w - 91, y: y, width: 46, height: 31), 12, pale)
         box(R(x: 0, y: rowTop - 1, width: w, height: 1), 0, edge)
         let discs = detail?.discs ?? []
@@ -375,13 +376,13 @@ extension Player {
                 detail?.edition == nil ? t.title : t.displayTitle, R(x: left, y: r.minY + 4, width: tw, height: 22), 14,
                 color, active ? .semibold : .medium)
             label(
-                (prefs.shelf.ratings[t.id].map { "★\($0)  ·  " } ?? "") + t.artist + (detail == nil && treeW == 0 ? "  ·  " + t.album : ""),
+                (prefs.shelf.ratings[t.id].map { "★\($0)  ·  " } ?? "") + t.displayArtist + (detail == nil && treeW == 0 ? "  ·  " + t.album : ""),
                 R(x: left, y: r.minY + 25, width: tw, height: 19), 12, pale)
-            let spec = onPopular ? "\(prefs.playCounts?[t.id] ?? 0) 次" : t.pretty
+            let spec = onPopular ? playCountText(prefs.playCounts?[t.id] ?? 0) : t.pretty
             label(spec, R(x: fmt, y: r.minY, width: w - fmt - 97, height: 51), wide ? 12 : 11, pale)
             label(clock(t.duration), R(x: w - 100, y: r.minY, width: 60, height: 51), 12, color, .regular, .right, true)
             let menu = { self.songMenu(t, i) }
-            c.tap(r, "播放 · " + t.title + "  ⌘ / ⇧ 多选", menu: menu) {
+            c.tap(r, L("browse.play") + t.title + L("browse.toSelectMultiple"), menu: menu) {
                 self.trackGesture(c, items: items, index: i, start: start) {
                     if self.selectRow(i) { return }
                     if active {
@@ -396,9 +397,9 @@ extension Player {
             let liked = prefs.liked.contains(t.id)
             c.button(
                 liked ? "heart.fill" : "heart", R(x: fmt - 45, y: r.minY + 10, width: 30, height: 31), 13,
-                liked ? accent : pale, liked ? "取消喜欢" : "我喜欢"
+                liked ? accent : pale, liked ? L("browse.removeFromFavorites") : L("browse.addToFavorites")
             ) { self.like(t) }
-            c.button("ellipsis", R(x: w - 34, y: r.minY + 10, width: 33, height: 31), 13, pale, "歌曲操作", menu)
+            c.button("ellipsis", R(x: w - 34, y: r.minY + 10, width: 33, height: 31), 13, pale, L("browse.trackOptions"), menu)
         }
         if discs.count > 1 {
             for (index, d) in discs.enumerated() {
@@ -411,8 +412,8 @@ extension Player {
                     box(rect, 7, soft)
                     cover(first, R(x: 12, y: y + 10, width: 28, height: 28), 4)
                     label("CD \(d.number)", R(x: 55, y: y, width: 84, height: 48), 14, ink, .semibold)
-                    label("\(d.range.count) 首", R(x: 133, y: y, width: 104, height: 48), 12, pale)
-                    c.button("play.circle", R(x: w - 39, y: y + 6, width: 34, height: 36), 18, linkBlue, "播放 CD \(d.number)")
+                    label(trackCountText(d.range.count), R(x: 133, y: y, width: 104, height: 48), 12, pale)
+                    c.button("play.circle", R(x: w - 39, y: y + 6, width: 34, height: 36), 18, linkBlue, L("browse.playDisc", d.number))
                     {
                         self.play(Array(items[d.range]), 0)
                     }

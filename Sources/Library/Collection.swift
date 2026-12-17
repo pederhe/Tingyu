@@ -128,7 +128,7 @@ extension Player {
         prefs.shelf.edits = edits
         save()
         recompute(index: true)
-        message("已更新 \(changes.count) 首的本地资料 · 可在曲库工具中撤销")
+        message(L("collection.updatedTrackInfoLocallyUndo", changes.count))
     }
 
     func correctYears(_ items: [Track]) {
@@ -139,48 +139,48 @@ extension Player {
                 if song.year > 0, (song.editionYear ?? 0) == 0 { changes[song.id]?["edition"] = String(song.year) }
             }
         }
-        if !changes.isEmpty && confirm("采用 \(changes.count) 首的文件夹年份？",
-            "用所选目录中的年份作为原发行年，保留版本年份。可在曲库工具中撤销。", "采用年份") { correct(changes) }
+        if !changes.isEmpty && confirm(L("collection.useFolderYearsForTheSelected", changes.count),
+            L("collection.useTheSelectedFoldersYearsAs"), L("collection.useYears")) { correct(changes) }
     }
 
     func editTags(_ items: [Track]) {
         guard let first = items.first else { return }
         let fields = [
-            ("title", "歌曲"), ("artist", "艺人"), ("album", "专辑"), ("albumartist", "专辑艺人"),
-            ("year", "原发行年"), ("edition", "版本年份"), ("disc", "碟号"), ("number", "曲号"),
-            ("genre", "流派"), ("language", "语言"), ("country", "地区"), ("label", "厂牌"),
-            ("catalognumber", "唱片编号"), ("media", "介质"), ("master", "母带版本"), ("recording", "录音年份"),
-            ("composer", "作曲"), ("lyricist", "作词"), ("arranger", "编曲"), ("producer", "制作人"),
-            ("tags", "个人标签"), ("comment", "笔记"), ("intro", "专辑介绍")]
+            ("title", L("field.song")), ("artist", L("field.artist")), ("album", L("field.album")), ("albumartist", L("booklets.albumArtist")),
+            ("year", L("collection.originalYear")), ("edition", L("collection.editionYear")), ("disc", L("collection.disc")), ("number", L("collection.track")),
+            ("genre", L("collection.genre")), ("language", L("collection.language")), ("country", L("collection.region")), ("label", L("collection.label")),
+            ("catalognumber", L("collection.catalogNo")), ("media", L("collection.medium")), ("master", L("collection.mastering")), ("recording", L("collection.recorded")),
+            ("composer", L("collection.composer")), ("lyricist", L("collection.lyricist")), ("arranger", L("collection.arranger")), ("producer", L("collection.producer")),
+            ("tags", L("collection.tags")), ("comment", L("collection.notes")), ("intro", L("collection.albumNotes"))]
         let alert = NSAlert()
-        alert.messageText = items.count == 1 ? first.title : "批量编辑 · \(items.count) 首"
-        alert.informativeText = "仅修改听屿资料。混合值留空保持原样，个人标签用逗号分隔。" +
-            (first.suggestedYear.map { "\n首曲目录年份建议  \($0)" } ?? "")
-        let view = NSView(frame: R(x: 0, y: 0, width: 550, height: 390))
+        alert.messageText = items.count == 1 ? first.title : L("collection.batchEdit", items.count)
+        alert.informativeText = L("collection.editsApplyOnlyInTingyuLeave") +
+            (first.suggestedYear.map { L("collection.suggestedYearFromFirstTracksFolder", $0) } ?? "")
+        let view = NSView(frame: R(x: 0, y: 0, width: 622, height: 390))
         var inputs = [(String, NSTextField, String)]()
         for (i, entry) in fields.enumerated() {
             let (key, name) = entry
-            let x = CGFloat(i % 2 * 278), y = CGFloat(360 - i / 2 * 32)
+            let x = CGFloat(i % 2 * 315), y = CGFloat(360 - i / 2 * 32)
             let label = NSTextField(labelWithString: name)
-            label.frame = R(x: x, y: y + 2, width: 65, height: 20)
+            label.frame = R(x: x, y: y + 2, width: 100, height: 20)
             label.textColor = .secondaryLabelColor
-            let field = NSTextField(frame: R(x: x + 67, y: y, width: i == fields.count - 1 ? 482 : 202, height: 24))
+            let field = NSTextField(frame: R(x: x + 104, y: y, width: i == fields.count - 1 ? 518 : 202, height: 24))
             field.setAccessibilityLabel(name)
             let value = first.field(key)
             if items.dropFirst().allSatisfy({ $0.field(key) == value }) { field.stringValue = value }
-            else { field.placeholderString = "多个值" }
+            else { field.placeholderString = L("collection.mixedValues") }
             view.addSubview(label)
             view.addSubview(field)
             inputs.append((key, field, field.stringValue))
         }
         alert.accessoryView = view
-        alert.addButton(withTitle: "保存")
-        alert.addButton(withTitle: "取消").keyEquivalent = "\u{1b}"
-        alert.addButton(withTitle: "恢复文件资料")
+        alert.addButton(withTitle: L("action.save"))
+        alert.addButton(withTitle: L("action.cancel")).keyEquivalent = "\u{1b}"
+        alert.addButton(withTitle: L("collection.restoreFileMetadata"))
         while true {
             let answer = alert.runModal()
             if answer == .alertThirdButtonReturn {
-                if confirm("恢复 \(items.count) 首的文件资料？", "将清除此选择的本地标签修正和笔记。", "恢复") {
+                if confirm(L("collection.restoreMetadataFromTheSelectedFiles", items.count), L("collection.thisClearsLocalTagEditsAnd"), L("collection.restore")) {
                     correct(Dictionary(items.map { ($0.id, [:]) }, uniquingKeysWith: { a, _ in a }), reset: true)
                 }
                 return
@@ -194,7 +194,7 @@ extension Player {
                     || (!value.isEmpty && ["disc","number","year","edition","recording"].contains(key)
                         && !(1...9999).contains(Int(value) ?? 0)) {
                     invalid = true
-                    alert.informativeText = "请检查必填项、文字长度或年份和曲号（1–9999）。"
+                    alert.informativeText = L("collection.checkRequiredFieldsTextLengthYears")
                     alert.window.makeFirstResponder(field)
                     break
                 }

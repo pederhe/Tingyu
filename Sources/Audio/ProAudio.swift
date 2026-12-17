@@ -41,57 +41,57 @@ extension Player {
     var usesInteger: Bool { strictDevice != nil && now?.isDSD == false }
     func audioMenu() -> NSMenu {
         let menu = NSMenu()
-        menu.option("实时播放诊断…") { self.showDiagnostics() }
-        menu.option("PCM 原精度输出（本次运行）", strictDevice != nil) {
+        menu.option(L("menu.playbackDiagnostics")) { self.showDiagnostics() }
+        menu.option(L("advanced.bitPerfectPCMThisSession"), strictDevice != nil) {
             if self.strictDevice != nil {
                 self.pause()
                 self.strictDevice = nil
                 self.redraw()
-                self.message("已关闭原精度模式")
+                self.message(L("advanced.bitPerfectModeOff"))
                 return
             }
             let key = self.prefs.uid
             guard !key.isEmpty, self.prefs.exclusive, self.prefs.match, self.prefs.gain > 0 else {
-                self.message("请先在音频输出中选定设备、开启独占与跟随采样率，并确认未静音。", seconds: 9)
+                self.message(L("advanced.selectADeviceEnableExclusiveOutput"), seconds: 9)
                 return
             }
             self.pause()
-            guard self.confirm("确认耳放已调至最低？",
-                "PCM 将绕过听屿音量和响度调整，按原始数字电平输出，音量可能突然变大。请摘下耳机，先将外置耳放调至最低。仅支持可验证的双声道整数无损格式，检查失败将停止播放。", "已调低，启用原精度"),
+            guard self.confirm(L("advanced.isTheAmplifierAtMinimumVolume"),
+                L("audio.bitPerfectWarning"), L("advanced.volumeIsLowEnableBitPerfect")),
                 self.prefs.uid == key, !self.playing else { return }
             self.endComparison()
             self.strictDevice = key
             self.redraw()
-            self.message("已开启原精度模式 · 请用耳放调节音量")
+            self.message(L("advanced.bitPerfectModeOnUseThe"))
         }
         let load = NSMenu()
-        for (i, text) in ["自适应", "稳定 · 30 秒", "整曲预读 · 受内存上限限制"].enumerated() {
+        for (i, text) in [L("advanced.adaptive"), L("advanced.steady30Seconds"), L("advanced.preloadFullTrackUpToMemory")].enumerated() {
             load.option(text, listening.preload == i) { self.listening.preload = i; self.updateAudioPreferences() }
         }
         load.sep()
         for size in [128,256,512,1024] {
-            load.option("上限 \(size) MiB", listening.memory == size) {
+            load.option(L("advanced.memoryLimit", size), listening.memory == size) {
                 self.listening.memory = size
                 self.updateAudioPreferences()
             }
         }
-        menu.sub("内存预读", load)
+        menu.sub(L("advanced.memoryBuffer"), load)
         let replay = NSMenu()
-        for (i, text) in ["关闭", "按曲目", "按专辑"].enumerated() {
+        for (i, text) in [L("preferences.off"), L("advanced.byTrack"), L("advanced.byAlbum")].enumerated() {
             replay.option(text, listening.replay == i) {
                 self.listening.replay = i
                 self.updateAudioPreferences()
             }
         }
         replay.sep()
-        replay.option("防削波 · 峰值预留 1 dB")
-        replay.option("原精度和 DoP 自动旁路")
-        menu.sub("ReplayGain 响度平衡", replay)
+        replay.option(L("advanced.preventClipping1DBHeadroom"))
+        replay.option(L("advanced.bypassedForBitPerfectAndDoP"))
+        menu.sub(L("advanced.replayGain"), replay)
         return menu
     }
     private func updateAudioPreferences() {
         save()
-        message(playing ? "已保存，下次启动播放时生效" : "已保存播放设置")
+        message(playing ? L("advanced.savedChangesTakeEffectOnThe") : L("advanced.playbackPreferencesSaved"))
     }
     func renderOptions(_ t: Track, strict: Bool) -> RenderOptions {
         let options = listening
@@ -142,7 +142,7 @@ final class DiagnosticPanel: NSObject, NSWindowDelegate {
     private var previous = metrics()
     override init() {
         super.init()
-        panel.title = "听屿 · 实时播放诊断"
+        panel.title = L("advanced.tingyuPlaybackDiagnostics")
         panel.isReleasedWhenClosed = false
         panel.delegate = self
         panel.center()
@@ -165,30 +165,30 @@ final class DiagnosticPanel: NSObject, NSWindowDelegate {
         let cpu = 100 * (m.cpu - previous.cpu) / max(0.01, m.time - previous.time)
         previous = m
         let type = live?.transport ?? 0
-        let names: [UInt32: String] = [kAudioDeviceTransportTypeUSB:"USB", kAudioDeviceTransportTypeBuiltIn:"内建",
-            kAudioDeviceTransportTypeBluetooth:"蓝牙", kAudioDeviceTransportTypeAirPlay:"AirPlay",
-            kAudioDeviceTransportTypeVirtual:"虚拟", kAudioDeviceTransportTypeThunderbolt:"雷雳"]
+        let names: [UInt32: String] = [kAudioDeviceTransportTypeUSB:"USB", kAudioDeviceTransportTypeBuiltIn:L("advanced.builtIn"),
+            kAudioDeviceTransportTypeBluetooth:L("advanced.bluetooth"), kAudioDeviceTransportTypeAirPlay:"AirPlay",
+            kAudioDeviceTransportTypeVirtual:L("advanced.virtual"), kAudioDeviceTransportTypeThunderbolt:L("advanced.thunderbolt")]
         let gain = Double(live?.gain ?? 1)
-        let out = p.actualRate > 0 ? hz(p.actualRate) : "待播放"
-        let path = p.usesDoP ? "DoP" : p.usesInteger ? "整数 PCM" : "浮点 PCM"
-        let level = p.volumeLocked ? "旁路" : OutputPath.percent(p.prefs.gain)
-        let conversion = !p.playing || p.starting ? "—" : p.usesDoP ? "DSD 封装" : p.now?.isDSD == true
-            ? "DSD 解码" : p.actualRate == p.now?.rate ? "采样率匹配" : "重采样"
-        let bits = (live?.bits ?? 0) > 0 ? "\(live!.bits) 位" : "位深未知"
+        let out = p.actualRate > 0 ? hz(p.actualRate) : L("advanced.ready")
+        let path = p.usesDoP ? "DoP" : p.usesInteger ? L("advanced.integerPCM") : L("advanced.floatPCM")
+        let level = p.volumeLocked ? L("advanced.bypass") : OutputPath.percent(p.prefs.gain)
+        let conversion = !p.playing || p.starting ? "—" : p.usesDoP ? L("advanced.dsdEncapsulation") : p.now?.isDSD == true
+            ? L("advanced.dsdDecoding") : p.actualRate == p.now?.rate ? L("output.sampleRateMatched") : L("output.resampled")
+        let bits = (live?.bits ?? 0) > 0 ? L("audio.bitDepth", live!.bits) : L("advanced.unknownBitDepth")
         body.stringValue = [
-            "音源    " + (p.now?.pretty ?? "—"),
-            "设备    " + p.device + "  ·  " + (names[type] ?? "其他 / 未连接"),
-            "路径    \(p.outText)  ·  \(path)  ·  \(conversion)",
-            "硬件    \(out)  ·  \(bits)",
-            String(format: "音量    %@   ·   响度增益 %+.2f dB", level, 20 * log10(max(1e-9,gain))),
+            L("advanced.source") + (p.now?.pretty ?? "—"),
+            L("advanced.device") + p.device + "  ·  " + (names[type] ?? L("advanced.otherDisconnected")),
+            L("diagnostics.path", p.outText, path, conversion),
+            L("diagnostics.hardware", out, bits),
+            String(format: L("diagnostics.volume"), level, 20 * log10(max(1e-9,gain))),
             "",
-            String(format: "缓冲    %.2f / %.2f 秒", live?.ahead ?? 0, live?.target ?? 0),
-            String(format: "解码    %.1f MiB/s  ·  读取期间的输出速率", live?.speed ?? 0),
-            "欠载    \(live?.underruns ?? 0) 次   ·   重试 \(live?.retries ?? 0) 次",
-            "会话    " + clock(live?.uptime ?? 0),
-            String(format: "进程    CPU %.1f%%   ·   内存 %.0f MB", cpu, m.memory),
-            "", "上次异常    " + (p.lastAudioError ?? "无"), "",
-            "仅反映主机输出，无法回读 DAC 内部处理。"
+            String(format: L("diagnostics.buffer"), live?.ahead ?? 0, live?.target ?? 0),
+            String(format: L("diagnostics.decode"), live?.speed ?? 0),
+            L("diagnostics.underruns", live?.underruns ?? 0, live?.retries ?? 0),
+            L("advanced.session") + clock(live?.uptime ?? 0),
+            String(format: L("diagnostics.process"), cpu, m.memory),
+            "", L("advanced.lastError") + (p.lastAudioError ?? L("advanced.none")), "",
+            L("advanced.reportsTheMacsOutputOnlyDAC")
         ].joined(separator: "\n")
     }
 }

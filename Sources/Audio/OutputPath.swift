@@ -48,7 +48,7 @@ struct OutputPath {
     let note: String
 
     static func percent(_ gain: Float) -> String {
-        if gain <= 0 { return "静音" }
+        if gain <= 0 { return L("volume.muted") }
         if gain == 1 { return "100%" }
         // Don't round an attenuated value up to unity.
         return gain < 0.005 ? "<1%" : (gain >= 0.995 ? ">99%" : "\(Int((100 * gain).rounded()))%")
@@ -61,73 +61,73 @@ struct OutputPath {
         active = player.playing && !player.starting && rate > 0 && song != nil
         dsd = song?.isDSD == true
         direct = active && player.dopActive
-        source = song?.pretty ?? "未选择歌曲"
-        let name = active ? player.deviceName : (selected?.name ?? (unavailable ? "未连接" : "正在查找…"))
+        source = song?.pretty ?? L("output.noTrackSelected")
+        let name = active ? player.deviceName : (selected?.name ?? (unavailable ? L("output.disconnected") : L("output.searching")))
         device = direct ? "USB · " + name : name
         let percent = Self.percent(settings.gain)
         if !active {
-            title = player.starting ? "正在准备" : (song == nil ? "未播放" : "已暂停")
-            processing = song == nil ? "—" : (player.usesDoP ? "待直通 · DoP" : (dsd ? "待转换为 PCM" : "待输出 PCM"))
-            level = player.usesDoP || player.usesInteger ? "直通时旁路" : percent
+            title = player.starting ? L("output.preparing") : (song == nil ? L("output.stopped") : L("output.paused"))
+            processing = song == nil ? "—" : (player.usesDoP ? L("output.readyForDoP") : (dsd ? L("output.readyToConvertToPCM") : L("output.readyForPCM")))
+            level = player.usesDoP || player.usesInteger ? L("output.bypassedDuringPassthrough") : percent
             stream = "—"
-            verification = "尚未输出"
+            verification = L("output.noOutputYet")
             if unavailable {
-                note = "请重新连接设备或选择其他输出。"
+                note = L("output.reconnectTheDeviceOrChooseAnother")
             } else if player.usesDoP {
-                note = settings.gain == 0 ? "已静音，暂不可直通。" : "播放前请摘下耳机，将小尾巴或耳放音量调到最低。"
+                note = settings.gain == 0 ? L("output.unmuteBeforeEnablingPassthrough") : L("output.removeYourHeadphonesAndTurnThe")
             } else if pausedForChange {
-                note = "输出已更改，请检查音量后再播放。"
+                note = L("output.outputChangedCheckTheVolumeBefore")
             } else if dsd {
-                note = "直通已关闭。即使独占输出，DSD 也将解码为 PCM。"
+                note = L("output.passthroughIsOffDSDWillPlay")
             } else if let selected {
-                note = "设备当前采样率  " + hz(selected.rate) + "  ·  播放后查看实际路径"
+                note = L("output.deviceRate") + hz(selected.rate) + L("output.playToSeeTheSignalPath")
             } else {
-                note = "播放后可查看实际传输格式和采样率。"
+                note = L("output.startPlaybackToSeeTheActual")
             }
             return
         }
-        let mode = player.realHog ? "独占" : "共享"
+        let mode = player.realHog ? L("player.exclusive") : L("player.shared")
         let resampled = !dsd && abs((song?.rate ?? 0) - rate) > 0.1
-        title = player.buffering ? "正在缓冲" : (direct ? "DSD 直通" : (dsd ? "DSD → PCM" : "PCM"))
+        title = player.buffering ? L("output.buffering") : (direct ? L("output.dsdPassthrough") : (dsd ? "DSD → PCM" : "PCM"))
         if player.usesInteger {
-            processing = "整数 PCM · 原精度"
-            level = "已旁路 · 请用耳放调节"
-            stream = mode + " · " + hz(rate) + " · \(player.engine.live?.bits ?? 0) 位"
-            verification = "端到端未验证"
-            note = "主机已校验物理和虚拟整数格式。无重采样和响度调整。"
+            processing = L("output.bitPerfectIntegerPCM")
+            level = L("output.bypassedUseTheAmp")
+            stream = mode + " · " + hz(rate) + L("output.bitDepth", player.engine.live?.bits ?? 0)
+            verification = L("output.endToEndUnverified")
+            note = L("output.integerFormatsVerifiedOnThisMac")
         } else if direct {
-            processing = "DoP 封装 · 保留 DSD 数据"
-            level = "已旁路 · 请用硬件调节"
-            stream = mode + " · 载波 " + hz(rate)
-            verification = "端到端未验证"
-            note = "主机已校验 DoP 格式。请确认设备识别到 DSD 输入。"
+            processing = L("output.doPDSDDataPreserved")
+            level = L("output.bypassedUseHardwareVolume")
+            stream = mode + L("output.carrier") + hz(rate)
+            verification = L("output.endToEndUnverified")
+            note = L("output.doPVerifiedOnThisMacCheck")
         } else {
-            processing = (dsd ? "DSD 转 PCM" : (resampled ? "重采样" : "采样率匹配")) + " · 32 位浮点"
+            processing = (dsd ? L("output.dsdToPCM") : (resampled ? L("output.resampled") : L("output.sampleRateMatched"))) + L("output.32BitFloat")
             level =
                 settings.gain > 0
                 ? percent + String(format: "  ·  %.2f dB", 20 * log10(Double(settings.gain))) : percent
             stream = mode + " · PCM " + hz(rate)
             if (player.engine.live?.gain ?? 1) != 1 {
-                verification = "音频已处理"
-                note = "正在应用响度增益。请在实时播放诊断中查看增益值。"
+                verification = L("output.audioProcessed")
+                note = L("output.loudnessGainIsActiveSeePlayback")
             } else if dsd || resampled || settings.gain != 1 {
-                verification = "音频已处理"
+                verification = L("output.audioProcessed")
                 if dsd {
-                    note = "当前已将 DSD 解码为 PCM。直通需单独开启。"
+                    note = L("output.dsdIsPlayingAsPCMEnable")
                 } else if resampled {
                     if !player.realHog {
-                        note = "共享输出使用设备当前采样率。"
+                        note = L("output.sharedOutputUsesTheDevicesCurrent")
                     } else if !settings.match {
-                        note = "跟随歌曲采样率已关闭，音频已重采样。"
+                        note = L("output.sampleRateMatchingIsOffAudio")
                     } else {
-                        note = "设备未能匹配音源采样率，音频已重采样。"
+                        note = L("output.theDeviceCouldntMatchTheSource")
                     }
                 } else {
-                    note = "听屿正在调节 PCM 音量，输出样本可能已改变。"
+                    note = L("output.tingyuIsAdjustingPCMVolumeWhich")
                 }
             } else {
-                verification = "端到端未验证"
-                note = player.realHog ? "采样率匹配，增益为零分贝。无法回读设备端数据。" : "共享输出可能经过系统混音或音量处理。"
+                verification = L("output.endToEndUnverified")
+                note = player.realHog ? L("output.sampleRateMatchedAt0DB") : L("output.sharedOutputMayIncludeSystemMixing")
             }
         }
     }
@@ -140,53 +140,54 @@ enum DoPPreflight {
         let reader = try DoPReader(path: track.path, offset: track.start)
         var samples = [UInt16](repeating: 0, count: 2048)
         guard abs(reader.rate * 16 - track.rate) < 0.1, try reader.read(&samples, frames: 1024) > 0 else {
-            throw NSError(domain: "Tingyu.DSD", code: 1, userInfo: [NSLocalizedDescriptionKey: "文件信息已变化，请刷新曲库。"])
+            throw NSError(domain: "Tingyu.DSD", code: 1, userInfo: [NSLocalizedDescriptionKey: L("output.theFileChangedRefreshYourLibrary")])
         }
         let selected = uid.isEmpty ? nil : AudioEngine.devices().first { $0.uid == uid }
         return (reader.format, selected)
     }
 
     static func report(_ format: DoPFormat, device: OutputDevice?, settings: Settings) -> String {
-        let source = "双声道 \(format.label) 需要 \(hz(format.carrierRate)) 载波。\n"
-        guard !settings.uid.isEmpty else { return source + "请在音频输出中直接选中支持 DoP 的 USB 设备。" }
-        guard let device else { return source + "所选设备未连接。" }
+        let source = L("dop.carrierRequired", format.label, hz(format.carrierRate))
+        guard !settings.uid.isEmpty else { return source + L("output.selectADoPCapableUSBDevice") }
+        guard let device else { return source + L("output.theSelectedDeviceIsDisconnected") }
         guard device.dopFormats.contains(format) else {
-            let available = device.hasDoPCarrier ? "可用载波对应 \(device.dopLevels)。" : ""
-            return source + "“\(device.name)”未提供所需的 USB 整数载波。" + available + "可关闭直通后转为 PCM 播放。"
+            let available = device.hasDoPCarrier ? L("output.availableCarrierRatesSupport", device.dopLevels) : ""
+            return source + [L("dop.missingCarrier", device.name), available, L("output.turnOffPassthroughToPlayAs")]
+                .filter { !$0.isEmpty }.joined(separator: " ")
         }
-        let mode = settings.dop ? "播放时会核验独占和设备格式。" : "当前直通关闭，播放时将转换为 PCM。"
-        return source + "“\(device.name)”提供该整数载波。请另行确认设备支持 DoP。" + mode
+        let mode = settings.dop ? L("output.exclusiveAccessAndDeviceFormatWill") : L("output.passthroughIsOffPlaybackWillConvert")
+        return source + L("dop.confirmSupport", device.name) + " " + mode
     }
 }
 extension Player {
     func inspectDoP(_ track: Track) {
-        guard library.canAccess(track.path) else { message("请先重新连接原来的 NAS 共享。"); return }
+        guard library.canAccess(track.path) else { message(L("output.reconnectTheOriginalNASShareFirst")); return }
         guard !checkingDSD else {
-            message("正在检查直通条件…")
+            message(L("output.checkingPassthrough"))
             return
         }
         checkingDSD = true
         let uid = prefs.uid
-        message("正在读取音源与设备支持的传输格式…", seconds: 1.5)
+        message(L("output.readingTheSourceAndSupportedDevice"), seconds: 1.5)
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
             let result = Result { try DoPPreflight.inspect(track, uid: uid) }
             DispatchQueue.main.async {
                 guard let self else { return }
                 self.checkingDSD = false
                 guard self.prefs.uid == uid else {
-                    self.message("输出设备已切换，请重新检查。")
+                    self.message(L("output.outputDeviceChangedCheckAgain"))
                     return
                 }
                 let alert = NSAlert()
-                alert.messageText = "DSD 直通检查"
+                alert.messageText = L("output.dsdPassthroughCheck")
                 var report = "\(track.title) · \(track.pretty)\n\n"
                 switch result {
                 case .failure(let error): report += error.localizedDescription
                 case .success(let (format, device)):
                     report += DoPPreflight.report(format, device: device, settings: self.prefs)
                 }
-                alert.informativeText = report + "\n\n检查过程不播放声音。实际识别结果请以设备显示的输入格式为准。"
-                alert.addButton(withTitle: "知道了")
+                alert.informativeText = report + L("dop.silentCheck")
+                alert.addButton(withTitle: L("action.ok"))
                 alert.beginSheetModal(for: self.window)
             }
         }

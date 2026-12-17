@@ -7,5 +7,5 @@ scratch="$(mktemp -d "$PWD/.build/tests/albums.XXXXXXXX")"
 trap 'rm -rf "$scratch"' EXIT
 # Share the file-private parser and index with these regression fixtures.
 cat Sources/Library/NAS.swift Sources/Library/Library.swift Tests/Albums/main.swift > "$scratch/main.swift"
-swiftc -swift-version 5 -D NAS_OFFLINE_TEST "$scratch/main.swift" -o "$scratch/check"
+swiftc -D TINGYU_CLI Sources/App/Localization.swift -swift-version 5 -D NAS_OFFLINE_TEST "$scratch/main.swift" -o "$scratch/check"
 "$scratch/check" "$scratch"

@@ -51,11 +51,11 @@ struct Catalog {
     var display = [Track]()
     var tree = [(String, Int)]()
 }
-let views = ["最近添加", "专辑", "艺人", "歌曲", "文件夹", "我喜欢的", "最近播放", "播放队列"]
+let views = [L("library.recentlyAdded"), L("library.albums"), L("library.artists"), L("library.songs"), L("library.folders"), L("player.favorites"), L("player.recentlyPlayed"), L("player.playQueue")]
 let symbols = [
     "clock", "square.stack", "music.mic", "music.note", "folder", "heart", "clock.arrow.circlepath", "list.bullet",
 ]
-let sorts = ["最近添加", "按名称", "按艺人", "按年份"]
+let sorts = [L("library.recentlyAdded"), L("player.byName"), L("player.byArtist"), L("player.byYear")]
 func leaf(_ s: String) -> String { (s as NSString).lastPathComponent }
 func parent(_ s: String) -> String { (s as NSString).deletingLastPathComponent }
 let homeDir: URL = {
@@ -71,6 +71,21 @@ let homeDir: URL = {
         return base.appendingPathComponent("听屿")
     #endif
 }()
+private let demoDirectory = homeDir.appendingPathComponent("听屿试听", isDirectory: true)
+
+extension Track {
+    // Only the bundled samples have a translated credit. Preserve metadata, IDs and search aliases.
+    func displayCredit(_ value: String) -> String {
+        if value == "听屿试听", path.hasPrefix(demoDirectory.path + "/") {
+            return L("library.demoArtist")
+        }
+        return artistDisplayName(value)
+    }
+
+    var displayArtist: String { displayCredit(artist) }
+    var displayAlbumArtist: String { displayCredit(albumArtist) }
+}
+
 final class Player: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSearchFieldDelegate {
     var window: NSWindow!
     var outputPopover: NSPopover?
@@ -139,10 +154,10 @@ final class Player: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSearchF
         (section <= 1 && grid && detail == nil) || (onProfile && catalog.artistTab == .records)
     }
     var elapsed: Double { preview ?? ((playing && !starting) ? engine.position : position) }
-    var device: String { deviceName.isEmpty ? (prefs.name.isEmpty ? "系统默认" : prefs.name) : deviceName }
-    var outText: String { playing && !starting ? (realHog ? "独占" : "共享") : (prefs.exclusive ? "独占待机" : "共享") }
+    var device: String { deviceName.isEmpty ? (prefs.name.isEmpty ? L("player.systemDefault") : prefs.name) : deviceName }
+    var outText: String { playing && !starting ? (realHog ? L("player.exclusive") : L("player.shared")) : (prefs.exclusive ? L("player.exclusiveStandby") : L("player.shared")) }
     var selected: [Track] { detail?.songs ?? catalog.display }
-    var demoRoot: URL { homeDir.appendingPathComponent("听屿试听") }
+    var demoRoot: URL { demoDirectory }
     func save(_ immediate: Bool = false) {
         saveJob?.cancel()
         let task = DispatchWorkItem { [weak self] in
@@ -156,7 +171,7 @@ final class Player: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSearchF
             let store = s.recordStore, generation = s.registryRevision
             s.writer.async {
                 do { try store.write(state, revision: generation) }
-                catch { DispatchQueue.main.async { s.message("无法保存曲库资料，请检查本地磁盘空间") } }
+                catch { DispatchQueue.main.async { s.message(L("player.couldntSaveTheLibraryCheckYour")) } }
             }
         }
         saveJob = task
@@ -510,7 +525,7 @@ final class Player: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSearchF
             now = t
             position = from
             preview = nil
-            message("请重新连接原来的 NAS 共享，再按播放。", seconds: 8)
+            message(L("player.reconnectTheOriginalNASShareThen"), seconds: 8)
             save()
             redraw()
             return
@@ -521,7 +536,7 @@ final class Player: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSearchF
         if strict && (strictDevice != prefs.uid || !prefs.match || !prefs.exclusive || prefs.gain <= 0) {
             pause()
             strictDevice = nil
-            message("设备、音量或独占状态已变化，请重新确认原精度输出。")
+            message(L("player.theDeviceVolumeOrExclusiveMode"))
             return
         }
         if direct && (!dopConfirmed || prefs.gain <= 0) {
@@ -531,7 +546,7 @@ final class Player: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSearchF
             preview = nil
             redraw()
             guard prefs.gain > 0 else {
-                message("听屿已静音。请先调低小尾巴或耳放的音量，再取消静音并确认直通。")
+                message(L("player.tingyuIsMutedTurnDownYour"))
                 return
             }
             let uid = prefs.uid
@@ -679,7 +694,7 @@ final class Player: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSearchF
             position = 0
         }
         if section == 7 { recompute() }
-        message(next ? "下一首播放 · \(list[0].title)" : "已加入队列 · \(list.count) 首")
+        message(next ? L("player.playingNext", list[0].title) : L("queue.addedCount", list.count))
         redraw()
     }
     func seek(_ p: Double) {
@@ -695,7 +710,7 @@ final class Player: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSearchF
     }
     func gain(_ v: CGFloat) {
         guard !volumeLocked else {
-            message("旁路时请用耳放调节音量，按空格可暂停。")
+            message(L("player.useYourHeadphoneAmpToAdjust"))
             return
         }
         let value = Float(max(0, min(1, v)))
@@ -712,7 +727,7 @@ final class Player: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSearchF
         guard let t = now, !pendingRestore else { return }
         let c = MPNowPlayingInfoCenter.default()
         c.nowPlayingInfo = [
-            MPMediaItemPropertyTitle: t.title, MPMediaItemPropertyArtist: t.artist, MPMediaItemPropertyAlbumTitle: t.album,
+            MPMediaItemPropertyTitle: t.title, MPMediaItemPropertyArtist: t.displayArtist, MPMediaItemPropertyAlbumTitle: t.album,
             MPMediaItemPropertyPlaybackDuration: t.duration, MPNowPlayingInfoPropertyElapsedPlaybackTime: elapsed,
             MPNowPlayingInfoPropertyPlaybackRate: playing ? 1.0 : 0.0,
         ]

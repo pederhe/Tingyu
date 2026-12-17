@@ -8,7 +8,7 @@ final class AnalysisJob {
     private let gate = NSCondition()
     private var stopped = false, suspended = false
     private var lastFile: (String, String, String)?
-    var progress = "准备分析"
+    var progress = L("analysis.preparingAnalysis")
     func pause(_ value: Bool) {
         gate.lock()
         suspended = value
@@ -102,46 +102,46 @@ final class AnalysisJob {
 extension Player {
     func analysisActions(_ menu: NSMenu) {
         if let analysis {
-            menu.option("\(analysis.progress) · \(playing ? "已暂停 · " : "")停止分析") {
+            menu.option(L("analysis.stop", analysis.progress, playing ? L("analysis.paused") : "")) {
                 analysis.cancel()
                 self.listening.idleAnalysis = false
             }
         } else {
-            menu.option("分析未测歌曲 · 响度与指纹…") {
-                if self.confirm("分析本地曲库？", "需要完整读取文件，NAS 可能产生较大流量。播放时暂停，可随时停止。不写入原文件。", "分析") {
+            menu.option(L("analysis.analyzeNewTracksForLoudnessAnd")) {
+                if self.confirm(L("analysis.analyzeTheLocalLibrary"), L("analysis.thisReadsEntireFilesAndMay"), L("analysis.analyze")) {
                     self.analyze(self.library.indexedTracks)
                 }
             }
         }
-        menu.option("空闲时自动分析新曲", listening.idleAnalysis) {
-            if !self.listening.idleAnalysis && !self.confirm("允许空闲分析？",
-                "将完整读取已连接来源的音频，包括 NAS。只在听屿运行且没有播放时分析。", "开启") { return }
+        menu.option(L("analysis.analyzeNewMusicWhenIdle"), listening.idleAnalysis) {
+            if !self.listening.idleAnalysis && !self.confirm(L("analysis.allowAnalysisWhileIdle"),
+                L("analysis.tingyuWillReadFullAudioFiles"), L("analysis.enable")) { return }
             self.listening.idleAnalysis.toggle()
             if self.listening.idleAnalysis { self.analyze(self.library.indexedTracks) } else { self.analysis?.cancel() }
             self.save()
         }
         if !analysisErrors.isEmpty {
-            menu.option("分析失败 · \(analysisErrors.count)") {
-                self.review("分析失败或文件已变更", self.analysisErrors.compactMap { self.catalog.byID[$0] })
+            menu.option(L("analysis.analysisFailed", analysisErrors.count)) {
+                self.review(L("analysis.analysisFailedOrTheFileChanged"), self.analysisErrors.compactMap { self.catalog.byID[$0] })
             }
         }
     }
     func analyze(_ list: [Track], force: Bool = false) {
-        guard analysis == nil else { message("已有分析任务 · \(analysis!.progress)"); return }
+        guard analysis == nil else { message(L("analysis.analysisInProgress", analysis!.progress)); return }
         let targets = list.filter { force || prefs.shelf.measurements[$0.id] == nil }
-        guard !targets.isEmpty else { if !listening.idleAnalysis { message("已分析全部所选歌曲") }; return }
+        guard !targets.isEmpty else { if !listening.idleAnalysis { message(L("analysis.allSelectedTracksHaveBeenAnalyzed")) }; return }
         let job = AnalysisJob()
         job.pause(playing)
         analysisErrors.removeAll()
         analysis = job
-        message(playing ? "已加入分析任务，暂停播放后开始" : "开始分析 \(targets.count) 首 · 进度见曲库工具")
+        message(playing ? L("analysis.queuedForAnalysisPausePlaybackTo") : L("analysis.started", targets.count))
         DispatchQueue.global(qos: .utility).async { [weak self] in
             var finished = 0
             for (n, t) in targets.enumerated() {
                 if job.cancelled { break }
                 let allowed = DispatchQueue.main.sync { () -> Bool in
                     guard let self, self.analysis === job else { return false }
-                    job.progress = "分析 \(n + 1) / \(targets.count)"
+                    job.progress = L("analysis.progress", n + 1, targets.count)
                     return self.library.canAccess(t.path) && !self.library.offline.contains { t.path == $0 || t.path.hasPrefix($0 + "/") }
                 }
                 if !allowed { continue }
@@ -165,7 +165,7 @@ extension Player {
                 guard let self, self.analysis === job else { return }
                 self.analysis = nil
                 self.save()
-                self.message("分析完成 \(count) 首 · 失败 \(self.analysisErrors.count) 首")
+                self.message(L("analysis.summary", count, self.analysisErrors.count))
                 self.relinkVerified()
             }
         }
@@ -174,21 +174,21 @@ extension Player {
     func measurements(_ items: [Track]) {
         guard !items.isEmpty else { return }
         let stats = prefs.shelf.measurements
-        let table = ReviewTable([("歌曲",156),("版本",130),("规格",136),("LUFS",58),("dBTP",58),("峰均比",62),
-                                 ("满幅样本",72),("用位",47),("高频线索",130),("文件",250)], count: items.count) { i,j in
+        let table = ReviewTable([(L("field.song"),156),(L("analysis.edition"),130),(L("analysis.format"),136),("LUFS",58),("dBTP",58),(L("analysis.crestFactor"),62),
+                                 (L("analysis.fullScale"),72),(L("analysis.bitsUsed"),47),(L("analysis.hFContent"),130),(L("analysis.file"),250)], count: items.count) { i,j in
             let t = items[i]
             let labels = [t.title,t.field("master").isEmpty ? leaf(parent(t.path)) : t.field("master"),t.pretty]
             if j < 3 { return labels[j] }
             if j == 9 { return t.path }
-            guard let m = stats[t.id] else { return "待分析" }
+            guard let m = stats[t.id] else { return L("analysis.pending") }
             let flag = t.isDSD || t.rate < 88200 || m.highBand >= 0 ? "—" :
-                m.highBand < -65 ? "高频弱 · 疑似升频" : String(format:"%.0f dB",m.highBand)
+                m.highBand < -65 ? L("analysis.weakHighsPossibleUpsampling") : String(format:"%.0f dB",m.highBand)
             return [String(format:"%.1f",m.lufs),String(format:"%.1f",m.peak),String(format:"%.1f dB",m.crest),
                     "\(m.clipped)",m.usedBits > 0 ? "\(m.usedBits)" : "—",flag][j-3]
         }
-        let action = table.show("音频分析与版本对比",
-            "峰均比反映动态余量。真峰值、有效用位和升频提示均为估算，满幅样本不一定削波。DSD 指标基于转 PCM。选择两首同曲可等响试听。",
-            ["分析全部", "等响 A/B", "编辑资料"], initial: [0])
+        let action = table.show(L("analysis.audioAnalysisAndEditionComparison"),
+            L("analysis.crestFactorIndicatesDynamicHeadroomTrue"),
+            [L("analysis.analyzeAll"), L("analysis.matchedAB"), L("analysis.editInfo")], initial: [0])
         let selected = table.selection.map { items[$0] }
         if action == 0 { analyze(items, force: true) }
         if action == 1 { startComparison(selected) }
@@ -197,7 +197,7 @@ extension Player {
     func startComparison(_ songs: [Track]) {
         guard songs.count == 2, songs[0].id != songs[1].id, strictDevice == nil, songs.allSatisfy({ !$0.isDSD }),
               let a = prefs.shelf.measurements[songs[0].id], let b = prefs.shelf.measurements[songs[1].id],
-              min(a.lufs,b.lufs) > -70 else { message("请选择两首已分析的非静音 PCM，并关闭原精度模式"); return }
+              min(a.lufs,b.lufs) > -70 else { message(L("analysis.chooseTwoAnalyzedNonSilentPCM")); return }
         if savedComparison == nil {
             savedComparison = (queue, cursor, elapsed, prefs.queueOrder, prefs.visited)
         }
@@ -208,7 +208,7 @@ extension Player {
         switchComparison(to: 0, position: position)
     }
     func switchComparison(to requested: Int? = nil, position: Double? = nil) {
-        guard compareSongs.count == 2, strictDevice == nil else { message("请先在版本对比中选择两首 PCM"); return }
+        guard compareSongs.count == 2, strictDevice == nil else { message(L("analysis.selectTwoPCMTracksInCompare")); return }
         let i = requested ?? (now?.id == compareSongs[0].id ? 1 : 0)
         let t = compareSongs[i]
         let offset = min(position ?? elapsed, max(0,t.duration-0.1))
@@ -219,7 +219,7 @@ extension Player {
         setQueue([t])
         if section == 7 { recompute() }
         start(t, offset)
-        message("等响 \(i == 0 ? "A" : "B")  ·  \(leaf(parent(t.path)))  ·  ⌘B 切换")
+        message(L("analysis.comparisonStatus", i == 0 ? "A" : "B", leaf(parent(t.path))))
     }
     func restoreComparison() {
         guard let old = savedComparison else { return }

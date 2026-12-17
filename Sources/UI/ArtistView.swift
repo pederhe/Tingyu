@@ -35,9 +35,9 @@ extension Player {
                 label(card.name, R(x: r.midX - titleWidth / 2, y: r.maxY + 9, width: titleWidth, height: 24),
                       16, ink, .semibold, .center)
                 c.button("ellipsis", R(x: r.midX + titleWidth / 2, y: r.maxY + 9, width: 24, height: 24),
-                         12, pale, "管理「\(card.name)」", menu)
+                         12, pale, L("artistView.manage", card.name), menu)
                 let sub = card.subtitle
-                let count = "\(card.tracks.count.formatted()) 首歌曲"
+                let count = songCountText(card.tracks.count)
                 let line = R(x: x + 8, y: r.maxY + 34, width: step - 16, height: 20)
                 label(sub.isEmpty ? count : sub, line, 13, pale, .regular, .center)
                 if !sub.isEmpty { label(count, line.offsetBy(dx: 0, dy: 20), 12, pale, .regular, .center) }
@@ -55,27 +55,27 @@ extension Player {
                 box(r, 72, rgb(0, 0.22))
                 icon("camera.fill", r, 25, .white)
             }
-            c.tap(r, "选取艺人照片", menu: menu) { self.pickArtistPhoto(card) }
+            c.tap(r, L("artistView.chooseArtistPhoto"), menu: menu) { self.pickArtistPhoto(card) }
             let x: CGFloat = 178
             label(card.name, R(x: x, y: 4, width: w - x, height: 40), 30, ink, .bold)
             let sub = card.subtitle
             if !sub.isEmpty {
                 label(sub, R(x: x + 1, y: 46, width: w - x - 4, height: 23), 15, pale, .medium)
             }
-            let info = "\(catalog.albums.count.formatted()) 张专辑    ·    \(card.tracks.count.formatted()) 首歌曲"
+            let info = L("artist.albumAndSongCount", catalog.albums.count.formatted(), card.tracks.count.formatted())
             label(info, R(x: x + 1, y: sub.isEmpty ? 52 : 70, width: w - x, height: 24), 14, pale)
             let list = selected
             let none = list.isEmpty
-            let title = catalog.artistTab == .popular && !none ? "播放热门"
-                : (catalog.artistTab == .collaborations && !none ? "播放合作" : "播放全部")
+            let title = catalog.artistTab == .popular && !none ? L("artistView.playTopSongs")
+                : (catalog.artistTab == .collaborations && !none ? L("artistView.playCollabs") : L("artistEdit.playAll"))
             if none {
-                c.pill("查看全部歌曲", "music.note.list", R(x: x, y: 107, width: 142, height: 35)) {
+                c.pill(L("artistView.viewAllSongs"), "music.note.list", R(x: x, y: 107, width: 142, height: 35)) {
                     self.switchArtistTab(.songs)
                 }
             } else {
-                c.pill(title, "play.fill", R(x: x, y: 107, width: 112, height: 35), primary: true) { self.play(list, 0) }
-                c.pill("加入队列", "text.badge.plus", R(x: x + 124, y: 107, width: 110, height: 35)) { self.enqueue(list) }
-                c.button("ellipsis", R(x: x + 245, y: 107, width: 34, height: 35), 15, ink, "艺人操作", menu)
+                c.pill(title, "play.fill", R(x: x, y: 107, width: 150, height: 35), primary: true) { self.play(list, 0) }
+                c.pill(L("booklets.addToQueue"), "text.badge.plus", R(x: x + 162, y: 107, width: 135, height: 35)) { self.enqueue(list) }
+                c.button("ellipsis", R(x: x + 308, y: 107, width: 34, height: 35), 15, ink, L("artistView.artistOptions"), menu)
             }
         }
         if c.visibleRect.minY < profileTop {
@@ -84,29 +84,29 @@ extension Player {
             box(R(x: 0, y: y + 36, width: w, height: 0.8), 0, edge)
             for tab in ArtistTab.allCases {
                 let active = catalog.artistTab == tab
-                let span = width(tab.rawValue, 15, .semibold) + 2
+                let span = width(tab.title, 15, .semibold) + 2
                 let r = R(x: x, y: y, width: span, height: 32)
                 if active { box(R(x: x, y: y + 34.5, width: span, height: 2.5), 1.25, linkBlue) }
-                label(tab.rawValue, r, 15, active ? linkBlue : pale, active ? .semibold : .medium, .center)
-                c.tap(r.insetBy(dx: -7, dy: -4), tab.rawValue) { self.switchArtistTab(tab) }
+                label(tab.title, r, 15, active ? linkBlue : pale, active ? .semibold : .medium, .center)
+                c.tap(r.insetBy(dx: -7, dy: -4), tab.title) { self.switchArtistTab(tab) }
                 x += span + 32
             }
             switch catalog.artistTab {
             case .records:
-                let text = newestFirst ? "最新在前" : "最早在前"
-                let r = R(x: w - 100, y: y + 1, width: 98, height: 30)
+                let text = newestFirst ? L("artistView.newestFirst") : L("artistView.oldestFirst")
+                let r = R(x: w - 128, y: y + 1, width: 126, height: 30)
                 if c.hover == c.hits.count { box(r, 8, soft) }
                 icon("arrow.up.arrow.down", R(x: r.minX + 7, y: r.minY, width: 25, height: 30), 12, pale)
-                label(text, R(x: r.minX + 34, y: r.minY, width: 62, height: 30), 13, pale)
-                c.tap(r, "切换发行年份顺序") { self.newestFirst.toggle(); self.recompute(top: true) }
+                label(text, R(x: r.minX + 34, y: r.minY, width: 92, height: 30), 13, pale)
+                c.tap(r, L("artistView.reverseYearOrder")) { self.newestFirst.toggle(); self.recompute(top: true) }
             case .songs:
                 c.pill(quality.short, "line.3.horizontal.decrease.circle",
                        R(x: w - 181, y: y - 1, width: 99, height: 30), primary: quality != .any) {
                     self.qualityMenu(allowSmart: false).show()
                 }
-                label("\(selected.count.formatted()) 首", R(x: w - 80, y: y, width: 72, height: 30), 12, pale, .medium, .right)
+                label(trackCountText(selected.count), R(x: w - 80, y: y, width: 72, height: 30), 12, pale, .medium, .right)
             default:
-                label("\(selected.count.formatted()) 首", R(x: w - 150, y: y, width: 142, height: 30), 13, pale, .medium, .right)
+                label(trackCountText(selected.count), R(x: w - 150, y: y, width: 142, height: 30), 13, pale, .medium, .right)
             }
         }
     }
@@ -119,13 +119,13 @@ extension Player {
         switch catalog.artistTab {
         case .popular:
             symbol = "chart.bar"
-            text = "听满 30 秒或半首歌后，这里会按播放次数排名。"
+            text = L("artistView.songsRankByPlayCountAfter")
         case .collaborations:
             symbol = "person.2"
-            text = "暂未找到标注了多位艺人的合作歌曲。"
+            text = L("artistView.noCollaborationsWithMultipleCreditedArtists")
         default:
             symbol = "waveform"
-            text = "没有符合当前音质的歌曲。"
+            text = L("artistView.noSongsMatchTheCurrentQuality")
         }
         let y = profileTop + max(32, min(125, (c.bounds.height - profileTop - 85) / 2))
         icon(symbol, R(x: 0, y: y, width: c.bounds.width, height: 42), 28, pale)

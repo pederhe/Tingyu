@@ -6,5 +6,5 @@ mkdir -p "$PWD/.build/tests"
 scratch="$(mktemp -d "$PWD/.build/tests/tingyu-network.XXXXXXXX")"
 trap 'rm -rf "$scratch"' EXIT
 cat Sources/Library/NAS.swift Sources/Library/Library.swift Tests/Network/main.swift > "$scratch/main.swift"
-swiftc -swift-version 5 -D NAS_OFFLINE_TEST "$scratch/main.swift" -o "$scratch/check"
+swiftc -D TINGYU_CLI Sources/App/Localization.swift -swift-version 5 -D NAS_OFFLINE_TEST "$scratch/main.swift" -o "$scratch/check"
 "$scratch/check" "$scratch"

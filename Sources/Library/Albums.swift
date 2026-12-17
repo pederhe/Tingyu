@@ -35,7 +35,7 @@ extension Album {
         discs.count > 1 ? first.albumCoverTrack : first
     }
     var discCaption: String { discs.count > 1 ? " · \(discs.count) CD" : "" }
-    var versionCaption: String { versions.count > 1 ? " · \(versions.count) 个版本" : "" }
+    var versionCaption: String { versions.count > 1 ? L("albums.editionCount", versions.count) : "" }
     mutating func choose(_ id: String) {
         guard let e = versions.first(where: { $0.id == id }) else { return }
         choice = id
@@ -132,7 +132,7 @@ extension Player {
             albumRules.preferred[a.familyID] = id
             save()
             recompute()
-            message("已设为专辑墙的默认版本")
+            message(L("albums.setAsTheDefaultEditionIn"))
         }
         if detail == nil { albumScroll = scroll.contentView.bounds.origin }
         detail = a
@@ -146,18 +146,18 @@ extension Player {
         for (i, e) in a.versions.enumerated() {
             let title = albumRules.labels[e.id] ?? e.subtitle
             let item = menu.option(
-                "\(i + 1)   " + String(title.prefix(60)) + (e.id == defaultKey ? "   ·   默认" : ""), e.id == a.choice
+                "\(i + 1)   " + String(title.prefix(60)) + (e.id == defaultKey ? L("albums.default") : ""), e.id == a.choice
             ) {
                 self.changeEdition(a, e.id, remember: false)
             }
             item.toolTip = e.name + " · " + e.subtitle + "\n" + parent(e.first.path)
         }
         menu.sep()
-        menu.option("分析与版本对比…") { self.measurements(a.versions.flatMap(\.songs)) }
+        menu.option(L("albums.analyzeAndCompareEditions")) { self.measurements(a.versions.flatMap(\.songs)) }
         if defaultKey != a.choice {
-            menu.option("将当前版本设为默认") { self.changeEdition(a, a.choice, remember: true) }
+            menu.option(L("albums.makeThisTheDefaultEdition")) { self.changeEdition(a, a.choice, remember: true) }
         }
-        menu.option("单独显示当前版本") {
+        menu.option(L("albums.showThisEditionSeparately")) {
             self.updateOrganization { $0.families[a.choice] = "single:" + a.choice }
         }
         return menu
@@ -173,24 +173,24 @@ extension Player {
             return $0.name.localizedStandardCompare($1.name) == .orderedAscending
         }
         guard !candidates.isEmpty else {
-            message("当前视图没有其他可选专辑")
+            message(L("albums.noOtherAlbumsInThisView"))
             return
         }
         let alert = NSAlert()
-        alert.messageText = asDiscs ? "与「\(a.title)」合并为多碟专辑" : "为「\(a.title)」添加另一版本"
-        alert.informativeText = asDiscs ? "当前专辑排在前面，所选专辑排在后面。仅影响听屿的展示。" : "两个版本保留各自的封面和曲目，可随时分开。"
+        alert.messageText = asDiscs ? L("albums.combineDiscs", a.title) : L("albums.addAnotherEditionOf", a.title)
+        alert.informativeText = asDiscs ? L("albums.theCurrentAlbumComesFirstThen") : L("albums.bothEditionsKeepTheirCoversAnd")
         let picker = NSComboBox(frame: R(x: 0, y: 0, width: 410, height: 26))
-        let labels = candidates.enumerated().map { i, e in "\(e.name) · \(e.first.albumArtist) · \(e.subtitle)  (\(i+1))" }
+        let labels = candidates.enumerated().map { i, e in "\(e.name) · \(e.first.displayAlbumArtist) · \(e.subtitle)  (\(i+1))" }
         picker.addItems(withObjectValues: labels)
         picker.completes = true
         picker.selectItem(at: 0)
         picker.numberOfVisibleItems = 12
         alert.accessoryView = picker
-        alert.addButton(withTitle: asDiscs ? "合并" : "归为同一专辑")
-        alert.addButton(withTitle: "取消").keyEquivalent = "\u{1b}"
+        alert.addButton(withTitle: asDiscs ? L("albums.merge") : L("albums.groupAsOneAlbum"))
+        alert.addButton(withTitle: L("action.cancel")).keyEquivalent = "\u{1b}"
         guard alert.runModal() == .alertFirstButtonReturn else { return }
         guard let i = labels.firstIndex(of: picker.stringValue) else {
-            message("请选择列表中的专辑")
+            message(L("albums.chooseAnAlbumFromTheList"))
             return
         }
         let other = candidates[i]
@@ -209,16 +209,16 @@ extension Player {
     func organizationMenu(_ a: Album, _ menu: NSMenu) {
         guard section < 2, a.edition != nil else { return }
         menu.sep()
-        if a.versions.count > 1 { menu.sub("切换版本", versionsMenu(a)) }
-        menu.option("编辑版本名称…") {
+        if a.versions.count > 1 { menu.sub(L("albums.switchEdition"), versionsMenu(a)) }
+        menu.option(L("albums.renameEdition")) {
             let alert = NSAlert()
-            alert.messageText = "版本名称"
-            alert.informativeText = "例如「日版首发」或「重制版」。留空可恢复自动命名。"
+            alert.messageText = L("albums.editionName")
+            alert.informativeText = L("albums.forExampleFirstPressingOrRemaster")
             let field = NSTextField(frame: R(x: 0, y: 0, width: 280, height: 24))
             field.stringValue = self.albumRules.labels[a.choice] ?? ""
             alert.accessoryView = field
-            alert.addButton(withTitle: "保存")
-            alert.addButton(withTitle: "取消").keyEquivalent = "\u{1b}"
+            alert.addButton(withTitle: L("action.save"))
+            alert.addButton(withTitle: L("action.cancel")).keyEquivalent = "\u{1b}"
             alert.window.initialFirstResponder = field
             guard alert.runModal() == .alertFirstButtonReturn else { return }
             let value = String(field.stringValue.trimmingCharacters(in: .whitespacesAndNewlines).prefix(60))
@@ -228,24 +228,24 @@ extension Player {
         }
         if query.isEmpty && quality == .any {
             let grouping = NSMenu()
-            grouping.option("与其他专辑合并为多碟…") { self.pair(a, asDiscs: true) }
-            grouping.option("添加另一版本…") { self.pair(a, asDiscs: false) }
+            grouping.option(L("albums.mergeIntoMultiDiscAlbum")) { self.pair(a, asDiscs: true) }
+            grouping.option(L("albums.addAnotherEdition")) { self.pair(a, asDiscs: false) }
             if albumRules.joined[a.choice] != nil {
-                grouping.option("撤销多碟合并") { self.updateOrganization { $0.joined[a.choice] = nil } }
+                grouping.option(L("albums.undoDiscMerge")) { self.updateOrganization { $0.joined[a.choice] = nil } }
             } else if a.discs.count > 1 {
-                grouping.option("按碟拆开显示") { self.updateOrganization { $0.split.insert(a.first.albumID) } }
+                grouping.option(L("albums.showDiscsSeparately")) { self.updateOrganization { $0.split.insert(a.first.albumID) } }
             } else if albumRules.split.contains(a.first.albumID) {
-                grouping.option("重新合为多碟专辑") { self.updateOrganization { $0.split.remove(a.first.albumID) } }
+                grouping.option(L("albums.recombineDiscs")) { self.updateOrganization { $0.split.remove(a.first.albumID) } }
             }
             if albumRules.families[a.choice] != nil {
-                grouping.option("恢复自动版本分组") { self.updateOrganization { $0.families[a.choice] = nil } }
+                grouping.option(L("albums.restoreAutomaticEditionGroups")) { self.updateOrganization { $0.families[a.choice] = nil } }
             }
-            menu.sub("整理专辑", grouping)
+            menu.sub(L("albums.organizeAlbum"), grouping)
         }
-        menu.option("选取本地封面…") { self.pickArtwork(a) }
+        menu.option(L("albums.chooseLocalArtwork")) { self.pickArtwork(a) }
         let sourceKey = Album.sourceKey(a.first, albumRules)
         if albumRules.covers[sourceKey] != nil {
-            menu.option("恢复原封面") {
+            menu.option(L("albums.restoreOriginalArtwork")) {
                 self.albumRules.covers[sourceKey] = nil
                 self.gradientKey = ""
                 self.save()
@@ -286,8 +286,8 @@ extension Player {
         let sourceKey = Album.sourceKey(a.first, albumRules)
         let panel = NSOpenPanel()
         panel.allowedContentTypes = [.image]
-        panel.prompt = "使用封面"
-        panel.message = "只在听屿中更换「\(a.title)」的封面，原文件保持不变。"
+        panel.prompt = L("albums.useArtwork")
+        panel.message = L("albums.replaceCover", a.title)
         panel.beginSheetModal(for: window) { [weak self] choice in
             guard choice == .OK, let url = panel.url else { return }
             let key = UUID().uuidString
@@ -296,7 +296,7 @@ extension Player {
                 DispatchQueue.main.async {
                     guard let self else { return }
                     guard let image else {
-                        self.message("无法读取或保存这张封面")
+                        self.message(L("albums.couldntReadOrSaveThisArtwork"))
                         return
                     }
                     self.albumRules.covers[sourceKey] = key

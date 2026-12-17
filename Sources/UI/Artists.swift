@@ -1,14 +1,22 @@
 import AppKit
 
-enum ArtistTab: String, CaseIterable {
-    case records = "专辑", popular = "热门歌曲", songs = "全部歌曲", collaborations = "合作作品"
+enum ArtistTab: CaseIterable {
+    case records, popular, songs, collaborations
+    var title: String {
+        switch self {
+        case .records: return L("library.albums")
+        case .popular: return L("artists.topSongs")
+        case .songs: return L("artists.allSongs")
+        case .collaborations: return L("artists.collaborations")
+        }
+    }
 }
 
 struct ArtistCard {
     let person: ArtistIdentity
     let tracks: [Track]
     var id: String { person.id }
-    var name: String { person.name }
+    var name: String { tracks.first?.displayCredit(person.name) ?? artistDisplayName(person.name) }
     var subtitle: String { person.aliases.joined(separator: "  ·  ") }
 
     // Each recording stays a single library item, even when credited to several people.

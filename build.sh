@@ -11,7 +11,7 @@ case "$mode" in
     release|install) ;;
     test) APP="$BUILDDIR/.test.noindex/听屿测试.app" ;;
     debug) APP="$BUILDDIR/.debug.noindex/听屿调试.app" ;;
-    *) echo "用法  ./build.sh [release|install|debug|test]" >&2; exit 2 ;;
+    *) echo "Usage / 用法  ./build.sh [release|install|debug|test]" >&2; exit 2 ;;
 esac
 # Only package project resources, even if the local tree contains more files.
 export COPYFILE_DISABLE=1
@@ -22,6 +22,12 @@ trap 'rm -rf "$STAGE"' EXIT
 CONT="$STAGE/Contents"
 mkdir -p "$BUILDDIR" "$CONT"/{MacOS,Resources,Helpers}
 cp Resources/Info.plist "$CONT"
+for lang in en zh-Hans; do
+    mkdir -p "$CONT/Resources/$lang.lproj"
+    for table in Localizable InfoPlist; do
+        plutil -convert binary1 -o "$CONT/Resources/$lang.lproj/$table.strings" "Resources/$lang.lproj/$table.strings"
+    done
+done
 sources=(Sources/{App,Audio,Library,Playback,UI}/*.swift)
 if [[ "$mode" == test || "$mode" == debug ]]; then
     sources+=(Tests/Bench/*.swift)
@@ -29,6 +35,13 @@ if [[ "$mode" == test || "$mode" == debug ]]; then
     plutil -replace CFBundleIdentifier -string "app.tingyu.privateplayer.$mode" "$CONT/Info.plist"
     plutil -replace CFBundleDisplayName -string "$name" "$CONT/Info.plist"
     plutil -replace CFBundleName -string "$name" "$CONT/Info.plist"
+    for lang in en zh-Hans; do
+        display="$name"
+        if [[ "$lang" == en ]]; then display="Tingyu ($mode)"; fi
+        for key in CFBundleName CFBundleDisplayName; do
+            plutil -replace "$key" -string "$display" "$CONT/Resources/$lang.lproj/InfoPlist.strings"
+        done
+    done
 fi
 cp Resources/Mist.icns LICENSE ThirdParty/{COPYING.LGPLv2.1,NOTICE.txt,FFmpeg-LICENSE.md} "$CONT/Resources/"
 copy_demo() {

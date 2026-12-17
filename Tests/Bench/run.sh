@@ -11,10 +11,14 @@ BUILD_DIR="$product" ./build.sh test
 app="$product/.test.noindex/听屿测试.app/Contents/MacOS/Tingyu"
 export TINGYU_TEST="$tmp/screenshots"
 export TINGYU_HOME="$tmp/testUI"
-"$app"
-RESTORE=1 "$app"
-CHECK_SMART=1 "$app"
-TINGYU_HOME="$tmp/dop" DOP_UI=1 "$app"
+# Switch languages on the same fixture to verify that IDs and paths remain stable.
+TINGYU_EXPECT_LANGUAGE=zh-Hans "$app" -AppleLanguages '(zh-Hans)'
+TINGYU_EXPECT_LANGUAGE=en RESTORE=1 "$app" -AppleLanguages '(fr-FR,zh-Hans)'
+TINGYU_EXPECT_LANGUAGE=en CHECK_SMART=1 "$app" -AppleLanguages '(en)'
+TINGYU_HOME="$tmp/en" TINGYU_TEST="$tmp/screenshots/en" TINGYU_EXPECT_LANGUAGE=en "$app" -AppleLanguages '(en)'
+for lang in en zh-Hans; do
+    TINGYU_HOME="$tmp/dop-$lang" TINGYU_TEST="$tmp/screenshots/$lang" TINGYU_EXPECT_LANGUAGE="$lang" DOP_UI=1 "$app" -AppleLanguages "($lang)"
+done
 TINGYU_HOME="$tmp/backup" CHECK_BACKUP=1 "$app"
 fixture="$tmp/1985 - fixture"
 mkdir -p "$fixture"

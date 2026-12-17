@@ -21,7 +21,8 @@ jobs:
         run: |
           python3 Scripts/public_source.py --tracked
           python3 Tests/Privacy/test.py
-          plutil -lint Resources/Info.plist
+      - name: Check translations and English fallback
+        run: ./Tests/Localization/run.sh
       - name: Run offline regression tests
         run: ./Scripts/test.sh
       - name: Build and verify both architectures
@@ -29,6 +30,9 @@ jobs:
           ./build.sh release
           app='build/听屿.app'
           codesign --verify --deep --strict "$app"
+          for lang in en zh-Hans; do
+            plutil -lint "$app/Contents/Resources/$lang.lproj/"{Localizable,InfoPlist}.strings
+          done
           for exe in MacOS/Tingyu Helpers/ffmpeg Helpers/ffprobe; do
             archs="$(lipo -archs "$app/Contents/$exe")"
             [[ " $archs " == *" arm64 "* && " $archs " == *" x86_64 "* ]]

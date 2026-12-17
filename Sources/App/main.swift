@@ -25,7 +25,7 @@ extension Player {
             contentRect: R(x: 0, y: 0, width: w, height: h),
             styleMask: [.titled, .resizable, .closable, .miniaturizable, .fullSizeContentView], backing: .buffered,
             defer: false)
-        window.title = "听屿"
+        window.title = L("app.name")
         window.titleVisibility = .hidden
         window.titlebarAppearsTransparent = true
         window.isReleasedWhenClosed = false
@@ -47,9 +47,9 @@ extension Player {
         page.paint = { [weak self] c in self?.paintPage(c) }
         folders.paint = { [weak self] c in self?.paintFolders(c) }
         bar.paint = { [weak self] c in self?.transport(c) }
-        search.placeholderString = "搜索"
-        search.toolTip = "搜索歌名、专辑或艺人，支持拼音和首字母  ⌘F"
-        search.setAccessibilityLabel("搜索曲库")
+        search.placeholderString = L("menu.search")
+        search.toolTip = L("menu.searchSongsAlbumsOrArtistsBy")
+        search.setAccessibilityLabel(L("menu.searchLibrary"))
         search.controlSize = .large
         search.font = .systemFont(ofSize: 13)
         search.delegate = self
@@ -132,7 +132,7 @@ extension Player {
         layout()
         updateNASStatus()
         library.load()
-        if recordStore.unavailable { message("歌曲身份记录无法读取，请从备份还原。已保留歌单和本地资料。", seconds: 12) }
+        if recordStore.unavailable { message(L("menu.couldntReadTrackIDsRestoreA"), seconds: 12) }
         #if DEBUG
             if testing() { return }
         #endif
@@ -177,6 +177,30 @@ extension Player {
         NSApp.appearance = prefs.style == 0 ? nil : NSAppearance(named: prefs.style == 1 ? .aqua : .darkAqua)
         redraw()
     }
+    private func languageMenu() -> NSMenu {
+        let menu = NSMenu()
+        let defaults = UserDefaults.standard
+        let domain = Bundle.main.bundleIdentifier.flatMap { defaults.persistentDomain(forName: $0) }
+        let preferred = (domain?["AppleLanguages"] as? [String])?.first
+        let choices: [(String, String?)] = [
+            (L("language.system"), nil), ("English", "en"), ("简体中文", "zh-Hans"),
+        ]
+        for (title, code) in choices {
+            let selected = preferred.map { AppLanguage.resolve([$0]).rawValue } == code
+            menu.option(title, selected) { [weak menu, weak self] in
+                // AppleLanguages in this app's own domain also localizes AppKit on next launch.
+                if let code {
+                    defaults.set([code], forKey: "AppleLanguages")
+                } else {
+                    defaults.removeObject(forKey: "AppleLanguages")
+                }
+                for item in menu?.items ?? [] { item.state = item.title == title ? .on : .off }
+                self?.message(L("language.changed"), seconds: 7)
+            }
+        }
+        return menu
+    }
+
     func makeMenu() {
         let m = NSMenu()
         func group(_ title: String) -> NSMenu {
@@ -185,35 +209,36 @@ extension Player {
             sub.title = title
             return sub
         }
-        let a = group("听屿")
-        a.option("关于听屿") { NSApp.orderFrontStandardAboutPanel(nil) }
-        a.option("音频输出…", false, ",") { self.outputs() }
+        let a = group(L("app.name"))
+        a.option(L("menu.aboutTingyu")) { NSApp.orderFrontStandardAboutPanel(nil) }
+        a.option(L("menu.audioOutput"), false, ",") { self.outputs() }
+        a.sub(L("language.title"), languageMenu())
         a.sep()
-        a.option("隐藏听屿", false, "h") { NSApp.hide(nil) }
-        a.option("退出听屿", false, "q") { NSApp.terminate(nil) }
-        let f = group("曲库")
-        f.option("添加音乐…", false, "o") { self.addFiles() }
-        f.option("添加 NAS 文件夹…") { self.addNAS() }
-        f.option("添加三首试听曲") { self.demo() }
-        f.option("刷新曲库", false, "r") { self.library.refresh() }
-        f.option("新建播放列表…", false, "n") { self.newList() }
-        f.option("导入 M3U / M3U8…") { self.importM3U() }
-        f.option("导出当前列表为 M3U / M3U8…") { self.exportM3U(self.selected, self.title) }
-        f.option("新建智能歌单…") { self.smartEditor() }
+        a.option(L("menu.hideTingyu"), false, "h") { NSApp.hide(nil) }
+        a.option(L("menu.quitTingyu"), false, "q") { NSApp.terminate(nil) }
+        let f = group(L("menu.library"))
+        f.option(L("menu.addMusic"), false, "o") { self.addFiles() }
+        f.option(L("menu.addNASFolder")) { self.addNAS() }
+        f.option(L("menu.addDemoTracks")) { self.demo() }
+        f.option(L("menu.refreshLibrary"), false, "r") { self.library.refresh() }
+        f.option(L("menu.newPlaylist"), false, "n") { self.newList() }
+        f.option(L("menu.importM3UM3U8")) { self.importM3U() }
+        f.option(L("menu.exportCurrentListAsM3UM3U8")) { self.exportM3U(self.selected, self.title) }
+        f.option(L("menu.newSmartPlaylist")) { self.smartEditor() }
         f.sep()
-        f.option("曲库工具…") { self.libraryTools().show() }
-        f.option("备份曲库…") { self.exportLibraryBackup() }
-        f.option("还原曲库…") { self.restoreLibraryBackup() }
+        f.option(L("menu.libraryTools")) { self.libraryTools().show() }
+        f.option(L("menu.backUpLibrary")) { self.exportLibraryBackup() }
+        f.option(L("menu.restoreLibrary")) { self.restoreLibraryBackup() }
         f.sep()
-        f.option("关闭窗口", false, "w") { self.window.performClose(nil) }
-        let e = group("编辑")
+        f.option(L("menu.closeWindow"), false, "w") { self.window.performClose(nil) }
+        let e = group(L("menu.edit"))
         for (name, key, sel) in [
-            ("撤销", "z", "undo:"), ("剪切", "x", "cut:"), ("复制", "c", "copy:"), ("粘贴", "v", "paste:"),
-            ("全选", "a", "selectAll:"),
+            (L("menu.undo"), "z", "undo:"), (L("menu.cut"), "x", "cut:"), (L("menu.copy"), "c", "copy:"), (L("menu.paste"), "v", "paste:"),
+            (L("menu.selectAll"), "a", "selectAll:"),
         ] {
             e.addItem(withTitle: name, action: NSSelectorFromString(sel), keyEquivalent: key)
         }
-        e.option("搜索", false, "f") {
+        e.option(L("menu.search"), false, "f") {
             if self.mini { self.toggleMini() }
             self.full = false
             self.sidebar = true
@@ -221,27 +246,27 @@ extension Player {
             self.window.makeFirstResponder(self.search)
             self.search.selectText(nil)
         }
-        let p = group("播放")
-        p.option("等响对比 · 切换 A/B", false, "b") { self.switchComparison() }
-        p.option("退出等响对比") { self.restoreComparison() }
-        p.option("专业音频…") { self.audioMenu().show() }
-        p.option("实时播放诊断…") { self.showDiagnostics() }
+        let p = group(L("menu.playback"))
+        p.option(L("menu.switchLevelMatchedAB"), false, "b") { self.switchComparison() }
+        p.option(L("menu.exitABComparison")) { self.restoreComparison() }
+        p.option(L("menu.advancedAudio")) { self.audioMenu().show() }
+        p.option(L("menu.playbackDiagnostics")) { self.showDiagnostics() }
         p.sep()
-        p.option("播放或暂停") { self.toggle() }
-        p.option("上一首", false, "\u{F702}") { self.prev() }
-        p.option("下一首", false, "\u{F703}") { self.next() }
-        p.option("喜欢或取消喜欢", false, "l") { if let t = self.now { self.like(t) } }
-        p.option("清空队列…") { self.clearQueue() }
-        p.option("播放队列", false, "j") { self.showQueue() }
-        let view = group("显示")
-        view.option("正在播放", false, "p") { self.toggleFull() }
-        view.option("切换迷你模式", false, "m") { self.toggleMini() }.keyEquivalentModifierMask = [.command, .shift]
-        view.option("显示或隐藏边栏", false, "s") {
+        p.option(L("menu.playOrPause")) { self.toggle() }
+        p.option(L("menu.previousTrack"), false, "\u{F702}") { self.prev() }
+        p.option(L("menu.nextTrack"), false, "\u{F703}") { self.next() }
+        p.option(L("menu.toggleFavorite"), false, "l") { if let t = self.now { self.like(t) } }
+        p.option(L("menu.clearQueue")) { self.clearQueue() }
+        p.option(L("player.playQueue"), false, "j") { self.showQueue() }
+        let view = group(L("menu.view"))
+        view.option(L("menu.nowPlaying"), false, "p") { self.toggleFull() }
+        view.option(L("menu.toggleMiniPlayer"), false, "m") { self.toggleMini() }.keyEquivalentModifierMask = [.command, .shift]
+        view.option(L("menu.toggleSidebar"), false, "s") {
             self.sidebar.toggle()
             self.layout()
         }.keyEquivalentModifierMask = [.command, .control]
-        view.option("最小化", false, "m") { self.window.miniaturize(nil) }
-        view.option("进入或退出全屏幕", false, "f") { self.window.toggleFullScreen(nil) }.keyEquivalentModifierMask = [
+        view.option(L("menu.minimize"), false, "m") { self.window.miniaturize(nil) }
+        view.option(L("menu.toggleFullScreen"), false, "f") { self.window.toggleFullScreen(nil) }.keyEquivalentModifierMask = [
             .control, .command,
         ]
         NSApp.mainMenu = m
@@ -251,8 +276,8 @@ extension Player {
         panel.canChooseFiles = true
         panel.canChooseDirectories = true
         panel.allowsMultipleSelection = true
-        panel.prompt = "添加到曲库"
-        panel.message = "选择音乐文件或文件夹。听屿只读取原文件，封面与索引保存在这台 Mac 上。"
+        panel.prompt = L("menu.addToLibrary")
+        panel.message = L("menu.chooseMusicFilesOrFoldersTingyu")
         panel.beginSheetModal(for: window) { [weak self] result in if result == .OK { self?.add(panel.urls) } }
     }
     func add(_ urls: [URL]) {
@@ -276,8 +301,8 @@ extension Player {
                 try FileManager.default.copyItem(at: folder, to: local)
             }
             add([local])
-            message("试听曲已添加到本机 · 点击专辑查看歌曲")
-        } catch { message("无法添加试听曲，请检查本机剩余空间。") }
+            message(L("menu.demoTracksAddedOpenAnAlbum"))
+        } catch { message(L("menu.couldntAddTheDemoTracksCheck")) }
     }
     func toggleFull() {
         if mini {
@@ -285,7 +310,7 @@ extension Player {
             return
         }
         guard now != nil else {
-            message("先选择一首歌曲")
+            message(L("menu.selectASongFirst"))
             return
         }
         full.toggle()
@@ -297,7 +322,7 @@ extension Player {
     }
     func toggleMini() {
         if window.styleMask.contains(.fullScreen) {
-            message("请先退出全屏幕")
+            message(L("menu.exitFullScreenFirst"))
             return
         }
         mini.toggle()

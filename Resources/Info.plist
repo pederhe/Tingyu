@@ -3,9 +3,9 @@
 <plist version="1.0">
 <dict>
 	<key>CFBundleDevelopmentRegion</key>
-	<string>zh_CN</string>
+	<string>en</string>
 	<key>CFBundleDisplayName</key>
-	<string>听屿</string>
+	<string>Tingyu</string>
 	<key>CFBundleDocumentTypes</key>
 	<array>
 		<dict>
@@ -26,7 +26,7 @@
 				<string>aac</string>
 			</array>
 			<key>CFBundleTypeName</key>
-			<string>音乐文件</string>
+			<string>Music File</string>
 			<key>CFBundleTypeRole</key>
 			<string>Viewer</string>
 			<key>LSHandlerRank</key>
@@ -41,27 +41,28 @@
 	<string>app.tingyu.privateplayer</string>
 	<key>CFBundleLocalizations</key>
 	<array>
+		<string>en</string>
 		<string>zh-Hans</string>
 	</array>
 	<key>CFBundleName</key>
-	<string>听屿</string>
+	<string>Tingyu</string>
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
 	<key>CFBundleShortVersionString</key>
-	<string>2.1.2</string>
+	<string>2.2.0</string>
 	<key>CFBundleVersion</key>
-	<string>17</string>
+	<string>18</string>
 	<key>LSMinimumSystemVersion</key>
 	<string>14.0</string>
 	<key>NSHighResolutionCapable</key>
 	<true/>
 	<key>NSLocalNetworkUsageDescription</key>
-	<string>用于连接你选择的局域网音乐目录。</string>
+	<string>Connect to music folders you choose on your local network.</string>
 	<key>NSNetworkVolumesUsageDescription</key>
-	<string>读取你选择的共享音乐目录，索引保存在本机。</string>
+	<string>Read music from selected network shares and keep the index on this Mac.</string>
 	<key>NSPrincipalClass</key>
 	<string>NSApplication</string>
 	<key>NSRemovableVolumesUsageDescription</key>
-	<string>读取你选择的音乐文件。</string>
+	<string>Read music files you select on removable drives.</string>
 </dict>
 </plist>

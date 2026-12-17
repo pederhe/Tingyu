@@ -22,13 +22,13 @@ extension Player {
 
     func volumeButton(_ c: Surface, _ speaker: R, _ tint: Color) {
         if volumeLocked {
-            c.button("lock.fill", speaker, 13, tint.withAlphaComponent(0.65), "音量旁路 · 请用耳放调节音量") {
-                self.message("音量旁路时请用耳放调节音量，按空格可暂停。")
+            c.button("lock.fill", speaker, 13, tint.withAlphaComponent(0.65), L("volume.volumeBypassedAdjustOnYourAmp")) {
+                self.message(L("volume.adjustVolumeOnYourAmpDuring"))
             }
             return
         }
         c.wheel = (speaker, { [weak self] in self?.scrollVolume($0) })
-        c.button(volumeIcon, speaker, 16, tint, "音量 \(volumeLabel) · 点击展开，滚动微调") { [weak self, weak c] in
+        c.button(volumeIcon, speaker, 16, tint, L("volume.adjust", volumeLabel)) { [weak self, weak c] in
             guard let c else { return }
             self?.showVolume(at: speaker, in: c)
         }
@@ -43,10 +43,10 @@ extension Player {
             let x = c.bounds.midX
             label(self.volumeLabel, R(x: 0, y: 7, width: c.bounds.width, height: 20), 12, ink, .medium, .center, true)
             let track = R(x: x - 18, y: 37, width: 36, height: 104)
-            c.slider(track, Double(self.prefs.gain), ink, "拖动调节音量", vertical: true) { [weak self] value, _ in
+            c.slider(track, Double(self.prefs.gain), ink, L("volume.dragToAdjustVolume"), vertical: true) { [weak self] value, _ in
                 self?.gain(value)
             }
-            let tip = self.prefs.gain > 0 ? "静音" : "恢复音量 \(OutputPath.percent(self.unmutedGain))"
+            let tip = self.prefs.gain > 0 ? L("volume.mute") : L("volume.unmute", OutputPath.percent(self.unmutedGain))
             c.button(self.volumeIcon, R(x: x - 18, y: 150, width: 36, height: 34), 16, ink, tip) { [weak self] in
                 guard let self else { return }
                 self.gain(self.prefs.gain > 0 ? 0 : CGFloat(self.unmutedGain))

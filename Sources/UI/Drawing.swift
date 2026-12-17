@@ -315,7 +315,7 @@ final class LibrarySearchField: NSSearchField {
             "magnifyingglass", R(x: 16, y: 0, width: 24, height: bounds.height), 16,
             active ? sidebarGlyph : pale, .regular)
         label(
-            "搜索", R(x: 45, y: 0, width: 114, height: bounds.height), 13,
+            L("menu.search"), R(x: 45, y: 0, width: 114, height: bounds.height), 13,
             active ? sidebarLabel : pale)
     }
     override func mouseDown(with event: NSEvent) {

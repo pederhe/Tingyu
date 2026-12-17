@@ -1,0 +1,6 @@
+"CFBundleDisplayName" = "Tingyu";
+"CFBundleName" = "Tingyu";
+"Music File" = "Music File";
+"NSLocalNetworkUsageDescription" = "Connect to music folders you choose on your local network.";
+"NSNetworkVolumesUsageDescription" = "Read music from selected network shares and keep the index on this Mac.";
+"NSRemovableVolumesUsageDescription" = "Read music files you select on removable drives.";

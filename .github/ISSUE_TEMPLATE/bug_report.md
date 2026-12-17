@@ -1,21 +1,22 @@
 ---
-name: 报告问题
-about: 播放、曲库、界面或构建出现异常
+name: Bug report · 报告问题
+about: Playback, library, interface or build issues · 播放、曲库、界面或构建出现异常
 title: ""
 ---
 
+Please omit full logs, personal paths, network addresses, device IDs, backups and private recordings. Follow SECURITY.md for private reports.
 请勿粘贴完整日志、个人目录、NAS 地址、设备 UID、备份或私人音乐。安全问题请按 SECURITY.md 私下报告。
 
-### 复现步骤
+### Steps to reproduce · 复现步骤
 
 1.
 2.
 
-### 预期结果与实际结果
+### Expected and actual results · 预期结果与实际结果
 
-### 环境
+### Environment · 环境
 
-- 听屿版本、macOS 版本、Apple 芯片或 Intel
-- 能否用内置试听曲复现
-- 如与播放有关，注明音频格式、采样率、输出模式和连接类型
-- 如与构建有关，附上已脱敏的第一条错误
+- Tingyu and macOS versions, Apple silicon or Intel · 听屿版本、macOS 版本、Apple 芯片或 Intel
+- Reproducible with the demo tracks? · 能否用内置试听曲复现
+- Playback format, sample rate, output mode and connection · 音频格式、采样率、输出模式和连接类型
+- First build error with personal information removed · 构建时已脱敏的第一条错误

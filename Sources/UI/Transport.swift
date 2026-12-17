@@ -16,23 +16,23 @@ extension Player {
             c.button(symbol, R(x: p - w / 2, y: center - w / 2, width: w, height: w), size, tint, tip, click)
             if chosen { box(R(x: p - 2, y: center + w / 2 - 1, width: 4, height: 4), 2, tint) }
         }
-        b(0, "shuffle", "随机播放", prefs.shuffle) {
+        b(0, "shuffle", L("transport.shuffle"), prefs.shuffle) {
             self.toggleShuffle()
         }
-        b(1, large ? "backward.end.fill" : "backward.fill", "上一首") { self.prev() }
-        b(2, playing ? "pause.fill" : "play.fill", playing ? "暂停  空格" : "播放  空格") { self.toggle() }
-        b(3, large ? "forward.end.fill" : "forward.fill", "下一首") { self.next() }
-        b(4, prefs.loop == 2 ? "repeat.1" : "repeat", ["顺序播放", "列表循环", "单曲循环"][prefs.loop], prefs.loop != 0) {
+        b(1, large ? "backward.end.fill" : "backward.fill", L("menu.previousTrack")) { self.prev() }
+        b(2, playing ? "pause.fill" : "play.fill", playing ? L("transport.pauseSpace") : L("transport.playSpace")) { self.toggle() }
+        b(3, large ? "forward.end.fill" : "forward.fill", L("menu.nextTrack")) { self.next() }
+        b(4, prefs.loop == 2 ? "repeat.1" : "repeat", [L("transport.playInOrder"), L("transport.repeatAll"), L("transport.repeatOne")][prefs.loop], prefs.loop != 0) {
             self.prefs.loop = (self.prefs.loop + 1) % 3
             self.engine.queueChanged()
             self.save()
             self.redraw()
-            self.message(["顺序播放", "列表循环", "单曲循环"][self.prefs.loop], seconds: 1.3)
+            self.message([L("transport.playInOrder"), L("transport.repeatAll"), L("transport.repeatOne")][self.prefs.loop], seconds: 1.3)
         }
     }
     func scrub(_ c: Surface, _ t: Track, _ r: R, _ tint: Color) {
         let value = t.duration > 0 ? elapsed / t.duration : 0
-        c.slider(r, value, tint, "拖动以跳转") { value, done in
+        c.slider(r, value, tint, L("transport.dragToSeek")) { value, done in
             guard self.now?.id == t.id else { return }
             if done {
                 self.seek(t.duration * value)
@@ -62,7 +62,7 @@ extension Player {
             side = mini ? 44 : 38
             text = art + side + 11
             queue = width - (mini ? 98 : 95)
-            divider = queue - (showDevice ? (width >= 745 ? 194 : 170) : 50)
+            divider = queue - (showDevice ? (width >= 745 ? 228 : 194) : 50)
         }
     }
     // Keep time updates on their own small layer, separate from the album
@@ -113,23 +113,23 @@ extension Player {
         controls(c, R(x: strip.first, y: y - 20, width: strip.span, height: 40))
         let right = strip.divider
         let area = R(x: strip.art - 5, y: y - 24, width: right - strip.art, height: 48)
-        let tip = mini ? "返回大窗口" : (now == nil ? "添加音乐" : "正在播放")
+        let tip = mini ? L("transport.returnToMainWindow") : (now == nil ? L("browse.addMusic") : L("menu.nowPlaying"))
         c.tap(area, tip, menu: { if let t = self.now { self.songMenu(t) } }) {
             if self.now == nil && !self.mini { self.addFiles() } else { self.toggleFull() }
         }
         if let t = now {
             cover(t, R(x: strip.art, y: y - strip.side / 2, width: strip.side, height: strip.side), 6)
-            let title = buffering ? "正在缓冲…" : starting ? "正在载入…" : t.title
+            let title = buffering ? L("transport.buffering") : starting ? L("transport.loading") : t.title
             let tx = strip.text
             let space = right - tx - 43
             let tw = min(width(title, 13, .semibold) + 3, max(62, space * 0.66))
             label(title, R(x: tx, y: y - 21, width: tw, height: 22), 13, ink, .semibold)
-            label(t.artist, R(x: tx + tw + 7, y: y - 21, width: space - tw - 7, height: 22), 12, pale)
+            label(t.displayArtist, R(x: tx + tw + 7, y: y - 21, width: space - tw - 7, height: 22), 12, pale)
             let liked = prefs.liked.contains(t.id)
             c.button(
                 liked ? "heart.fill" : "heart", R(x: right - 39, y: y - 24, width: 31, height: 24), 13,
                 liked ? accent : pale,
-                liked ? "取消喜欢" : "我喜欢"
+                liked ? L("browse.removeFromFavorites") : L("browse.addToFavorites")
             ) { self.like(t) }
         } else {
             let mark = R(x: c.bounds.midX - 19, y: y - 19, width: 38, height: 38)
@@ -140,38 +140,42 @@ extension Player {
             box(R(x: right, y: y - 14, width: 1, height: 28), 0, edge)
         }
         let deviceIcon = R(x: right + 9, y: y - 17, width: 32, height: 34)
-        c.button("hifispeaker", deviceIcon, 16, dopActive ? linkBlue : ink, "音频输出与信号路径") { self.outputs() }
+        c.button("hifispeaker", deviceIcon, 16, dopActive ? linkBlue : ink, L("transport.audioOutputAndSignalPath")) { self.outputs() }
         if strip.showDevice {
             let title = device.replacingOccurrences(of: "TOPPING ", with: "", options: [.caseInsensitive])
             let tx = right + 44
             let available = q - tx - 9
             let mode = "  ·  " + outText
             let modeWidth = width(mode, 12, .medium) + 1
-            let nameWidth = min(width(title, 12, .medium) + 1, available - modeWidth)
-            label(title, R(x: tx, y: y - 19, width: nameWidth, height: 20), 12, ink, .medium)
-            label(mode, R(x: tx + nameWidth, y: y - 19, width: modeWidth, height: 20), 12, ink, .medium)
-            var desc = actualRate > 0 ? "PCM · " + hz(actualRate) : "音频输出"
+            let showMode = width(title, 12, .medium) + modeWidth + 3 <= available
+            let nameWidth = showMode ? available - modeWidth : available
+            let titleWidth = min(nameWidth, width(title, 12, .medium) + 1)
+            label(title, R(x: tx, y: y - 19, width: titleWidth, height: 20), 12, ink, .medium)
+            if showMode {
+                label(mode, R(x: tx + titleWidth, y: y - 19, width: modeWidth, height: 20), 12, ink, .medium)
+            }
+            var desc = actualRate > 0 ? "PCM · " + hz(actualRate) : (showMode ? L("browse.audioOutput") : outText)
             if let t = now, t.isDSD {
                 if usesDoP {
-                    desc = dopActive ? t.format + " → DoP" : "DSD 直通待机"
+                    desc = dopActive ? t.format + " → DoP" : L("transport.doPStandby")
                 } else {
                     let conversion = t.format + " → PCM"
                     let detail = conversion + " " + hz(actualRate)
                     desc = actualRate > 0 && width(detail, 11) + 1 <= available ? detail : conversion
                 }
             }
-            if usesInteger { desc = actualRate > 0 ? "原精度 · " + hz(actualRate) : "原精度待机" }
+            if usesInteger { desc = actualRate > 0 ? L("transport.bitPerfect") + hz(actualRate) : L("transport.bitPerfectStandby") }
             label(desc, R(x: tx, y: y, width: available, height: 19), 11, dopActive || usesInteger ? linkBlue : pale)
-            c.tap(R(x: tx - 3, y: y - 22, width: available + 8, height: 44), device + " · " + desc + " · 信号路径") {
+            c.tap(R(x: tx - 3, y: y - 22, width: available + 8, height: 44), device + " · " + desc + L("transport.signalPath")) {
                 self.outputs()
             }
         }
-        c.button("list.bullet", R(x: q, y: y - 17, width: 32, height: 34), 15, section == 7 ? accent : ink, "播放队列") {
+        c.button("list.bullet", R(x: q, y: y - 17, width: 32, height: 34), 15, section == 7 ? accent : ink, L("player.playQueue")) {
             self.showQueue()
         }
         volumeButton(c, R(x: q + 35, y: y - 17, width: 32, height: 34), ink)
         if mini {
-            c.button("arrow.up.left.and.arrow.down.right", R(x: w - 37, y: 2, width: 28, height: 26), 11, ink, "返回大窗口") {
+            c.button("arrow.up.left.and.arrow.down.right", R(x: w - 37, y: 2, width: 28, height: 26), 11, ink, L("transport.returnToMainWindow")) {
                 self.toggleMini()
             }
             if !banner.isEmpty { label(banner, R(x: 95, y: 1, width: w - 146, height: 21), 11, accent, .medium, .center) }
@@ -220,13 +224,13 @@ extension Player {
         grad(c.bounds, palette(t), 77)
         let white = Color.white
         let dim = white.withAlphaComponent(0.75)
-        c.button("chevron.down", R(x: 100, y: 16, width: 33, height: 31), 15, white, "返回曲库") { self.back() }
-        label("返回曲库", R(x: 143, y: 16, width: 130, height: 31), 14, white, .medium)
-        c.tap(R(x: 136, y: 16, width: 135, height: 31), "返回曲库") { self.back() }
-        c.button("arrow.down.right.and.arrow.up.left", R(x: w - 148, y: 15, width: 45, height: 33), 16, white, "迷你模式") {
+        c.button("chevron.down", R(x: 100, y: 16, width: 33, height: 31), 15, white, L("transport.backToLibrary")) { self.back() }
+        label(L("transport.backToLibrary"), R(x: 143, y: 16, width: 130, height: 31), 14, white, .medium)
+        c.tap(R(x: 136, y: 16, width: 135, height: 31), L("transport.backToLibrary")) { self.back() }
+        c.button("arrow.down.right.and.arrow.up.left", R(x: w - 148, y: 15, width: 45, height: 33), 16, white, L("transport.miniPlayer")) {
             self.toggleMini()
         }
-        c.button("list.bullet", R(x: w - 95, y: 15, width: 45, height: 33), 16, white, "播放队列") { self.showQueue() }
+        c.button("list.bullet", R(x: w - 95, y: 15, width: 45, height: 33), 16, white, L("player.playQueue")) { self.showQueue() }
         let size = floor(min(w * 0.391, h - 235, 635))
         let x = round((w - size * 2) / 3)
         let y = round((h - size) / 2) - 27
@@ -235,14 +239,14 @@ extension Player {
         cover(t, R(x: x, y: y, width: size, height: size), 14, 23)
         label(t.album, R(x: x, y: y + size + 18, width: size - 55, height: 28), 17, white, .semibold)
         label(
-            t.albumArtist + (t.year == 0 ? "" : "   ·   \(t.year)"), R(x: x, y: y + size + 47, width: size - 20, height: 22),
+            t.displayAlbumArtist + (t.year == 0 ? "" : "   ·   \(t.year)"), R(x: x, y: y + size + 47, width: size - 20, height: 22),
             14, dim)
-        c.button("ellipsis", R(x: x + size - 35, y: y + size + 18, width: 34, height: 30), 16, white, "更多操作") {
+        c.button("ellipsis", R(x: x + size - 35, y: y + size + 18, width: 34, height: 30), 16, white, L("browse.moreOptions")) {
             self.songMenu(t)
         }
         icon("waveform", R(x: tx, y: y + 4, width: 23, height: 30), 16, white)
         label(
-            buffering ? "正在缓冲" : starting ? "正在载入" : playing ? "正在播放" : "已暂停",
+            buffering ? L("output.buffering") : starting ? L("transport.loadingLabel") : playing ? L("menu.nowPlaying") : L("output.paused"),
             R(x: tx + 31, y: y + 3, width: size - 145, height: 32), 14, white, .medium)
         label(
             String(format: "%02d   /   %02d", cursor + 1, queue.count),
@@ -251,10 +255,10 @@ extension Player {
         let liked = prefs.liked.contains(t.id)
         c.button(
             liked ? "heart.fill" : "heart", R(x: tx + size - 42, y: y + 105 * ratio - 18, width: 40, height: 38), 20, white,
-            "我喜欢"
+            L("browse.addToFavorites")
         ) { self.like(t) }
         label(
-            t.artist + "   ·   " + t.album, R(x: tx, y: y + 144 * ratio, width: size, height: 34 * ratio),
+            t.displayArtist + "   ·   " + t.album, R(x: tx, y: y + 144 * ratio, width: size, height: 34 * ratio),
             min(23, 21 * ratio), dim)
         controls(c, R(x: tx + 25, y: y + size * 0.704 - 32, width: size - 50, height: 64), large: true)
         let bottom = y + size * 0.87
@@ -264,23 +268,23 @@ extension Player {
         icon("chevron.right", R(x: tx + size - 24, y: bottom + 23, width: 23, height: 29), 12, white)
         let format: String
         if usesDoP {
-            format = t.format + "    →    DoP  ·  " + (dopActive ? "直通  ·  载波 " + hz(actualRate) : "待播放")
+            format = t.format + "    →    DoP  ·  " + (dopActive ? L("transport.doPCarrier") + hz(actualRate) : L("advanced.ready"))
         } else {
             format = t.pretty + "    →    "
-                + (actualRate > 0 ? "PCM  " + hz(actualRate) + (actualRate == t.rate ? "  ·  匹配" : "  ·  已转换") : "PCM  ·  待播放")
+                + (actualRate > 0 ? "PCM  " + hz(actualRate) + (actualRate == t.rate ? L("transport.matched") : L("transport.converted")) : L("transport.pcmReady"))
         }
         label(format, R(x: tx, y: bottom + 60, width: size, height: 28), 14, dim)
-        c.tap(R(x: tx, y: bottom, width: size, height: 95), "配置输出设备") { self.outputs() }
+        c.tap(R(x: tx, y: bottom, width: size, height: 95), L("transport.configureOutput")) { self.outputs() }
         let fy = h - 77
         box(R(x: x, y: fy, width: w - 2 * x, height: 1), 0, white.withAlphaComponent(0.20))
         icon(onlineShares == 0 ? "wifi.slash" : "wifi", R(x: x, y: fy + 17, width: 24, height: 33), 14, dim)
-        label(library.network.protected.isEmpty ? "NAS · 未添加" : "NAS · " + nasStatus, R(x: x + 32, y: fy + 17, width: 220, height: 33), 13, dim)
+        label(library.network.protected.isEmpty ? L("transport.nasNoSources") : "NAS · " + nasStatus, R(x: x + 32, y: fy + 17, width: 220, height: 33), 13, dim)
         let up = queueNext()
         label(
-            up.map { "下一首     " + $0.title } ?? "队列末尾",
+            up.map { L("transport.upNext") + $0.title } ?? L("transport.endOfQueue"),
             R(x: w * 0.36, y: fy + 17, width: w * 0.32, height: 33), 14, dim, .medium, .center)
         if volumeLocked {
-            label("请用耳放调节音量", R(x: w - x - 156, y: fy + 17, width: 117, height: 33), 13, dim, .medium, .right)
+            label(L("transport.adjustVolumeOnYourAmp"), R(x: w - x - 156, y: fy + 17, width: 117, height: 33), 13, dim, .medium, .right)
         }
         volumeButton(c, R(x: w - x - 36, y: fy + 16, width: 36, height: 34), white)
     }

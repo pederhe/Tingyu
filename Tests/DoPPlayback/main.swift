@@ -361,7 +361,7 @@ func networkRead(_ behavior: Interruption) {
         precondition(final.played == before)
         if behavior == .pause { precondition(!stopped) }
         else { precondition(problem != nil) }
-        if behavior == .replace { precondition(final.pcmReaders == 1 && problem!.contains("更换")) }
+        if behavior == .replace { precondition(final.pcmReaders == 1 && problem!.contains(L("audio.sourceReplaced"))) }
         if behavior == .prolonged { precondition(final.pcmReaders == 4) }
     }
 }

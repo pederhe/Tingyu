@@ -9,7 +9,7 @@ struct OutputDevice {
     // These are verified carrier formats on the Mac side only.
     let dopFormats: [DoPFormat]
     var hasDoPCarrier: Bool { !dopFormats.isEmpty }
-    var dopLevels: String { dopFormats.map(\.label).joined(separator: "、") }
+    var dopLevels: String { dopFormats.map(\.label).joined(separator: L("audio.listSeparator")) }
 }
 
 extension Track {
@@ -59,22 +59,22 @@ private enum Hardware {
         return track.rate
     }
     static func message(_ code: Int32, direct: Bool = false) -> String {
-        if code == 7 { return "音乐读取中断，已停止。连接恢复后请按播放键继续。" }
+        if code == 7 { return L("audio.playbackStoppedWhenTheConnectionFailed") }
         if direct {
             switch code {
-            case 1: return "USB 设备已断开或发生变化，直通已停止。"
-            case 2: return "DSD 直通需要独占输出。请关闭占用该设备的应用。"
-            case 4: return "无法保持 DoP 所需的整数格式和采样率，已停止播放。"
-            case 5: return "请在音频输出中选中支持 DoP 的 USB 设备。"
-            case 6: return "设备音量或静音状态不适合直通。请检查输出设置或关闭直通。"
-            default: return "无法启动 DoP。请检查 USB 设备，或关闭直通后重试。"
+            case 1: return L("audio.theUSBDeviceChangedOrDisconnected")
+            case 2: return L("audio.dsdPassthroughRequiresExclusiveOutputClose")
+            case 4: return L("audio.playbackStoppedBecauseTheRequiredDoP")
+            case 5: return L("audio.selectAUSBDeviceThatSupports")
+            case 6: return L("audio.checkTheDeviceVolumeAndMute")
+            default: return L("audio.couldntStartDoPCheckTheUSB")
             }
         }
         switch code {
-        case 1: return "输出设备已断开或不可用。请检查连接并重新选择设备。"
-        case 2: return "无法独占这台设备。请退出占用它的应用，或关闭独占输出。"
-        case 4: return "设备的音频格式已改变或无法切换。请检查采样率后重试。"
-        default: return "无法启动音频输出。请重新选择设备。"
+        case 1: return L("audio.theOutputDeviceIsDisconnectedOr")
+        case 2: return L("audio.couldntGetExclusiveAccessCloseOther")
+        case 4: return L("audio.theDeviceFormatChangedOrCouldnt")
+        default: return L("audio.couldntStartAudioOutputSelectThe")
         }
     }
 }
@@ -249,11 +249,11 @@ private final class PlaySession {
         tyBuffer(output, options.whole ? 86400 : options.seconds, options.memory)
         if direct || options.integer {
             if options.integer && (!match || track.isDSD || ![16,24,32].contains(track.bits) || uid.isEmpty || !exclusive) {
-                finish("原精度模式需要指定设备、独占、跟随采样率和双声道整数无损音源。")
+                finish(L("audio.bitPerfectModeRequiresASpecific"))
                 return
             }
             guard !uid.isEmpty && exclusive else {
-                finish("请在音频输出中选中支持 DoP 的 USB 设备并开启独占。")
+                finish(L("audio.selectADoPCapableUSBDevice"))
                 return
             }
             // Validate the actual file on a reader thread before taking ownership
@@ -273,12 +273,12 @@ private final class PlaySession {
                             : tyOpenInteger(output, id, key, reader.rate, UInt32(track.bits))
                         if direct && code == 4 {
                             let rate = String(format: "%g", reader.rate / 1000)
-                            finish("无法使用 \(rate) kHz 的 DoP 整数载波。可关闭直通后转为 PCM 播放。")
+                            finish(L("audio.noCompatibleDoPIntegerCarrierAt", rate))
                             return false
                         }
                         guard code == 0 else {
                             finish(direct ? Hardware.message(code, direct: true) :
-                                "设备未通过原精度检查，请检查独占、整数格式、静音和系统音量。已停止。")
+                                L("audio.bitPerfectPlaybackStoppedCheckExclusive"))
                             return false
                         }
                         monitorDevice(name, exclusive: true)
@@ -338,9 +338,9 @@ private final class PlaySession {
             }
         }
         if stalled > 3 && running && waiting {
-            finish("暂时无法读取歌曲。请检查文件或 NAS 连接，恢复后可继续播放。")
+            finish(L("audio.cantReadTheTrackCheckThe"))
         } else if stalled > 4 && running && !waiting {
-            finish("输出设备已停止响应。请检查连接后重试。")
+            finish(L("audio.theOutputDeviceStoppedRespondingCheck"))
         }
     }
     private func begin() -> Bool {
@@ -571,7 +571,7 @@ private final class PlaySession {
             guard !producerStopped else { return }
             usleep(tyTailMS(output) * 1000)
         } else if fault == nil {
-            fault = "没有读到可播放的音频，请检查文件或尝试重新播放。"
+            fault = L("audio.noPlayableAudioFoundCheckThe")
         }
         let reason = fault
         control.async { [self] in if !tyLimited(output) { finish(reason) } }
@@ -594,13 +594,13 @@ final class SampleBlock {
     }
     deinit { words?.deallocate(); pcm?.deallocate(); integers?.deallocate() }
     func submit(to output: OpaquePointer, count: Int) throws {
-        guard count > 0, count <= tySpace(output) else { throw PlaybackFailure("播放缓冲区异常。") }
+        guard count > 0, count <= tySpace(output) else { throw PlaybackFailure(L("audio.audioBufferError")) }
         if let words {
             guard tyWriteDoP(output, words, UInt32(count)) == UInt32(count)
-            else { throw PlaybackFailure("DSD 数据不完整或传输中断，直通已停止。") }
+            else { throw PlaybackFailure(L("audio.dsdPassthroughStoppedBecauseOfMissing")) }
         } else if let integers {
             guard tyWriteInteger(output, integers, UInt32(count)) == UInt32(count)
-            else { throw PlaybackFailure("原精度传输中断。") }
+            else { throw PlaybackFailure(L("audio.bitPerfectPlaybackInterrupted")) }
         } else if let pcm {
             if scale != 1 {
                 for i in 0..<(2 * count) { pcm[i] = max(-1, min(1, pcm[i] * scale)) }
@@ -620,13 +620,13 @@ final class TrackStream {
         let cue = track.id.hasPrefix(track.path + "#cue:")
         let length = cue ? max(0, track.duration - from) : 0
         guard rate.isFinite, rate > 0, rate <= 1_536_000, offset.isFinite, offset >= 0, offset < 1e9, !cue || (length.isFinite && length > 0 && length < 1e9)
-        else { throw PlaybackFailure("曲目时间无效，请刷新曲库。") }
+        else { throw PlaybackFailure(L("audio.invalidTrackTimeRefreshYourLibrary")) }
         // Round absolute positions to keep adjoining CUE indices consistent.
         remaining = cue ? Int(((track.start + track.duration) * rate).rounded() - (offset * rate).rounded()) : Int.max
         if direct {
             let reader = try DoPReader(path: track.path, offset: offset)
             guard reader.rate == rate, track.isDSD, abs(track.rate - rate * 16) < 0.1, reader.remainingFrames > 0
-            else { throw PlaybackFailure("DSD 音源已变化或没有可播放的数据，请刷新曲库。") }
+            else { throw PlaybackFailure(L("audio.theDSDSourceChangedOrHas")) }
             remaining = min(remaining, Int(reader.remainingFrames))
             dsd = reader
             helper = nil
@@ -636,7 +636,7 @@ final class TrackStream {
             helper = nil
             guard [16,24,32].contains(track.bits),
                 let handle = tyReadOpenInteger(track.path, rate, offset, UInt32(track.bits))
-            else { throw PlaybackFailure("无法验证原始位深。需要双声道 16/24/32 位整数 WAV、AIFF、CAF、FLAC 或 ALAC。") }
+            else { throw PlaybackFailure(L("audio.cantVerifyTheOriginalBitDepth")) }
             ext = handle
         } else if ExtraDecoder.accepts(track.path) {
             dsd = nil
@@ -662,7 +662,7 @@ final class TrackStream {
             n = Int(tyReadInteger(ext, ints + 2 * offset, UInt32(request)))
         } else if let pcm = block.pcm, let ext {
             n = Int(tyRead(ext, pcm + 2 * offset, UInt32(request)))
-        } else { throw PlaybackFailure("音频格式不一致。") }
+        } else { throw PlaybackFailure(L("audio.audioFormatsDontMatch")) }
         guard n >= 0, n <= request, dsd == nil || n > 0
         else { throw SourceFailure.read }
         remaining = n > 0 ? remaining - n : 0
@@ -673,14 +673,14 @@ final class TrackStream {
 private enum SourceFailure: LocalizedError {
     case unavailable, read
     var errorDescription: String? {
-        self == .unavailable ? "无法打开歌曲。请检查文件、声道格式或 NAS 连接。" : "音频读取失败，请检查文件和网络连接。"
+        self == .unavailable ? L("audio.cantOpenTheTrackCheckThe") : L("audio.cantReadTheAudioCheckThe")
     }
 }
 
 private enum NetworkFailure: LocalizedError {
     case changed, disconnected
     var errorDescription: String? {
-        self == .changed ? "音乐文件或挂载目录已更换，请刷新曲库后重新播放。" : Hardware.message(7)
+        self == .changed ? L("audio.sourceReplaced") : Hardware.message(7)
     }
 }
 

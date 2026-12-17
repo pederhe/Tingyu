@@ -7,35 +7,35 @@ extension Player {
 
     private func sourceMenu() -> NSMenu {
         let menu = NSMenu()
-        menu.option("添加音乐…") { self.addFiles() }
+        menu.option(L("menu.addMusic")) { self.addFiles() }
         if connecting {
-            menu.option("正在连接 NAS…")
+            menu.option(L("menu.connectingToNAS"))
         } else {
-            menu.option("添加 NAS 文件夹…") { self.addNAS() }
+            menu.option(L("menu.addNASFolder")) { self.addNAS() }
         }
-        menu.sub("NAS 与自动刷新", networkMenu())
-        menu.option("添加试听曲") { self.demo() }
+        menu.sub(L("menu.nasAndAutoRefresh"), networkMenu())
+        menu.option(L("menu.addDemoTracksLabel")) { self.demo() }
 
         if library.scanning || !library.roots.isEmpty {
             menu.sep()
             if library.scanning {
-                menu.option("停止扫描") { self.library.cancel() }
+                menu.option(L("menu.stopScan")) { self.library.cancel() }
             } else {
-                menu.option("刷新曲库") { self.library.refresh() }
+                menu.option(L("menu.refreshLibrary")) { self.library.refresh() }
             }
         }
         if !library.roots.isEmpty {
             let removal = NSMenu()
             for path in library.roots {
                 let title = (path as NSString).abbreviatingWithTildeInPath
-                let offline = library.offline.contains(path) ? "  ·  离线" : ""
+                let offline = library.offline.contains(path) ? L("menu.offline") : ""
                 let item = removal.option(title + offline) {
                     guard self.library.roots.contains(path) else { return }
                     guard
                         self.confirm(
-                            "移除音乐来源？",
-                            "\(path)\n\n仅从曲库移除此来源。电脑和 NAS 上的文件都会保留。",
-                            "移除来源")
+                            L("menu.removeMusicSource"),
+                            L("menu.removeSourceWarning", path),
+                            L("menu.removeSource"))
                     else { return }
                     if self.folder == path || self.folder.hasPrefix(path + "/") {
                         self.folder = ""
@@ -44,13 +44,13 @@ extension Player {
                 }
                 item.toolTip = path
             }
-            menu.sub("移除音乐来源", removal)
+            menu.sub(L("menu.removeMusicSourceLabel"), removal)
         }
         if library.hiddenCount > 0 {
             menu.sep()
-            menu.option("恢复隐藏的歌曲（\(library.hiddenCount)）") {
+            menu.option(L("menu.restoreHiddenSongs", library.hiddenCount)) {
                 self.library.restoreHidden()
-                self.message("已恢复隐藏的歌曲")
+                self.message(L("menu.hiddenSongsRestored"))
             }
         }
         return menu
@@ -58,26 +58,26 @@ extension Player {
 
     func settingsMenu() -> NSMenu {
         let menu = NSMenu()
-        menu.sub("专业音频", audioMenu())
-        menu.option("音频输出…") { self.outputs() }
-        menu.sub("曲库与来源", sourceMenu())
-        menu.sub("曲库工具", libraryTools())
-        menu.sub("NAS 与自动刷新", networkMenu())
+        menu.sub(L("menu.advancedAudioLabel"), audioMenu())
+        menu.option(L("menu.audioOutput")) { self.outputs() }
+        menu.sub(L("browse.libraryAndSources"), sourceMenu())
+        menu.sub(L("menu.libraryToolsLabel"), libraryTools())
+        menu.sub(L("menu.nasAndAutoRefresh"), networkMenu())
         menu.sep()
-        menu.option("新建智能歌单…") { self.smartEditor() }
-        menu.option("备份曲库…") { self.exportLibraryBackup() }
-        menu.option("还原曲库…") { self.restoreLibraryBackup() }
+        menu.option(L("menu.newSmartPlaylist")) { self.smartEditor() }
+        menu.option(L("menu.backUpLibrary")) { self.exportLibraryBackup() }
+        menu.option(L("menu.restoreLibrary")) { self.restoreLibraryBackup() }
         menu.sep()
         let appearance = NSMenu()
-        for (index, name) in ["跟随系统", "浅色", "深色"].enumerated() {
+        for (index, name) in [L("menu.system"), L("menu.light"), L("menu.dark")].enumerated() {
             appearance.option(name, prefs.style == index) {
                 self.prefs.style = index
                 self.applyAppearance()
                 self.save()
             }
         }
-        menu.sub("外观", appearance)
-        menu.option(mini ? "退出迷你播放器" : "切换到迷你播放器") { self.toggleMini() }
+        menu.sub(L("menu.appearance"), appearance)
+        menu.option(mini ? L("menu.exitMiniPlayer") : L("menu.switchToMiniPlayer")) { self.toggleMini() }
         return menu
     }
 
@@ -87,55 +87,55 @@ extension Player {
         let fromRow = songs.indices.contains(row) && songs[row].id == t.id
         if fromRow { batchMenu(songs, row, menu) }
         if fromRow {
-            menu.option("播放") {
+            menu.option(L("action.play")) {
                 if self.section == 7 && songs.map(\.id) == self.prefs.queue { self.jumpQueue(row) }
                 else { self.play(songs, row) }
             }
         } else if now?.id == t.id {
-            menu.option(playing ? "暂停" : "播放") {
+            menu.option(playing ? L("menu.pause") : L("action.play")) {
                 if self.now?.id == t.id { self.toggle() }
             }
         } else {
-            menu.option("播放") { self.play([t], 0) }
+            menu.option(L("action.play")) { self.play([t], 0) }
         }
-        menu.option("下一首播放") { self.enqueue([t], next: true) }
-        menu.option("添加到播放队列") { self.enqueue([t]) }
+        menu.option(L("menu.playNext")) { self.enqueue([t], next: true) }
+        menu.option(L("artistEdit.addToPlayQueue")) { self.enqueue([t]) }
 
         if section == 7, fromRow, queue.indices.contains(row), queue[row].id == t.id, row != cursor {
             menu.sep()
             let original = prefs.queue
             if row > 0 {
-                menu.option("上移") { self.changeQueue(row, .move(-1), original) }
+                menu.option(L("menu.moveUp")) { self.changeQueue(row, .move(-1), original) }
             }
             if row + 1 < queue.count {
-                menu.option("下移") { self.changeQueue(row, .move(1), original) }
+                menu.option(L("menu.moveDown")) { self.changeQueue(row, .move(1), original) }
             }
-            menu.option("从播放队列移除") { self.changeQueue(row, .remove, original) }
+            menu.option(L("menu.removeFromQueue")) { self.changeQueue(row, .remove, original) }
         }
         menu.sep()
-        menu.option(prefs.liked.contains(t.id) ? "取消喜欢" : "喜欢") { self.like(t) }
-        menu.sub("添加到歌单", playlistMenu([t]))
+        menu.option(prefs.liked.contains(t.id) ? L("browse.removeFromFavorites") : L("menu.favorite")) { self.like(t) }
+        menu.sub(L("artistEdit.addToPlaylist"), playlistMenu([t]))
         let listIndex = section - 8
         if fromRow, prefs.lists.indices.contains(listIndex), prefs.lists[listIndex].rule == nil {
             let name = prefs.lists[listIndex].name
-            menu.option("从此歌单移除") {
+            menu.option(L("menu.removeFromThisPlaylist")) {
                 guard self.matchesList(listIndex, name) else { return }
                 self.prefs.lists[listIndex].ids.removeAll { $0 == t.id }
                 self.save()
                 self.recompute()
-                self.message("已从「\(name)」移除")
+                self.message(L("menu.removedFrom", name))
             }
         }
         menu.sep()
-        menu.sub("歌曲评分", ratingMenu(t.id))
-        menu.option("音频分析…") { self.measurements([t]) }
-        menu.option("编辑歌曲资料…") { self.editTags([t]) }
-        menu.option("校正整碟曲序…") { self.orderDisc(t) }
-        if t.isDSD { menu.option("检查 DSD 直通条件…") { self.inspectDoP(t) } }
-        menu.option("在访达中显示") { self.revealSong(t) }
-        menu.option("在曲库中隐藏") {
+        menu.sub(L("menu.songRating"), ratingMenu(t.id))
+        menu.option(L("menu.audioAnalysis")) { self.measurements([t]) }
+        menu.option(L("menu.editSongInfo")) { self.editTags([t]) }
+        menu.option(L("menu.renumberDisc")) { self.orderDisc(t) }
+        if t.isDSD { menu.option(L("menu.checkDSDPassthrough")) { self.inspectDoP(t) } }
+        menu.option(L("libraryTools.showInFinder")) { self.revealSong(t) }
+        menu.option(L("menu.hideInLibrary")) {
             self.library.hide(t)
-            self.message("歌曲已隐藏，可在「曲库与来源」中恢复")
+            self.message(L("menu.songHiddenRestoreItFromLibrary"))
         }
         menu.show()
     }
@@ -144,26 +144,26 @@ extension Player {
         guard !a.songs.isEmpty else { return }
         let songs = section == 2 || !a.versions.isEmpty ? a.songs : a.songs.sorted(by: trackOrder)
         let menu = NSMenu()
-        menu.option("播放全部") { self.play(songs, 0) }
-        menu.option("接下来播放") { self.enqueue(songs, next: true) }
-        menu.option("添加到播放队列") { self.enqueue(songs) }
+        menu.option(L("artistEdit.playAll")) { self.play(songs, 0) }
+        menu.option(L("menu.playNextInQueue")) { self.enqueue(songs, next: true) }
+        menu.option(L("artistEdit.addToPlayQueue")) { self.enqueue(songs) }
         menu.sep()
-        menu.sub("添加到歌单", playlistMenu(songs))
-        menu.option("在访达中显示") { self.revealSong(a.first) }
+        menu.sub(L("artistEdit.addToPlaylist"), playlistMenu(songs))
+        menu.option(L("libraryTools.showInFinder")) { self.revealSong(a.first) }
         if a.edition != nil || songs.allSatisfy({ $0.albumID == a.first.albumID }) { albumCollection(a, menu) }
-        menu.option("分析与版本对比…") { self.measurements(a.versions.isEmpty ? songs : a.versions.flatMap(\.songs)) }
-        menu.option("编辑整版资料…") { self.editTags(songs) }
-        menu.option("校正曲序…") { self.orderDisc(a.first) }
+        menu.option(L("albums.analyzeAndCompareEditions")) { self.measurements(a.versions.isEmpty ? songs : a.versions.flatMap(\.songs)) }
+        menu.option(L("menu.editEditionInfo")) { self.editTags(songs) }
+        menu.option(L("menu.editTrackOrder")) { self.orderDisc(a.first) }
         organizationMenu(a, menu)
         menu.show()
     }
 
     func revealSong(_ t: Track) {
         if library.offline.contains(where: { $0 == t.path || t.path.hasPrefix($0 + "/") }) {
-            message("音乐来源暂不可用，请重新连接后刷新曲库")
+            message(L("menu.musicSourceUnavailableReconnectAndRefresh"))
             return
         }
-        guard library.canAccess(t.path) else { message("请先重新连接原来的 NAS 共享。"); return }
+        guard library.canAccess(t.path) else { message(L("output.reconnectTheOriginalNASShareFirst")); return }
         let url = URL(fileURLWithPath: t.path, isDirectory: false)
         NSWorkspace.shared.activateFileViewerSelecting([url])
     }
@@ -177,7 +177,7 @@ extension Player {
     // indices without stopping or restarting the current audio stream.
     private func changeQueue(_ row: Int, _ edit: QueueEdit, _ original: [String]) {
         guard original == prefs.queue, queue.indices.contains(row), row != cursor else {
-            message("播放队列已更新，请重新选择歌曲")
+            message(L("menu.queueChangedSelectTheSongAgain"))
             return
         }
         var order = Array(queue.indices)
@@ -192,7 +192,7 @@ extension Player {
 
     func playlistMenu(_ songs: [Track]) -> NSMenu {
         let menu = NSMenu()
-        menu.option("新建歌单…") { self.newList(songs) }
+        menu.option(L("menu.newPlaylistLabel")) { self.newList(songs) }
         if prefs.lists.contains(where: { $0.rule == nil }) { menu.sep() }
         for (index, list) in prefs.lists.enumerated() where list.rule == nil {
             let name = list.name
@@ -205,13 +205,13 @@ extension Player {
                 var seen = Set(self.prefs.lists[index].ids)
                 let newIDs = songs.compactMap { seen.insert($0.id).inserted ? $0.id : nil }
                 guard !newIDs.isEmpty else {
-                    self.message("歌曲已在「\(name)」中")
+                    self.message(L("menu.thisSongIsAlreadyIn", name))
                     return
                 }
                 self.prefs.lists[index].ids.append(contentsOf: newIDs)
                 self.save()
                 if self.section == 8 + index { self.recompute() }
-                self.message("已将 \(newIDs.count) 首歌添加到「\(name)」")
+                self.message(L("menu.addedToPlaylist", newIDs.count, name))
             }
         }
         return menu
@@ -227,7 +227,7 @@ extension Player {
             navigate(8 + prefs.lists.count - 1)
         } else {
             layout()
-            message("已将 \(ids.count) 首歌添加到新歌单「\(name)」")
+            message(L("menu.addedToNewPlaylist", ids.count, name))
         }
     }
 
@@ -236,17 +236,17 @@ extension Player {
         let name = prefs.lists[n].name
         let menu = NSMenu()
         if prefs.lists[n].rule != nil {
-            menu.option("编辑智能歌单…") { self.smartEditor(n) }
+            menu.option(L("menu.editSmartPlaylist")) { self.smartEditor(n) }
         } else {
-            menu.option("拖动排序…") { self.reorder(n) }
+            menu.option(L("queue.dragToReorder")) { self.reorder(n) }
         }
-        menu.option("导出 M3U / M3U8…") {
+        menu.option(L("menu.exportM3UM3U8")) {
             let entry = self.prefs.lists[n]
             let items = entry.rule?.select(self.catalog.byID, liked: self.prefs.liked, state: self.prefs)
                 ?? entry.ids.compactMap { self.catalog.byID[$0] }
             self.exportM3U(items, name)
         }
-        menu.option("重命名…") {
+        menu.option(L("menu.rename")) {
             guard self.matchesList(n, name), let updated = self.listName(n),
                 self.matchesList(n, name)
             else { return }
@@ -254,9 +254,9 @@ extension Player {
             self.save()
             self.layout()
         }
-        menu.option("删除歌单…") {
+        menu.option(L("menu.deletePlaylist")) {
             guard self.matchesList(n, name),
-                self.confirm("删除歌单「\(name)」？", "歌曲会保留在曲库和原来的文件夹中。", "删除歌单"),
+                self.confirm(L("menu.deletePlaylistConfirmation", name), L("menu.yourSongsWillStayInThe"), L("menu.deletePlaylistLabel")),
                 self.matchesList(n, name)
             else { return }
             let removed = n + 8
@@ -280,26 +280,26 @@ extension Player {
 
     private func listName(_ index: Int? = nil) -> String? {
         var value = index.map { prefs.lists[$0].name } ?? ""
-        var hint = "请输入歌单名称。"
+        var hint = L("menu.enterAPlaylistName")
         while true {
             let alert = NSAlert()
-            alert.messageText = index == nil ? "新建歌单" : "重命名歌单"
+            alert.messageText = index == nil ? L("menu.createPlaylist") : L("menu.renamePlaylist")
             alert.informativeText = hint
             let field = NSTextField(frame: R(x: 0, y: 0, width: 290, height: 24))
             field.stringValue = value
-            field.placeholderString = "歌单名称"
+            field.placeholderString = L("smart.playlistName")
             alert.accessoryView = field
-            alert.addButton(withTitle: index == nil ? "创建" : "存储")
-            alert.addButton(withTitle: "取消").keyEquivalent = "\u{1b}"
+            alert.addButton(withTitle: index == nil ? L("smart.create") : L("menu.save"))
+            alert.addButton(withTitle: L("action.cancel")).keyEquivalent = "\u{1b}"
             alert.window.initialFirstResponder = field
             guard alert.runModal() == .alertFirstButtonReturn else { return nil }
             value = field.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
             if value.isEmpty {
-                hint = "歌单名称不能为空。"
+                hint = L("menu.enterANameForThisPlaylist")
             } else if prefs.lists.indices.contains(where: {
                 $0 != index && prefs.lists[$0].name.localizedCaseInsensitiveCompare(value) == .orderedSame
             }) {
-                hint = "已有同名歌单，请换个名称。"
+                hint = L("smart.aPlaylistWithThisNameAlready")
             } else {
                 return value
             }
@@ -310,7 +310,7 @@ extension Player {
         let alert = NSAlert()
         alert.messageText = title
         alert.informativeText = detail
-        alert.addButton(withTitle: "取消").keyEquivalent = "\r"
+        alert.addButton(withTitle: L("action.cancel")).keyEquivalent = "\r"
         alert.addButton(withTitle: action).hasDestructiveAction = true
         return alert.runModal() == .alertSecondButtonReturn
     }

@@ -28,7 +28,7 @@
 
         private func checkVolume(_ snap: (String, NSView?) -> Void) {
             let initial = prefs.gain
-            let speaker = bar.hits.first { $0.tip.hasPrefix("音量 ") }!
+            let speaker = bar.hits.first { $0.tip == L("volume.adjust", OutputPath.percent(initial)) }!
             precondition(bar.wheel?.area == speaker.r && !bar.hits.contains { $0.drag != nil })
             let panel = volumePanel()
             root.addSubview(panel)
@@ -51,7 +51,7 @@
             snap("volume-drag", panel)
             panel.mouseUp(with: mouse(.leftMouseUp, 0.5))
             precondition(prefs.gain == 0.5 && panel.sliding == nil)
-            panel.hits.first { $0.tip == "静音" }!.click()
+            panel.hits.first { $0.tip == L("volume.mute") }!.click()
             snap("volume-mute", panel)
             precondition(prefs.gain == 0 && prefs.gainBeforeMute == 0.5)
             var switched = try! JSONDecoder().decode(Settings.self, from: JSONEncoder().encode(prefs))
@@ -60,7 +60,7 @@
             precondition(switched.gain == 0 && switched.gainBeforeMute == 0.25)
             switched.switchOutput(to: originalUID, name: "原设备")
             precondition(switched.gain == 0 && switched.gainBeforeMute == 0.5)
-            panel.hits.first { $0.tip.hasPrefix("恢复音量") }!.click()
+            panel.hits.first { $0.tip == L("volume.unmute", OutputPath.percent(0.5)) }!.click()
             precondition(prefs.gain == 0.5)
             let scroll = CGEvent(scrollWheelEvent2Source: nil, units: .line, wheelCount: 1, wheel1: 1, wheel2: 0, wheel3: 0)!
             bar.wheel!.scroll(NSEvent(cgEvent: scroll)!)
@@ -99,6 +99,16 @@
             }
             let t0 = ProcessInfo.processInfo.systemUptime
             print("ready \(t0-began)")
+            if let expected = env["TINGYU_EXPECT_LANGUAGE"] {
+                precondition(AppLanguage.current.rawValue == expected)
+                let isEnglish = expected == "en"
+                precondition(window.title == (isEnglish ? "Tingyu" : "听屿"))
+                precondition(search.placeholderString == (isEnglish ? "Search" : "搜索"))
+                precondition(views.first == (isEnglish ? "Recently Added" : "最近添加"))
+                precondition(NSApp.mainMenu?.items[1].title == (isEnglish ? "Library" : "曲库"))
+                precondition(L("audio.sourceReplaced").contains(isEnglish ? "replaced" : "更换"))
+                print("Verified language", expected)
+            }
             checkAlbums()
             if let wave = env["CHECK_UPGRADE"] {
                 try! checkUpgrade(wave)
@@ -152,7 +162,7 @@
                                 self.back()
                                 precondition(self.onProfile)
                                 snap("artistReturn")
-                                self.page.hits.first { $0.tip == "全部歌曲" }!.click()
+                                self.page.hits.first { $0.tip == L("artists.allSongs") }!.click()
                                 wait({ self.catalog.artistTab == .songs && self.selected.count == expected }) {
                                     self.applyQuality(.dsd)
                                     let n = lead.tracks.filter { $0.isDSD }.count
@@ -278,14 +288,14 @@
                     precondition(!toggle(ru7).isEnabled)
                     self.prefs.switchOutput(to: ru7.uid, name: ru7.name)
                     let button = toggle(ru7)
-                    precondition(button.isEnabled && button.accessibilityHelp() == "可用载波 · DSD64、DSD128")
+                    precondition(button.isEnabled && button.accessibilityHelp() == L("dop.availableCarriers") + ru7.dopLevels)
                     self.prefs.gain = 0
                     precondition(!toggle(ru7).isEnabled)
                     self.prefs.gain = 0.25
                     let supported = DoPPreflight.report(.dsd128, device: ru7, settings: self.prefs)
                     let unsupported = DoPPreflight.report(.dsd256, device: ru7, settings: self.prefs)
-                    precondition(supported.contains("352.8 kHz") && supported.contains(ru7.name) && supported.contains("确认设备支持 DoP"))
-                    precondition(unsupported.contains("705.6 kHz") && unsupported.contains("未提供") && unsupported.contains(ru7.dopLevels))
+                    precondition(supported.contains("352.8 kHz") && supported.contains(ru7.name) && supported.contains(L("dop.confirmSupport", ru7.name)))
+                    precondition(unsupported.contains("705.6 kHz") && unsupported.contains(L("dop.missingCarrier", ru7.name)) && unsupported.contains(ru7.dopLevels))
                     self.prefs.exclusive = true
                     self.prefs.style = 1
                     self.applyAppearance()
@@ -306,22 +316,22 @@
                     func path() -> OutputPath {
                         OutputPath(self, selected: nil, unavailable: false, pausedForChange: false)
                     }
-                    precondition(!path().active && path().verification == "尚未输出")
+                    precondition(!path().active && path().verification == L("output.noOutputYet"))
                     self.deviceName = ru7.name
                     self.realHog = true
                     self.playing = true
                     self.actualRate = 176400
-                    precondition(!path().direct && path().processing.contains("DSD 转 PCM"))
+                    precondition(!path().direct && path().processing.contains(L("output.dsdToPCM")))
                     panel("dop-pcm")
                     snap("dop-pcm-bar", self.bar)
                     self.now = Track(path: "/example/album.wav", title: "试音", artist: "试听", album: "合成",
                                      format: "WAV", rate: 96000, bits: 24, duration: 104)
-                    precondition(!path().direct && path().processing.contains("重采样"))
+                    precondition(!path().direct && path().processing.contains(L("output.resampled")))
                     panel("resampled")
                     self.actualRate = 96000
-                    precondition(path().verification == "音频已处理")
+                    precondition(path().verification == L("output.audioProcessed"))
                     self.prefs.gain = 1
-                    precondition(path().verification == "端到端未验证")
+                    precondition(path().verification == L("output.endToEndUnverified"))
                     panel("pcm-matched")
                     self.prefs.gain = 0.25
                     self.now = t
@@ -333,7 +343,7 @@
                     self.playing = true
                     self.actualRate = 352800
                     precondition(self.dopActive && self.volumeLocked && path().direct)
-                    precondition(path().stream.contains("载波") && path().level.contains("旁路"))
+                    precondition(path().stream.contains(L("output.carrier")) && path().level.contains(L("output.bypassedUseHardwareVolume")))
                     self.redraw()
                     snap("dop-bar", self.bar)
                     precondition(self.bar.wheel == nil && !self.bar.hits.contains { $0.drag != nil })
@@ -407,7 +417,7 @@
                                 precondition(self.quality == .any && self.smartIndex == 0)
                                 let first = self.catalog.display[0]
                                 snap("smart")
-                                precondition(self.root.hits.contains { $0.tip == "编辑规则" })
+                                precondition(self.root.hits.contains { $0.tip == L("browse.editRules") })
                                 self.like(first)
                                 wait({ self.catalog.display.isEmpty }) {
                                     snap("no-match")
@@ -448,7 +458,7 @@
                 self.window.setContentSize(NSSize(width: 1210, height: self.root.bounds.height))
                 self.layout()
                 snap("empty")
-                let demoButton = self.page.hits.first { $0.tip.contains("添加本机试听曲") }!
+                let demoButton = self.page.hits.first { $0.tip.contains(L("browse.addLocalDemoTracksWithoutStarting")) }!
                 demoButton.click()
                 wait({ self.catalog.display.count == 3 && !self.library.scanning }) {
                     self.banner = ""
@@ -456,7 +466,8 @@
                     delay(0.35) {
                         snap("album")
                         let songs = self.catalog.display
-                        let t = songs.first { $0.title.contains("远岸") } ?? songs[0]
+                        let demoTitle = AppLanguage.current == .english ? "Calla" : "远岸"
+                        let t = songs.first { $0.title.contains(demoTitle) } ?? songs[0]
                         self.setQueue(songs)
                         self.cursor = songs.firstIndex { $0.id == t.id }!
                         self.now = t
@@ -471,7 +482,7 @@
                         self.prefs.style = 2
                         self.applyAppearance()
                         snap("detail")
-                        self.side.hits.first { $0.tip == "文件夹" }!.click()
+                        self.side.hits.first { $0.tip == L("library.folders") }!.click()
                         wait({ self.catalog.tree.count >= 4 }) {
                             snap("folder")
                             let folderButton = self.folders.hits.first { $0.tip == parent(t.path) }!

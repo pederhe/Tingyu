@@ -5,12 +5,12 @@ private enum DSDReadError: LocalizedError {
     case malformed, channels, compressed, rate, unavailable, seek
     var errorDescription: String? {
         switch self {
-        case .malformed: return "DSD 文件格式异常或数据不完整，已停止直通。"
-        case .channels: return "DSD 直通只支持双声道立体声。"
-        case .compressed: return "无法直通压缩的 DSD 音轨（如 DST）。"
-        case .rate: return "直通仅支持 DSD64、DSD128 和 DSD256（44.1 kHz 系列）。"
-        case .unavailable: return "无法读取 DSD 文件，请检查文件和 NAS 连接。"
-        case .seek: return "无法定位到指定的播放时间。"
+        case .malformed: return L("doP.dsdPassthroughStoppedTheFileIs")
+        case .channels: return L("doP.dsdPassthroughRequiresStereoAudio")
+        case .compressed: return L("doP.compressedDSDTracksSuchAsDST")
+        case .rate: return L("doP.passthroughSupportsDSD64DSD128AndDSD256")
+        case .unavailable: return L("doP.cantReadTheDSDFileCheck")
+        case .seek: return L("doP.cantSeekToThatPosition")
         }
     }
 }
