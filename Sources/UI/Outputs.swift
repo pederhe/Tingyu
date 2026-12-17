@@ -24,22 +24,25 @@ extension Player {
         let playback = prefs.dop
         let alert = NSAlert()
         alert.alertStyle = .warning
-        alert.messageText = playback ? "准备好用 DX5 II 播放 DSD 了吗？" : "为 DX5 II 开启 DSD 直通？"
-        let mode = playback ? "播放时请用耳放调节音量。" : "开启直通会同时开启独占输出。"
+        let name = prefs.name.isEmpty ? "所选 USB 设备" : prefs.name
+        alert.messageText = playback ? "用“\(name)”直通播放 DSD？" : "为“\(name)”开启 DSD 直通？"
+        let mode = playback ? "" : "开启直通会同时开启独占输出。"
         alert.informativeText = """
-            请先摘下耳机，把 SA-2 耳放的音量调到最低。直通时听屿的音量和静音都不起作用，声音可能突然变大。
+            请确认设备支持 DoP。Mac 只能检查载波格式。如果设备把 DoP 当作 PCM 播放，可能产生噪声。
 
-            \(mode)播放后确认 DX5 II 面板显示 DSD，再逐渐调高音量。如果显示 PCM 或听到杂音，请立即暂停。
+            先摘下耳机，将小尾巴或耳放的音量调到最低。直通时听屿的音量和静音都不起作用。\(mode)
+
+            确认设备识别到 DSD 输入后再逐渐调高音量。如果持续显示 PCM 或听到杂音，请立即暂停。
             """
         alert.addButton(withTitle: "取消").keyEquivalent = "\r"
-        alert.addButton(withTitle: playback ? "已调低音量，播放" : "已调低音量，开启")
+        alert.addButton(withTitle: playback ? "已确认并调低音量，播放" : "已确认并调低音量，开启")
         return alert.runModal() == .alertSecondButtonReturn
     }
 
     #if DEBUG
-        func testOutputPanel() -> NSViewController {
+        func testOutputPanel(_ device: OutputDevice) -> NSViewController {
             let panel = OutputPanel(player: self)
-            panel.loadTestDevice()
+            panel.loadTestDevice(device)
             return panel
         }
     #endif
@@ -87,15 +90,10 @@ private final class OutputPanel: NSViewController, NSMenuDelegate {
     required init?(coder: NSCoder) { nil }
 
     #if DEBUG
-        func loadTestDevice() {
-            guard let player else { return }
+        func loadTestDevice(_ device: OutputDevice) {
             _ = view
-            defaultID = player.prefs.uid.isEmpty ? "test.dx5" : player.prefs.uid
-            devices = [
-                OutputDevice(
-                    uid: defaultID, name: "DX5 II", rates: [44100, 96000, 176400, 352800, 705600],
-                    rate: player.actualRate > 0 ? player.actualRate : 44100, supportsDoP: true)
-            ]
+            defaultID = device.uid
+            devices = [device]
             ready = true
             updatePicker()
             updateMode()
@@ -158,7 +156,7 @@ private final class OutputPanel: NSViewController, NSMenuDelegate {
 
             PCM 的「32 位浮点」是听屿内部的处理格式。即使独占、采样率匹配且软件增益为 0 dB，也无法据此确认设备收到的每一位都与原文件一致。
 
-            DoP 用整数帧传送 DSD。听屿核对了主机端的独占、整数格式和载波采样率，无法回读 DAC 数据。176.4 kHz 等载波数字本身不能证明直通。请看 DX5 II 面板是否显示 DSD，若持续显示 PCM 或有杂音，请立即暂停。
+            DoP 用整数帧传送 DSD。听屿会检查独占、整数格式和载波采样率，无法回读 DAC 数据。列出的档位只表示 Mac 能提供相应载波。请确认设备支持 DoP，并在播放时核对设备的输入格式。若持续显示 PCM 或有杂音，请立即暂停。
             """
         alert.addButton(withTitle: "知道了")
         alert.runModal()
@@ -225,8 +223,9 @@ private final class OutputPanel: NSViewController, NSMenuDelegate {
 
     // The system default can switch to speakers at any time. DoP is opt-in
     // for one named USB device, even when the current default is that DAC.
-    private func canEnableDoP(_ uid: String) -> Bool {
-        !uid.isEmpty && device(uid)?.supportsDoP == true
+    private func dopDevice(_ uid: String) -> OutputDevice? {
+        guard !uid.isEmpty, let selected = device(uid), selected.hasDoPCarrier else { return nil }
+        return selected
     }
     private func updateMode() {
         guard let prefs = player?.prefs else { return }
@@ -239,20 +238,22 @@ private final class OutputPanel: NSViewController, NSMenuDelegate {
         } else {
             match.detail = prefs.exclusive ? "设备支持时自动切换，停止后恢复。" : "开启独占输出后可用。"
         }
-        let supported = canEnableDoP(prefs.uid)
+        let candidate = dopDevice(prefs.uid)
         // Leave the off action available when the selected DAC is unplugged.
-        dop.isEnabled = prefs.dop || (supported && prefs.gain > 0)
+        dop.isEnabled = prefs.dop || (candidate != nil && prefs.gain > 0)
         dop.state = prefs.dop ? .on : .off
-        if supported && prefs.gain == 0 {
-            dop.detail = "请先暂停播放并取消听屿静音，再使用直通。"
-        } else if prefs.dop {
-            dop.detail = "直通时听屿的音量和静音无效，请用耳放调节。"
-        } else if !ready {
+        if !ready {
             dop.detail = "正在检查输出设备…"
-        } else if !supported {
-            dop.detail = "请在上方选择通过 USB 连接的 DX5 II。"
+        } else if prefs.uid.isEmpty {
+            dop.detail = "请在上方直接选中支持 DoP 的 USB 设备。"
+        } else if let candidate {
+            if prefs.gain == 0 {
+                dop.detail = "请先暂停播放并取消听屿静音，再使用直通。"
+            } else {
+                dop.detail = (prefs.dop ? "直通时软件音量无效 · " : "可用载波 · ") + candidate.dopLevels
+            }
         } else {
-            dop.detail = "支持双声道 DSD64、DSD128 和 DSD256。"
+            dop.detail = device(prefs.uid) == nil ? "所选设备未连接。" : "未检测到可用的 USB 双声道整数载波。"
         }
         surface.needsDisplay = true
     }
@@ -302,7 +303,7 @@ private final class OutputPanel: NSViewController, NSMenuDelegate {
     private func confirmDoP(_ player: Player) {
         let uid = player.prefs.uid
         dop.state = .off
-        guard canEnableDoP(uid), player.prefs.gain > 0 else {
+        guard dopDevice(uid) != nil, player.prefs.gain > 0 else {
             updateMode()
             return
         }
@@ -311,11 +312,11 @@ private final class OutputPanel: NSViewController, NSMenuDelegate {
         guard player.confirmDoPVolume() else { return }
         // Recheck the device after the alert; the user may have unplugged it.
         DispatchQueue.global(qos: .userInitiated).async {
-            let available = AudioEngine.devices().contains { $0.uid == uid && $0.supportsDoP }
+            let available = AudioEngine.devices().contains { $0.uid == uid && $0.hasDoPCarrier }
             DispatchQueue.main.async {
                 guard let player = self.player, player.prefs.uid == uid, !player.playing else { return }
                 guard available else {
-                    player.message("DX5 II 已断开或不支持直通，未开启 DoP。")
+                    player.message("USB 设备已断开或载波不可用，未开启 DoP。")
                     return
                 }
                 guard player.prefs.gain > 0 else {
@@ -327,7 +328,7 @@ private final class OutputPanel: NSViewController, NSMenuDelegate {
                     $0.exclusive = true
                     $0.dop = true
                 }
-                player.message("已开启 DSD 直通。请用耳放调节音量。")
+                player.message("已开启 DSD 直通。请用小尾巴或耳放调节音量。")
             }
         }
     }

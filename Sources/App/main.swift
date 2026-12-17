@@ -5,9 +5,6 @@ extension Player {
         try? FileManager.default.createDirectory(at: homeDir, withIntermediateDirectories: true)
         if let state = try? recordStore.read() {
             prefs = state
-        } else if let dx = AudioEngine.devices().first(where: { $0.name.uppercased().contains("DX5") }) {
-            prefs.uid = dx.uid
-            prefs.name = dx.name
         }
         prefs.gain = max(0, min(1, prefs.gain))
         if prefs.uid.isEmpty || !prefs.exclusive { prefs.dop = false }

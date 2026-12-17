@@ -53,17 +53,34 @@ func fixture(_ multiplier: Int, dff: Bool, folder: String) throws -> Track {
                  rate:Double(frequency),bits:1,duration:2)
 }
 let args = CommandLine.arguments
-guard args.count == 2 || (args.count == 3 && args[2] == "--isolated-silence") else {exit(2)}
+guard args.count == 2 || ((3...4).contains(args.count) && args[2] == "--isolated-silence") else { exit(2) }
 var ids = [UInt32](repeating:0,count:128)
 let count = tyDevices(&ids,128)
-let candidates = ids.prefix(Int(count)).filter { tyCanDoP($0,176400) }
-guard candidates.count == 1, let id = candidates.first else { print("No unique supported USB DX5 II"); exit(3) }
-var uidBuffer = [CChar](repeating:0,count:2048)
-var name = uidBuffer
-guard tyIdentity(id,&uidBuffer,&name,2048), String(cString:name) == "DX5 II",
+let songs = try [64,128,256].map { try fixture($0,dff:$0 == 128,folder:args[1]) }
+let usb = ids.prefix(Int(count)).compactMap { id -> (id: UInt32, uid: String, name: String)? in
+    var uid = [CChar](repeating:0,count:2048)
+    var name = uid
+    guard property(id,kAudioDevicePropertyTransportType,UInt32(0)) == kAudioDeviceTransportTypeUSB,
+          tyIdentity(id,&uid,&name,2048), uid[0] != 0 else { return nil }
+    return (id,String(cString:uid),String(cString:name))
+}
+if usb.isEmpty { print("No USB audio outputs connected.") }
+for device in usb {
+    print(device.name,"UID",device.uid,"system default",device.id == tyDefault())
+    for t in songs {
+        print(t.format,t.rate/16,"Hz, host integer carrier",tyCanDoP(device.id,t.rate/16))
+    }
+}
+guard args.count > 2 else { exit(0) }
+// Preserve the original DX5 II test invocation. Never auto-pick a new USB
+// output for a live stream, even if it is the only device with a carrier.
+let candidates = usb.filter { args.count == 4 ? $0.uid == args[3] : $0.name == "DX5 II" }
+guard candidates.count == 1, let selected = candidates.first else { print("No unique selected USB output"); exit(3) }
+let id = selected.id, uid = selected.uid
+let supported = songs.filter { tyCanDoP(id,$0.rate/16) }
+guard !supported.isEmpty,
       let stream = property(id,kAudioDevicePropertyStreams,UInt32(0),scope:kAudioObjectPropertyScopeOutput)
-else {exit(4)}
-let uid = String(cString:uidBuffer)
+else { print("No compatible carrier"); exit(4) }
 let initialRate = tyRate(id)
 let initialDefault = tyDefault()
 func owner() -> Int32? { property(id,kAudioDevicePropertyHogMode,Int32(-2)) }
@@ -76,16 +93,13 @@ func format(_ selector: UInt32) -> [Int] {
 }
 let physical = kAudioStreamPropertyPhysicalFormat, virtual = kAudioStreamPropertyVirtualFormat
 let oldPhysical = format(physical), oldVirtual = format(virtual)
-print("DX5 II idle",idle(),"initial",initialRate,"physical",oldPhysical,"virtual",oldVirtual,"system default",id == initialDefault)
-let songs = try [64,128,256].map { try fixture($0,dff:$0 == 128,folder:args[1]) }
-for t in songs { print(t.format,t.rate/16,tyCanDoP(id,t.rate/16),"validated silence") }
-guard args.count == 3 else {exit(0)}
+print(selected.name,"idle",idle(),"initial",initialRate,"physical",oldPhysical,"virtual",oldVirtual,"system default",id == initialDefault)
 guard !oldPhysical.isEmpty && !oldVirtual.isEmpty && initialDefault != id else {print("Device not isolated"); exit(5)}
 let engine = AudioEngine()
-for t in songs {
+for t in supported {
     guard idle() && tyRate(id) == initialRate && initialDefault == tyDefault() &&
         tyCanDoP(id,t.rate/16) && oldPhysical == format(physical) && oldVirtual == format(virtual)
-    else { print("DX5 II busy or changed — skipped"); exit(6) }
+    else { print(selected.name,"busy or changed — skipped"); exit(6) }
     let rate = t.rate/16
     var began = false, ended = false, ok = true
     print("Starting", t.format, rate); fflush(stdout)
@@ -93,7 +107,7 @@ for t in songs {
         began = true
         let p = format(physical), v = format(virtual)
         print("IO started",name,actual,"physical",p,"virtual",v,"exclusive",owner()==getpid())
-        ok = exclusive && actual == rate && name == "DX5 II" && owner() == getpid() && tyRate(id) == rate
+        ok = exclusive && actual == rate && name == selected.name && owner() == getpid() && tyRate(id) == rate
              && initialDefault == tyDefault() && !p.isEmpty && p == v && (p[1] & 68) == 68
         if !ok { engine.stop(); ended = true }
     } onEnd: { error in

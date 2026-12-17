@@ -1,0 +1,35 @@
+name: macOS
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: macos-26
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Check public files and metadata
+        run: |
+          python3 Scripts/public_source.py --tracked
+          python3 Tests/Privacy/test.py
+          plutil -lint Resources/Info.plist
+      - name: Run offline regression tests
+        run: ./Scripts/test.sh
+      - name: Build and verify both architectures
+        run: |
+          ./build.sh release
+          app='build/听屿.app'
+          codesign --verify --deep --strict "$app"
+          for exe in MacOS/Tingyu Helpers/ffmpeg Helpers/ffprobe; do
+            archs="$(lipo -archs "$app/Contents/$exe")"
+            [[ " $archs " == *" arm64 "* && " $archs " == *" x86_64 "* ]]
+          done

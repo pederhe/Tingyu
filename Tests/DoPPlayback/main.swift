@@ -57,20 +57,23 @@ func assertNoPCM(_ s: Stats) {
 }
 
 let devices = AudioEngine.devices()
-precondition(devices.count == 2 && devices[0].supportsDoP && !devices[1].supportsDoP)
+precondition(devices.count == 3 && devices[0].dopFormats == [.dsd64, .dsd128, .dsd256])
+precondition(devices[1].rates.contains(176400) && !devices[1].hasDoPCarrier)
+let ru7 = devices[2]
+precondition(ru7.uid == "ru7" && ru7.dopFormats == [.dsd64, .dsd128] && ru7.rates.max() == 384000)
 let normal = try makeTrack(176400)
 let pcm = Track(path: "fake.wav", id: "p", rate: 44100, duration: 512 / 44100.0, format: "WAV", bits: 16)
 engine.onTransition = { _ in fatalError("DoP must not share a PCM session") }
 engine.nextTrack = { pcm }
 
-func checkDirect(_ track: Track, offset: Int, expected: Int) {
+func checkDirect(_ track: Track, offset: Int, expected: Int, device: OutputDevice = devices[0]) {
     let carrier = track.rate / 16
     let skip = Int((track.start * carrier).rounded()) + offset
     fakeReset(UInt64(skip), 0, 0, false, false)
     var events = [String]()
-    engine.play(track, from: Double(offset) / carrier, uid: "fake-usb", exclusive: true, match: false, dop: true,
+    engine.play(track, from: Double(offset) / carrier, uid: device.uid, exclusive: true, match: false, dop: true,
         onStart: { name, rate, exclusive in
-            precondition(Thread.isMainThread && name == "DX5 II" && rate == carrier && exclusive)
+            precondition(Thread.isMainThread && name == device.name && rate == carrier && exclusive)
             events.append("start")
         }, onEnd: { error in
             precondition(Thread.isMainThread && error == nil)
@@ -87,6 +90,8 @@ func checkDirect(_ track: Track, offset: Int, expected: Int) {
 checkDirect(normal, offset: 0, expected: frameCount)
 checkDirect(try makeTrack(352800), offset: 2051, expected: frameCount - 2051)
 checkDirect(try makeTrack(705600), offset: frameCount - 1, expected: 1)
+checkDirect(normal, offset: 0, expected: frameCount, device: ru7)
+checkDirect(try makeTrack(352800), offset: 107, expected: frameCount - 107, device: ru7)
 var cue = normal
 cue.start = 3721 / 176400.0
 cue.id = cue.path + "#cue:2"
@@ -95,7 +100,7 @@ checkDirect(cue, offset: 111, expected: 33982 - 111)
 
 func checkFailure(_ track: Track, uid: String = "fake-usb", exclusive: Bool = true,
                   offset: Double = 0, open: Int32 = 0, begin: Int32 = 0, failWrite: Bool = false,
-                  beforeRoute: Bool = false) {
+                  beforeRoute: Bool = false, expectedMessage: String? = nil) {
     fakeReset(0, open, begin, false, failWrite)
     var reason: String?
     engine.play(track, from: offset, uid: uid, exclusive: exclusive, match: true, dop: true,
@@ -107,6 +112,7 @@ func checkFailure(_ track: Track, uid: String = "fake-usb", exclusive: Bool = tr
     waitUntil("failure callback") { reason != nil }
     let s = finish()
     assertNoPCM(s)
+    if let expectedMessage { precondition(reason?.contains(expectedMessage) == true) }
     if beforeRoute { precondition(s.opened == 0) }
     precondition(s.started == (begin == 0 ? 0 : 1))
     if begin == 0 { precondition(s.frames == 0) }
@@ -114,6 +120,8 @@ func checkFailure(_ track: Track, uid: String = "fake-usb", exclusive: Bool = tr
 checkFailure(normal, uid: "", beforeRoute: true)
 checkFailure(normal, uid: "missing", beforeRoute: true)
 checkFailure(normal, uid: "other")
+checkFailure(try makeTrack(705600), uid: ru7.uid, expectedMessage: "705.6 kHz")
+checkFailure(normal, uid: ru7.uid, exclusive: false, beforeRoute: true)
 checkFailure(normal, exclusive: false, beforeRoute: true)
 checkFailure(normal, offset: normal.duration, beforeRoute: true)
 var stale = normal

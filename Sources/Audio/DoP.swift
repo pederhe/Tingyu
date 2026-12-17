@@ -164,6 +164,13 @@ private struct DSDLayout {
     }
 }
 
+/// Source rate in Hz. Each stereo DoP frame carries 16 DSD bits per channel.
+enum DoPFormat: UInt32, CaseIterable {
+    case dsd64 = 2_822_400, dsd128 = 5_644_800, dsd256 = 11_289_600
+    var carrierRate: Double { Double(rawValue) / 16 }
+    var label: String { "DSD\(rawValue / 44_100)" }
+}
+
 /// Unmodified stereo DSD payload, in interleaved LR order. DoP 1.1, p.2:
 /// oldest bit t0 is bit 15 of each numeric UInt16. Only the output callback
 /// adds marker bytes so that silence and audio use the same marker sequence.
@@ -175,7 +182,8 @@ final class DoPReader {
 
     private let file: DSDFile
     private let layout: DSDLayout
-    let rate: Double
+    let format: DoPFormat
+    var rate: Double { format.carrierRate }
     let totalFrames: UInt64
     private(set) var remainingFrames: UInt64
 
@@ -194,12 +202,10 @@ final class DoPReader {
         case "dff": layout = try .dff(file)
         default: throw DSDReadError.malformed
         }
-        switch layout.frequency {
-        case 2_822_400, 5_644_800, 11_289_600: rate = Double(layout.frequency) / 16
-        default: throw DSDReadError.rate
-        }
+        guard let format = DoPFormat(rawValue: layout.frequency) else { throw DSDReadError.rate }
+        self.format = format
         totalFrames = (layout.bitsPerChannel - 1) / 16 + 1
-        let skip = (offset * rate).rounded()
+        let skip = (offset * format.carrierRate).rounded()
         remainingFrames = skip >= Double(totalFrames) ? 0 : totalFrames - UInt64(skip)
     }
 

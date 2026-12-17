@@ -1,4 +1,4 @@
-#include "../../Source/Audio.h"
+#include "../../Sources/Audio/Audio.h"
 // The test binary links no real audio implementation. All transport state is
 // held in this process. Only one mock session runs at a time.
 typedef struct {

@@ -4,5 +4,5 @@ set -euo pipefail
 cd "$(dirname "$0")/../.."
 scratch="$(mktemp -d "${TMPDIR:-/tmp}/tingyu-dop.XXXXXXXX")"
 trap 'rm -rf "$scratch"' EXIT
-swiftc -swift-version 5 -O Source/DoP.swift Tests/DoP/main.swift -o "$scratch/verify"
+swiftc -swift-version 5 -O Sources/Audio/DoP.swift Tests/DoP/main.swift -o "$scratch/verify"
 "$scratch/verify" "$scratch"

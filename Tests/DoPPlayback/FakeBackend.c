@@ -42,19 +42,22 @@ void fakeDisconnect(void) { LOCK(); detached = true; UNLOCK(); }
 Stats fakeStats(void) { LOCK(); Stats snapshot = stats; UNLOCK(); return snapshot; }
 
 uint32_t tyDevices(uint32_t *devices, uint32_t max) {
-    if (max < 2) return 0;
-    devices[0] = 1; devices[1] = 2; return 2;
+    if (max < 3) return 0;
+    devices[0] = 1; devices[1] = 2; devices[2] = 3; return 3;
 }
 uint32_t tyDefault(void) { return 2; }
 bool tyIdentity(uint32_t id, char *uid, char *name, uint32_t bytes) {
-    if (id != 1 && id != 2) return false;
-    strlcpy(uid, id == 1 ? "fake-usb" : "other", bytes);
-    strlcpy(name, id == 1 ? "DX5 II" : "Internal", bytes);
+    if (id < 1 || id > 3) return false;
+    strlcpy(uid, id == 1 ? "fake-usb" : id == 3 ? "ru7" : "other", bytes);
+    strlcpy(name, id == 1 ? "DX5 II" : id == 3 ? "Cayin RU7 Playback" : "Internal", bytes);
     return true;
 }
-bool tySupports(uint32_t id, double rate) { return rate == 44100 || tyCanDoP(id, rate); }
+bool tySupports(uint32_t id, double rate) {
+    return rate == 44100 || rate == 176400 || (id == 3 && rate == 384000) || tyCanDoP(id, rate);
+}
 double tyRate(uint32_t id) { return 44100; }
 bool tyCanDoP(uint32_t id, double rate) {
+    if (id == 3) return rate == 176400 || rate == 352800;
     return id == 1 && (rate == 176400 || rate == 352800 || rate == 705600);
 }
 
@@ -98,7 +101,8 @@ int tyOpenDoP(TYAudio *s, uint32_t id, const char *uid, double rate) {
     LOCK();
     ++stats.opened;
     stats.rate = rate;
-    int error = id != 1 || strcmp(uid, "fake-usb") ? 5 : !tyCanDoP(id, rate) ? 4 : rejectOpen;
+    bool usb = (id == 1 && !strcmp(uid, "fake-usb")) || (id == 3 && !strcmp(uid, "ru7"));
+    int error = !usb ? 5 : !tyCanDoP(id, rate) ? 4 : rejectOpen;
     UNLOCK();
     return error;
 }

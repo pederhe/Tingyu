@@ -74,7 +74,7 @@ struct OutputPath {
             if unavailable {
                 note = "请重新连接设备或选择其他输出。"
             } else if player.usesDoP {
-                note = settings.gain == 0 ? "已静音，暂不可直通。" : "播放前请摘下耳机，将耳放音量调到最低。"
+                note = settings.gain == 0 ? "已静音，暂不可直通。" : "播放前请摘下耳机，将小尾巴或耳放音量调到最低。"
             } else if pausedForChange {
                 note = "输出已更改，请检查音量后再播放。"
             } else if dsd {
@@ -97,10 +97,10 @@ struct OutputPath {
             note = "主机已校验物理和虚拟整数格式。无重采样和响度调整。"
         } else if direct {
             processing = "DoP 封装 · 保留 DSD 数据"
-            level = "已旁路 · 请用耳放调节"
+            level = "已旁路 · 请用硬件调节"
             stream = mode + " · 载波 " + hz(rate)
             verification = "端到端未验证"
-            note = "主机已校验 DoP 格式。请确认 DAC 面板显示 DSD。"
+            note = "主机已校验 DoP 格式。请确认设备识别到 DSD 输入。"
         } else {
             processing = (dsd ? "DSD 转 PCM" : (resampled ? "重采样" : "采样率匹配")) + " · 32 位浮点"
             level =
@@ -136,21 +136,26 @@ struct OutputPath {
 /// Read-only: no hog, no rate switch and no audio output. Test the same
 /// header and first frames used by the player, not just a file extension.
 enum DoPPreflight {
-    static func inspect(_ track: Track, uid: String) throws -> (Double, Bool) {
+    static func inspect(_ track: Track, uid: String) throws -> (DoPFormat, OutputDevice?) {
         let reader = try DoPReader(path: track.path, offset: track.start)
         var samples = [UInt16](repeating: 0, count: 2048)
         guard abs(reader.rate * 16 - track.rate) < 0.1, try reader.read(&samples, frames: 1024) > 0 else {
             throw NSError(domain: "Tingyu.DSD", code: 1, userInfo: [NSLocalizedDescriptionKey: "文件信息已变化，请刷新曲库。"])
         }
-        guard !uid.isEmpty else { return (reader.rate, false) }
-        var list = [UInt32](repeating: 0, count: 256)
-        let count = tyDevices(&list, 256)
-        var actual = [CChar](repeating: 0, count: 2048)
-        var name = actual
-        let ok = list.prefix(Int(count)).contains { id in
-            tyIdentity(id, &actual, &name, 2048) && String(cString: actual) == uid && tyCanDoP(id, reader.rate)
+        let selected = uid.isEmpty ? nil : AudioEngine.devices().first { $0.uid == uid }
+        return (reader.format, selected)
+    }
+
+    static func report(_ format: DoPFormat, device: OutputDevice?, settings: Settings) -> String {
+        let source = "双声道 \(format.label) 需要 \(hz(format.carrierRate)) 载波。\n"
+        guard !settings.uid.isEmpty else { return source + "请在音频输出中直接选中支持 DoP 的 USB 设备。" }
+        guard let device else { return source + "所选设备未连接。" }
+        guard device.dopFormats.contains(format) else {
+            let available = device.hasDoPCarrier ? "可用载波对应 \(device.dopLevels)。" : ""
+            return source + "“\(device.name)”未提供所需的 USB 整数载波。" + available + "可关闭直通后转为 PCM 播放。"
         }
-        return (reader.rate, ok)
+        let mode = settings.dop ? "播放时会核验独占和设备格式。" : "当前直通关闭，播放时将转换为 PCM。"
+        return source + "“\(device.name)”提供该整数载波。请另行确认设备支持 DoP。" + mode
     }
 }
 extension Player {
@@ -177,16 +182,10 @@ extension Player {
                 var report = "\(track.title) · \(track.pretty)\n\n"
                 switch result {
                 case .failure(let error): report += error.localizedDescription
-                case .success(let (rate, ok)):
-                    report += "已读到双声道 DSD 数据，需要 \(hz(rate)) 载波。\n"
-                    if ok {
-                        report += "USB DX5 II 支持该整数格式。"
-                        if !self.prefs.dop { report += "当前直通关闭，播放时将转换为 PCM。" } else { report += "已选择直通，播放时会核验独占和设备格式。" }
-                    } else {
-                        report += "请检查是否明确选中了支持该格式的 USB DX5 II。"
-                    }
+                case .success(let (format, device)):
+                    report += DoPPreflight.report(format, device: device, settings: self.prefs)
                 }
-                alert.informativeText = report + "\n\n检查过程不播放声音。实际识别结果请以 DAC 屏幕为准。"
+                alert.informativeText = report + "\n\n检查过程不播放声音。实际识别结果请以设备显示的输入格式为准。"
                 alert.addButton(withTitle: "知道了")
                 alert.beginSheetModal(for: self.window)
             }

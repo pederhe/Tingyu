@@ -59,10 +59,17 @@ let sorts = ["最近添加", "按名称", "按艺人", "按年份"]
 func leaf(_ s: String) -> String { (s as NSString).lastPathComponent }
 func parent(_ s: String) -> String { (s as NSString).deletingLastPathComponent }
 let homeDir: URL = {
+    let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
     #if DEBUG
-        if let root = ProcessInfo.processInfo.environment["TINGYU_HOME"] { return URL(fileURLWithPath: root) }
+        if let root = ProcessInfo.processInfo.environment["TINGYU_HOME"], !root.isEmpty {
+            return URL(fileURLWithPath: root, isDirectory: true)
+        }
+        // A developer launching the debug app must never inherit a real
+        // library, network reconnect policy, output UID or listening history.
+        return base.appendingPathComponent(Bundle.main.bundleIdentifier ?? "app.tingyu.privateplayer.debug")
+    #else
+        return base.appendingPathComponent("听屿")
     #endif
-    return FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("听屿")
 }()
 final class Player: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSearchFieldDelegate {
     var window: NSWindow!
@@ -524,7 +531,7 @@ final class Player: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSearchF
             preview = nil
             redraw()
             guard prefs.gain > 0 else {
-                message("听屿已静音。请先调低耳放，再取消静音并确认直通。")
+                message("听屿已静音。请先调低小尾巴或耳放的音量，再取消静音并确认直通。")
                 return
             }
             let uid = prefs.uid

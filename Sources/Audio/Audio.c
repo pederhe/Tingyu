@@ -9,7 +9,6 @@
 #include <string.h>
 #include <unistd.h>
 #include <limits.h>
-#include <strings.h>
 #include <sys/stat.h>
 #include <sys/mount.h>
 
@@ -117,7 +116,7 @@ bool tySupports(uint32_t d,double rate) {
     AudioObjectPropertyAddress a=address(kAudioDevicePropertyAvailableNominalSampleRates);
     AudioValueRange rates[256];
     UInt32 size=sizeof(rates);
-    if (AudioObjectGetPropertyData(d,&a,0,NULL,&size,rates)!=noErr) return false;
+    if (AudioObjectGetPropertyData(d,&a,0,NULL,&size,rates)!=noErr || size>sizeof(rates)) return false;
     for(UInt32 i=0;i<size/sizeof(*rates);i++)
         if (rates[i].mMinimum<=rate && rate<=rates[i].mMaximum) return true;
     return false;
@@ -279,12 +278,10 @@ static bool dopRate(double rate) {
     return rate==176400 || rate==352800 || rate==705600;
 }
 
-static bool dopDevice(AudioDeviceID d) {
-    char name[256],maker[256];
-    return d && readU32(d,kAudioDevicePropertyTransportType,0)==kAudioDeviceTransportTypeUSB &&
-           deviceString(d,kAudioObjectPropertyManufacturer,maker,sizeof(maker)) &&
-           deviceString(d,kAudioObjectPropertyName,name,sizeof(name)) &&
-           !strcasecmp(maker,"Topping") && !strcasecmp(name,"DX5 II");
+// Core Audio describes the PCM carrier, not whether the DAC decodes DoP.
+// The user confirms that separately for an explicitly selected USB output.
+static bool usbDevice(AudioDeviceID d) {
+    return d && readU32(d,kAudioDevicePropertyTransportType,0)==kAudioDeviceTransportTypeUSB;
 }
 
 static AudioStreamID outputStream(AudioDeviceID d) {
@@ -335,7 +332,7 @@ static bool carrierFormat(AudioStreamID stream,double rate,AudioStreamBasicDescr
 
 bool tyCanDoP(uint32_t d,double rate) {
     AudioStreamBasicDescription format;
-    return dopRate(rate) && dopDevice(d) && readU32(d,kAudioDevicePropertyDeviceIsAlive,0) &&
+    return dopRate(rate) && usbDevice(d) && readU32(d,kAudioDevicePropertyDeviceIsAlive,0) &&
            tySupports(d,rate) && carrierFormat(outputStream(d),rate,&format,0);
 }
 
@@ -357,7 +354,7 @@ static bool setFormat(TYAudio *s,AudioObjectPropertySelector selector,AudioStrea
 }
 
 // The listener touches no audio session pointers: queued notifications from a
-// disconnected device cannot access a disposed session. Only one DX5 II is in use.
+// disconnected device cannot access a disposed session. The engine serializes sessions.
 static _Atomic(uint64_t) dopEpoch=0;
 static OSStatus dopChanged(AudioObjectID object,UInt32 count,const AudioObjectPropertyAddress *props,void *ctx) {
     (void)object;(void)count;(void)props;(void)ctx;
@@ -400,6 +397,7 @@ static bool unityGain(AudioDeviceID d,TYDoP *watch) {
 static bool sameEndpoint(TYAudio *s) {
     char actual[2048];
     return readU32(s->device,kAudioDevicePropertyDeviceIsAlive,0) &&
+           (s->dop->pcm || usbDevice(s->device)) &&
            deviceString(s->device,kAudioDevicePropertyDeviceUID,actual,sizeof(actual)) &&
            !strcmp(s->dop->uid,actual) && outputStream(s->device)==s->dop->stream;
 }
@@ -585,7 +583,7 @@ static void planBuffer(TYAudio *s) {
 
 static int openCarrier(TYAudio *s,uint32_t d,const char *uid,double rate,uint32_t bits) {
     if (!s || !uid || !*uid || tyCancelled(s) || s->dop || s->au) return 1;
-    if (!bits && !dopDevice(d)) return 5;
+    if (!bits && !usbDevice(d)) return 5;
     if ((!bits && !dopRate(rate)) || !(rate>=8000 && rate<=1536000) || !tySupports(d,rate)) return 4;
     TYDoP *p=calloc(1,sizeof(*p));
     if (!p) return 3;

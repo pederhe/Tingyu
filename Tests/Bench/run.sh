@@ -1,8 +1,10 @@
 #!/bin/bash
 # Off-screen app integration test. Passing "silent" also uses an idle DX5 II.
 set -euo pipefail
+unset SILENT_TEST DOP_INDEX
 cd "$(dirname "$0")/../.."
-tmp=$(mktemp -d "$PWD/build-tests.XXXXXXXX")
+mkdir -p "$PWD/.build/tests"
+tmp=$(mktemp -d "$PWD/.build/tests/bench.XXXXXXXX")
 product=$(mktemp -d "$tmp/.product.XXXXXXXX")
 trap 'rm -rf "$product"' EXIT
 BUILD_DIR="$product" ./build.sh test

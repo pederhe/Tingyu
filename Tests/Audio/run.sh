@@ -15,8 +15,8 @@ for rate, width in [(44100,2),(96000,3)]:
         f.writeframes(bytes(width*2*rate*2))
 PYTHON
 afconvert -f flac -d flac "$testdir/44100.wav" "$testdir/44100.flac"
-clang -O3 -std=gnu11 -c Source/Audio.c -o "$testdir/audio.o"
-swiftc -swift-version 5 -import-objc-header Source/Audio.h Source/{Audio,Extra,Library,DoP,NAS}.swift \
+clang -O3 -std=gnu11 -c Sources/Audio/Audio.c -o "$testdir/audio.o"
+swiftc -swift-version 5 -import-objc-header Sources/Audio/Audio.h Sources/Audio/{Audio,Extra,DoP}.swift Sources/Library/{Library,NAS}.swift \
     Tests/Audio/main.swift "$testdir/audio.o" -framework AudioToolbox -framework AudioUnit \
     -framework CoreAudio -framework NetFS -o "$testdir/verify"
 "$testdir/verify" "$testdir"

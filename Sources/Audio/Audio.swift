@@ -6,7 +6,10 @@ struct OutputDevice {
     let name: String
     let rates: [Double]
     let rate: Double
-    let supportsDoP: Bool
+    // These are verified carrier formats on the Mac side only.
+    let dopFormats: [DoPFormat]
+    var hasDoPCarrier: Bool { !dopFormats.isEmpty }
+    var dopLevels: String { dopFormats.map(\.label).joined(separator: "、") }
 }
 
 extension Track {
@@ -59,12 +62,12 @@ private enum Hardware {
         if code == 7 { return "音乐读取中断，已停止。连接恢复后请按播放键继续。" }
         if direct {
             switch code {
-            case 1: return "DX5 II 已断开或设备发生变化。直通已停止。"
-            case 2: return "DSD 直通需要独占 DX5 II。请关闭占用该设备的应用。"
-            case 4: return "DX5 II 无法保持 DoP 所需的整数格式和采样率，已停止播放。"
-            case 5: return "请用 USB 连接 DX5 II，并在音频输出中选中它。"
+            case 1: return "USB 设备已断开或发生变化，直通已停止。"
+            case 2: return "DSD 直通需要独占输出。请关闭占用该设备的应用。"
+            case 4: return "无法保持 DoP 所需的整数格式和采样率，已停止播放。"
+            case 5: return "请在音频输出中选中支持 DoP 的 USB 设备。"
             case 6: return "设备音量或静音状态不适合直通。请检查输出设置或关闭直通。"
-            default: return "无法启动 DoP 直通。请检查 DX5 II，或关闭直通后重试。"
+            default: return "无法启动 DoP。请检查 USB 设备，或关闭直通后重试。"
             }
         }
         switch code {
@@ -126,7 +129,8 @@ final class AudioEngine {
                 rates.append(rate)
                 rates.sort()
             }
-            return OutputDevice(uid: uid, name: name, rates: rates, rate: rate, supportsDoP: tyCanDoP(id, 176400))
+            let formats = DoPFormat.allCases.filter { tyCanDoP(id, $0.carrierRate) }
+            return OutputDevice(uid: uid, name: name, rates: rates, rate: rate, dopFormats: formats)
         }
     }
     func play(
@@ -249,7 +253,7 @@ private final class PlaySession {
                 return
             }
             guard !uid.isEmpty && exclusive else {
-                finish("请在音频输出中明确选择 USB DX5 II 并开启独占。")
+                finish("请在音频输出中选中支持 DoP 的 USB 设备并开启独占。")
                 return
             }
             // Validate the actual file on a reader thread before taking ownership
@@ -267,6 +271,11 @@ private final class PlaySession {
                         }
                         let code = direct ? tyOpenDoP(output, id, key, reader.rate)
                             : tyOpenInteger(output, id, key, reader.rate, UInt32(track.bits))
+                        if direct && code == 4 {
+                            let rate = String(format: "%g", reader.rate / 1000)
+                            finish("无法使用 \(rate) kHz 的 DoP 整数载波。可关闭直通后转为 PCM 播放。")
+                            return false
+                        }
                         guard code == 0 else {
                             finish(direct ? Hardware.message(code, direct: true) :
                                 "设备未通过原精度检查，请检查独占、整数格式、静音和系统音量。已停止。")

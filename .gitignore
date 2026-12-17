@@ -1,14 +1,24 @@
-# macOS, Xcode and local builds
+# macOS, Xcode and editor state
 .DS_Store
 ._*
 *.xcuserstate
 xcuserdata/
 DerivedData/
+.swiftpm/
+.idea/
+.vscode/
+*.swp
+__pycache__/
+*.pyc
+
+# Build products, dependencies and local exports
 .build/
 *.app/
 *.dSYM/
 *.o
 /build/
+/dist/
+/Helpers/
 /build-tests.*/
 /benchbuild/
 /check[0-9]*/
@@ -16,26 +26,55 @@ DerivedData/
 /ffbuild/
 /.sign.*/
 /Tests/DoPHAL/offline.*/
+/tingyu-network.*/
 *.log
 *.zip
 *.dmg
+*.pkg
+*.tar
+*.tar.*
+*.tgz
+*.crash
+*.ips
+*.trace
+*.profraw
 
-# Local settings, device state and credentials
+# Authentication, signing and local overrides
 .env
 .env.*
+.netrc
 *.pem
 *.p12
 *.key
-Settings.json
-sources.json
-*.sqlite
-*.sqlite-*
+*.p8
+*.cer
+*.mobileprovision
+*.provisionprofile
+*.keychain*
+*.local
+*.local.*
+secrets/
+private/
+
+# Application support, databases, user exports and listening history
+*.json
+*.jsonl
+*.sqlite*
+*.db
+*.db-*
 *.tingyubackup
-/tingyu-network.*/
+*.m3u*
+*.M3U*
+*.plist
+!/Resources/Info.plist
+Records/
+Backups/
+Booklets/
 CustomArtwork/
 Artwork/
+听屿试听/
 
-# Keep personal music out of Git. The bundled demos are synthetic.
+# Media are private by default. Only the reviewed project assets belong in Git.
 *.[Ff][Ll][Aa][Cc]
 *.[Ww][Aa][Vv]
 *.[Aa][Ii][Ff]*
@@ -47,6 +86,25 @@ Artwork/
 *.[Aa][Aa][Cc]
 *.[Cc][Uu][Ee]
 *.iso
+*.ogg
+*.opus
+*.alac
+*.mp4
+*.mov
+*.pdf
+*.[Jj][Pp][Gg]
+*.[Jj][Pp][Ee][Gg]
+*.[Pp][Nn][Gg]
+*.heic
+*.icns
+*.tiff
+*.webp
+!/Resources/Mist.icns
 !/Resources/Demo/Still in Bloom/Calla.flac
+!/Resources/Demo/Still in Bloom/cover.jpg
 !/Resources/Demo/余温/迟来的夏天.flac
+!/Resources/Demo/余温/cover.jpg
 !/Resources/Demo/潮汐之间/远岸.flac
+!/Resources/Demo/潮汐之间/cover.jpg
+!/docs/images/albums.png
+!/docs/images/now-playing.png

@@ -9,10 +9,9 @@ ffprobe Copyright (c) 2007–2026 the FFmpeg developers
 第 2.1 版或任何后续版本（LGPL 2.1+）发布。您可以依照该许可复制、修改、
 重新构建和替换它们。许可证全文见 COPYING.LGPLv2.1。
 
-在随附的听屿源码目录中，ThirdParty/ffmpeg-9.1.tar.xz 为所用的完整源码，
-ThirdParty/build-codecs.sh 为构建脚本。用 macOS 的 Xcode 命令行工具运行
-bash ThirdParty/build-codecs.sh，两个通用可执行文件将生成在 Helpers 目录。
-替换后请重新运行 bash build.sh 构建应用并更新其本机签名。
+听屿的源码仓库提供 ThirdParty/build-codecs.sh。构建脚本获取并校验下列原版源码，
+也可通过 FFMPEG_ARCHIVE 指定本地文件。两个通用可执行文件生成在 .build/codecs。
+使用自编译组件时可在应用副本的 Contents/Helpers 中替换并重新签名。
 原始发布包见 https://ffmpeg.org/releases/ffmpeg-9.1.tar.xz
 SHA-256  1a4d394ae63d190a526cd052eb4415c156b5c5e2df37efab41a7de0b8fde2433
 
@@ -25,8 +24,9 @@ FFmpeg is distributed in the hope that it will be useful, but WITHOUT ANY
 WARRANTY, without even the implied warranty of MERCHANTABILITY or FITNESS
 FOR A PARTICULAR PURPOSE. See COPYING.LGPLv2.1 for details.
 
-The complete corresponding, unmodified FFmpeg source and build script are
-included in the ThirdParty folder of the accompanying source distribution.
+The build script in ThirdParty/build-codecs.sh uses the unmodified source
+archive identified above. Distribute the matching ffmpeg-9.1.tar.xz alongside
+the application and the Tingyu source, including this build script.
 The two tools run as separate, replaceable programs. Both are built without
 GPL or nonfree components. Additional notices are in FFmpeg-LICENSE.md and
 the individual source files in the archive.

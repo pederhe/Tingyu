@@ -15,7 +15,7 @@ for bits in [16,24,32]:
         f.writeframes(b''.join(i.to_bytes(bits//8,'little',signed=True) for i in values))
     open(p+'.raw','wb').write(b''.join(struct.pack('<i',i<<(32-bits)) for i in values))
 PY
-clang -std=gnu11 -Wall -Werror -O2 Tests/Precision/test.c Source/Audio.c -framework CoreAudio -framework AudioToolbox -framework CoreFoundation -o "$scratch/check"
+clang -std=gnu11 -Wall -Werror -O2 Tests/Precision/test.c Sources/Audio/Audio.c -framework CoreAudio -framework AudioToolbox -framework CoreFoundation -o "$scratch/check"
 cd "$scratch"
 for bits in 16 24 32; do
     ./check "$bits.wav" "$bits.raw" "$bits"

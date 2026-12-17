@@ -13,31 +13,37 @@ case "$mode" in
     debug) APP="$BUILDDIR/.debug.noindex/听屿调试.app" ;;
     *) echo "用法  ./build.sh [release|install|debug|test]" >&2; exit 2 ;;
 esac
+# Only package project resources, even if the local tree contains more files.
+export COPYFILE_DISABLE=1
+./ThirdParty/build-codecs.sh --if-needed
 # Keep unfinished products out of Spotlight and never build in the live app.
 STAGE="$(mktemp -d "${TMPDIR:-/tmp}/tingyu-product.XXXXXXXX")"
 trap 'rm -rf "$STAGE"' EXIT
 CONT="$STAGE/Contents"
-mkdir -p "$BUILDDIR" "$CONT"/{MacOS,Resources}
-cp Info.plist "$CONT"
+mkdir -p "$BUILDDIR" "$CONT"/{MacOS,Resources,Helpers}
+cp Resources/Info.plist "$CONT"
+sources=(Sources/{App,Audio,Library,Playback,UI}/*.swift)
 if [[ "$mode" == test || "$mode" == debug ]]; then
+    sources+=(Tests/Bench/*.swift)
     name="$(basename "$APP" .app)"
     plutil -replace CFBundleIdentifier -string "app.tingyu.privateplayer.$mode" "$CONT/Info.plist"
     plutil -replace CFBundleDisplayName -string "$name" "$CONT/Info.plist"
     plutil -replace CFBundleName -string "$name" "$CONT/Info.plist"
 fi
-cp -R Resources/. "$CONT/Resources/"
-cp ThirdParty/{COPYING.LGPLv2.1,NOTICE.txt,FFmpeg-LICENSE.md} "$CONT/Resources/"
-if [ ! -f Helpers/ffmpeg ] || [ ! -f Helpers/ffprobe ]; then
-    echo "Build the bundled decoders first with ThirdParty/build-codecs.sh." >&2
-    exit 1
-fi
-if [ -f Helpers/ffmpeg ]; then
-    for f in ffmpeg ffprobe; do
-       mkdir -p "$CONT/Helpers"
-       cp Helpers/$f "$CONT/Helpers/"
-       codesign --force --sign - "$CONT/Helpers/$f"
-    done
-fi
+cp Resources/Mist.icns LICENSE ThirdParty/{COPYING.LGPLv2.1,NOTICE.txt,FFmpeg-LICENSE.md} "$CONT/Resources/"
+copy_demo() {
+    local source="Resources/Demo/$1" target="$CONT/Resources/Demo/$1"
+    mkdir -p "$target"
+    cp "$source/$2.flac" "$source/cover.jpg" "$target/"
+    cp "$source/cover.jpg" "$CONT/Resources/$3.jpg"
+}
+copy_demo '余温' '迟来的夏天' Amber
+copy_demo 'Still in Bloom' Calla Blue
+copy_demo '潮汐之间' '远岸' Sunset
+for tool in ffmpeg ffprobe; do
+    cp ".build/codecs/$tool" "$CONT/Helpers/"
+    codesign --force --sign - "$CONT/Helpers/$tool"
+done
 archs=(arm64 x86_64)
 opt=(-O -whole-module-optimization)
 if [ "$mode" = debug ];then archs=("$(uname -m)"); opt=(-Onone -D DEBUG);fi
@@ -45,13 +51,13 @@ if [ "$mode" = test ];then archs=("$(uname -m)"); opt=(-O -whole-module-optimiza
 binaries=()
 for arch in "${archs[@]}"; do
     target="$arch-apple-macosx14.0"
-    more=()
-    if [ -f Source/Audio.c ];then
-        clang -target "$target" -O3 -std=gnu11 -c Source/Audio.c -o "$BUILDDIR/$arch.o"
-        clang -target "$target" -O3 -std=gnu11 -c Source/Meter.c -o "$BUILDDIR/meter-$arch.o"
-        more+=(-import-objc-header Source/Audio.h "$BUILDDIR/$arch.o" "$BUILDDIR/meter-$arch.o")
-    fi
-    swiftc -target "$target" -swift-version 5 "${opt[@]}" -framework Cocoa -framework CoreAudio -framework AudioToolbox -framework AudioUnit -framework MediaPlayer -framework AVFoundation -framework NetFS Source/*.swift "${more[@]}" -o "$BUILDDIR/Tingyu-$arch"
+    clang -target "$target" -O3 -std=gnu11 -c Sources/Audio/Audio.c -o "$BUILDDIR/$arch.o"
+    clang -target "$target" -O3 -std=gnu11 -c Sources/Audio/Meter.c -o "$BUILDDIR/meter-$arch.o"
+    swiftc -target "$target" -swift-version 5 "${opt[@]}" \
+        -framework Cocoa -framework CoreAudio -framework AudioToolbox -framework AudioUnit \
+        -framework MediaPlayer -framework AVFoundation -framework NetFS \
+        -import-objc-header Sources/Audio/Audio.h "${sources[@]}" \
+        "$BUILDDIR/$arch.o" "$BUILDDIR/meter-$arch.o" -o "$BUILDDIR/Tingyu-$arch"
     binaries+=("$BUILDDIR/Tingyu-$arch")
 done
 lipo -create "${binaries[@]}" -output "$CONT/MacOS/Tingyu"
@@ -64,4 +70,4 @@ if [[ "$mode" == install ]]; then
 fi
 mkdir -p "$APP"
 ditto --norsrc --noextattr "$STAGE/Contents" "$APP/Contents"
-codesign --verify --deep "$APP"
+codesign --verify --deep --strict "$APP"

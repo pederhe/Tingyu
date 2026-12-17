@@ -14,6 +14,8 @@ static struct {
     Format physical, client;
     UInt32 transport, running, muted, formatFlags, bits, listenerCount, writes;
     bool failedClient, failedListener, failStart, hasProc, separateRate;
+    CFStringRef manufacturer, name;
+    double maxRate, maxClientRate;
     float gain;
     pid_t owner;
     AudioDeviceIOProc proc;
@@ -26,6 +28,10 @@ static void reset(void) {
     hal.client=hal.physical;
     hal.client.mFormatFlags=9;
     hal.transport=kAudioDeviceTransportTypeUSB;
+    hal.manufacturer=CFSTR("Topping");
+    hal.name=CFSTR("DX5 II");
+    hal.maxRate=768000;
+    hal.maxClientRate=705600;
     hal.owner=-1;
     hal.formatFlags=76;
     hal.bits=32;
@@ -44,18 +50,19 @@ static OSStatus getData(AudioObjectID d,const Property *a,UInt32 n,const void *q
     switch (a->mSelector) {
         case kAudioDevicePropertyTransportType: GIVE(UInt32,hal.transport);
         case kAudioDevicePropertyDeviceUID: GIVE(CFStringRef,CFRetain(CFSTR("USB-TEST")));
-        case kAudioObjectPropertyManufacturer: GIVE(CFStringRef,CFRetain(CFSTR("Topping")));
-        case kAudioObjectPropertyName: GIVE(CFStringRef,CFRetain(CFSTR("DX5 II")));
+        case kAudioObjectPropertyManufacturer: GIVE(CFStringRef,CFRetain(hal.manufacturer));
+        case kAudioObjectPropertyName: GIVE(CFStringRef,CFRetain(hal.name));
         case kAudioDevicePropertyDeviceIsAlive: GIVE(UInt32,1);
         case kAudioDevicePropertyHogMode: GIVE(pid_t,hal.owner);
         case kAudioDevicePropertyDeviceIsRunningSomewhere: GIVE(UInt32,hal.running);
         case kAudioDevicePropertyStreams: GIVE(AudioStreamID,11);
         case kAudioDevicePropertyNominalSampleRate: GIVE(Float64,hal.physical.mSampleRate);
-        case kAudioDevicePropertyAvailableNominalSampleRates: GIVE(AudioValueRange,((AudioValueRange){44100,768000}));
+        case kAudioDevicePropertyAvailableNominalSampleRates: GIVE(AudioValueRange,((AudioValueRange){44100,hal.maxRate}));
         case kAudioStreamPropertyAvailableVirtualFormats:
         case kAudioStreamPropertyAvailablePhysicalFormats: {
             Format f={176400,kAudioFormatLinearPCM,hal.formatFlags,8,1,8,2,hal.bits,0};
-            GIVE(AudioStreamRangedDescription,((AudioStreamRangedDescription){f,{176400,705600}}));
+            double max=a->mSelector==kAudioStreamPropertyAvailableVirtualFormats ? hal.maxClientRate : 705600;
+            GIVE(AudioStreamRangedDescription,((AudioStreamRangedDescription){f,{176400,max}}));
         }
         case kAudioStreamPropertyVirtualFormat: GIVE(Format,hal.client);
         case kAudioStreamPropertyPhysicalFormat: GIVE(Format,hal.physical);
@@ -121,7 +128,7 @@ static OSStatus start(void) {
 #define AudioDeviceStart(d,p) (start())
 #define AudioDeviceStop(d,p) (assert(hal.running),hal.running=0,noErr)
 #define usleep(n) ((void)(n))
-#include "../../Source/Audio.c"
+#include "../../Sources/Audio/Audio.c"
 
 static uint32_t output[64];
 static void renderFrames(uint32_t n,uint32_t channels) {
@@ -287,6 +294,39 @@ static void rejected(int code,const char *uid,double rate) {
     tyDestroy(s);
     assert(!hal.writes&&!hal.hasProc);
 }
+static void usbCarrierTest(void) {
+    for (double rate=176400;rate<=352800;rate*=2) {
+        reset();
+        hal.manufacturer=CFSTR("Cayin");
+        hal.name=CFSTR("Cayin RU7 Playback");
+        hal.maxRate=384000;
+        assert(tyCanDoP(10,176400) && tyCanDoP(10,352800) && !tyCanDoP(10,705600));
+        rejected(4,"USB-TEST",705600);
+        rejected(1,"",rate);
+        TYAudio *s=configure(rate);
+        assert(tyBegin(s)==0);
+        renderFrames(1,2);
+        assert(output[0]==0x05696900 && output[1]==0x05696900);
+        restored(s);
+    }
+    // A different model advertises a high nominal rate but has no matching virtual format for DSD128.
+    reset();hal.manufacturer=CFSTR("Other");hal.name=CFSTR("USB Audio");
+    hal.maxClientRate=176400;
+    assert(tyCanDoP(10,176400) && !tyCanDoP(10,352800));
+    rejected(4,"USB-TEST",352800);
+    TYAudio *s=configure(176400);
+    assert(tyBegin(s)==0);
+    hal.transport=kAudioDeviceTransportTypeBuiltIn;
+    assert(tyHealth(s)==1);
+    renderFrames(1,2);
+    assert(!output[0] && !output[1]);
+    hal.transport=kAudioDeviceTransportTypeUSB;
+    restored(s);
+
+    reset();hal.transport=kAudioDeviceTransportTypeBluetooth;
+    assert(!tyCanDoP(10,176400));
+    rejected(5,"USB-TEST",176400);
+}
 static void integerTest(void) {
     reset();
     TYAudio *s=tyCreate();
@@ -342,6 +382,7 @@ int main(void) {
     assert(!networkMount("/mnt/studio2/song.wav",mounts,2));
     assert(!networkMount("/mnt/studio/local/song.wav",mounts,2));
     seamTest(); networkTest();
+    usbCarrierTest();
     packetTest(176400,false);packetTest(352800,true);packetTest(705600,false);
     reset();hal.transport=kAudioDeviceTransportTypeBuiltIn;rejected(5,"USB-TEST",176400);
     reset();rejected(1,"wrong",176400);
@@ -370,5 +411,5 @@ int main(void) {
     renderFrames(2,2);assert(!output[0]&&!output[3]);restored(s);
     reset();s=configure(176400);assert(tyBegin(s)==0);
     hal.client.mFormatFlags=9;assert(tyHealth(s)==4);restored(s);
-    puts("DoP HAL simulation passed for DSD64/128/256, packed 32 and high-aligned 24, idle and error paths, PCM/DoP gapless seams and revoked tails, bounded network rings and underrun stop.");
+    puts("DoP HAL simulation passed for USB carrier selection (RU7, DX5 II, generic), DSD64/128/256, packed 32 and high-aligned 24, idle and error paths, PCM/DoP gapless seams and revoked tails, bounded network rings and underrun stop.");
 }

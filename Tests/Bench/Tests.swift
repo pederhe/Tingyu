@@ -229,8 +229,8 @@
                     precondition(sources.filter(Fidelity.dsd.matches).count == 3 && sources.filter(Fidelity.hiRes.matches).isEmpty)
                     for t in sources {
                         let reader = try! DoPReader(path: t.path, offset: 0)
-                        let (rate, device) = try! DoPPreflight.inspect(t, uid: "")
-                        precondition(rate == reader.rate && !device)
+                        let (format, device) = try! DoPPreflight.inspect(t, uid: "")
+                        precondition(format.carrierRate == reader.rate && device == nil)
                         precondition(t.isDSD && t.rate == reader.rate * 16)
                         precondition(abs(Double(reader.totalFrames) / reader.rate - t.duration) < 0.012)
                     }
@@ -267,8 +267,25 @@
                     precondition(!profiles.dop && profiles.gain == 0.8 && profiles.exclusive && !profiles.match)
                     profiles.switchOutput(to: "", name: "系统默认")
                     precondition(profiles.name.isEmpty && !profiles.dop && profiles.gain == 0.25)
-                    self.prefs.uid = "test.dx5"
-                    self.prefs.name = "DX5 II"
+                    let ru7 = OutputDevice(uid: "test.ru7", name: "Cayin RU7 Playback", rates: [44100, 176400, 352800, 384000],
+                                           rate: 44100, dopFormats: [.dsd64, .dsd128])
+                    self.prefs = profiles
+                    func toggle(_ device: OutputDevice) -> NSButton {
+                        let view = self.testOutputPanel(device).view
+                        return view.subviews.compactMap { $0 as? NSButton }.first { $0.title.contains("DoP") }!
+                    }
+                    // Even when the system default resolves to this USB device, require explicit selection.
+                    precondition(!toggle(ru7).isEnabled)
+                    self.prefs.switchOutput(to: ru7.uid, name: ru7.name)
+                    let button = toggle(ru7)
+                    precondition(button.isEnabled && button.accessibilityHelp() == "可用载波 · DSD64、DSD128")
+                    self.prefs.gain = 0
+                    precondition(!toggle(ru7).isEnabled)
+                    self.prefs.gain = 0.25
+                    let supported = DoPPreflight.report(.dsd128, device: ru7, settings: self.prefs)
+                    let unsupported = DoPPreflight.report(.dsd256, device: ru7, settings: self.prefs)
+                    precondition(supported.contains("352.8 kHz") && supported.contains(ru7.name) && supported.contains("确认设备支持 DoP"))
+                    precondition(unsupported.contains("705.6 kHz") && unsupported.contains("未提供") && unsupported.contains(ru7.dopLevels))
                     self.prefs.exclusive = true
                     self.prefs.style = 1
                     self.applyAppearance()
@@ -278,7 +295,7 @@
                     self.queue = [t]
                     self.layout()
                     func panel(_ file: String) {
-                        let controller = self.testOutputPanel()
+                        let controller = self.testOutputPanel(ru7)
                         let v = controller.view
                         v.appearance = NSApp.appearance
                         self.root.addSubview(v)
@@ -290,7 +307,7 @@
                         OutputPath(self, selected: nil, unavailable: false, pausedForChange: false)
                     }
                     precondition(!path().active && path().verification == "尚未输出")
-                    self.deviceName = "DX5 II"
+                    self.deviceName = ru7.name
                     self.realHog = true
                     self.playing = true
                     self.actualRate = 176400
@@ -311,7 +328,7 @@
                     self.prefs.dop = true
                     let persisted = try! JSONDecoder().decode(Settings.self, from: JSONEncoder().encode(self.prefs))
                     precondition(persisted.dop && !self.dopConfirmed)
-                    self.deviceName = "DX5 II"
+                    self.deviceName = ru7.name
                     self.realHog = true
                     self.playing = true
                     self.actualRate = 352800

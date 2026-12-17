@@ -4,8 +4,8 @@ set -euo pipefail
 cd "$(dirname "$0")/../.."
 testdir="$(mktemp -d "${TMPDIR:-/tmp}/tingyu-dop-device.XXXXXXXX")"
 trap 'rm -rf "$testdir"' EXIT
-clang -std=gnu11 -O3 -c Source/Audio.c -o "$testdir/audio.o"
-swiftc -O -swift-version 5 -import-objc-header Source/Audio.h Source/{Audio,Extra,Library,DoP,NAS}.swift \
+clang -std=gnu11 -O3 -c Sources/Audio/Audio.c -o "$testdir/audio.o"
+swiftc -O -swift-version 5 -import-objc-header Sources/Audio/Audio.h Sources/Audio/{Audio,Extra,DoP}.swift Sources/Library/{Library,NAS}.swift \
   Tests/DoPDevice/main.swift "$testdir/audio.o" -framework AudioToolbox -framework AudioUnit \
   -framework CoreAudio -framework NetFS -o "$testdir/verify"
 "$testdir/verify" "$testdir" "$@"

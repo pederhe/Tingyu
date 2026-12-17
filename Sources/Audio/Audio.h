@@ -34,8 +34,9 @@ bool tyLimited(TYAudio *s);
 void tyGain(TYAudio *s, float v);
 // 0 success. 1 device unavailable, 2 hog unavailable, 3 AU unavailable, 4 bad configuration.
 int tyConfigure(TYAudio *s,uint32_t device,const char *uid,double requested,bool exclusive,bool match);
-// DoP is opt-in, USB DX5 II only. Rate is the PCM carrier rate, in Hz.
-// tyCanDoP checks advertised formats without acquiring or changing the device.
+// DoP requires an explicitly selected USB output. Rate is the PCM carrier in Hz.
+// tyCanDoP only checks advertised host formats, without acquiring or changing
+// the device. These formats cannot establish that the DAC recognizes DoP.
 // Additional errors 5 = incompatible device, 6 = unsafe gain/mute.
 bool tyCanDoP(uint32_t device, double rate);
 int tyOpenInteger(TYAudio *s, uint32_t device, const char *uid, double rate, uint32_t bits);
