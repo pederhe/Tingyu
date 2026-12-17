@@ -3,6 +3,7 @@ name: macOS
 on:
   push:
     branches: [main]
+    tags: ['v[0-9]+.[0-9]+.[0-9]+']
   pull_request:
   workflow_dispatch:
 
@@ -13,6 +14,10 @@ jobs:
   test:
     runs-on: macos-26
     timeout-minutes: 30
+    env:
+      RELEASE_TAG: ${{ github.event_name == 'push' && github.ref_type == 'tag' && github.event.created && github.ref_name || '' }}
+    outputs:
+      commit: ${{ steps.package.outputs.commit }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -21,19 +26,81 @@ jobs:
         run: |
           python3 Scripts/public_source.py --tracked
           python3 Tests/Privacy/test.py
+          python3 Tests/Release/test.py
       - name: Check translations and English fallback
         run: ./Tests/Localization/run.sh
       - name: Run offline regression tests
         run: ./Scripts/test.sh
-      - name: Build and verify both architectures
+      - name: Build, package and verify both architectures
+        id: package
         run: |
-          ./build.sh release
-          app='build/听屿.app'
-          codesign --verify --deep --strict "$app"
-          for lang in en zh-Hans; do
-            plutil -lint "$app/Contents/Resources/$lang.lproj/"{Localizable,InfoPlist}.strings
-          done
-          for exe in MacOS/Tingyu Helpers/ffmpeg Helpers/ffprobe; do
-            archs="$(lipo -archs "$app/Contents/$exe")"
-            [[ " $archs " == *" arm64 "* && " $archs " == *" x86_64 "* ]]
-          done
+          if [[ -n "$RELEASE_TAG" ]]; then
+            python3 Scripts/release.py "$RELEASE_TAG"
+          else
+            python3 Scripts/release.py
+          fi
+          echo "commit=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+      - name: Transfer verified release files
+        if: env.RELEASE_TAG != ''
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: tingyu-release
+          path: dist/release/
+          if-no-files-found: error
+          compression-level: 0
+          overwrite: true
+          retention-days: 3
+
+  publish:
+    if: github.event_name == 'push' && github.ref_type == 'tag' && github.event.created
+    needs: test
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    concurrency: release-${{ github.ref }}
+    steps:
+      # No checkout, build scripts or personal access tokens in the write-enabled job.
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: tingyu-release
+          path: release
+          digest-mismatch: error
+      - name: Check the tag and publish the verified assets
+        working-directory: release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TESTED_COMMIT: ${{ needs.test.outputs.commit }}
+        run: |
+          set -euo pipefail
+          tag="$GITHUB_REF_NAME"
+          if ! [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::Expected a stable release tag."
+            exit 1
+          fi
+          version="${tag#v}"
+          app="Tingyu-$version-macOS-universal.zip"
+          source="Tingyu-$version-source.zip"
+          codecs=(ffmpeg-*.tar.xz)
+          if ! [[ -s "$app" && -s "$source" && ${#codecs[@]} == 1 && -s "${codecs[0]}" ]]; then
+            echo "::error::Release files are missing or ambiguous."
+            exit 1
+          fi
+          sha256sum --strict --check SHA256SUMS.txt
+          remote_commit=$(gh api "repos/$GH_REPO/commits/$tag" --jq .sha)
+          if [[ -z "$TESTED_COMMIT" || "$remote_commit" != "$TESTED_COMMIT" ]]; then
+            echo "::error::The tag no longer points at the tested commit."
+            exit 1
+          fi
+          if draft=$(gh release view "$tag" --json isDraft --jq '.isDraft' 2>/dev/null); then
+            if [[ "$draft" == false ]]; then
+              echo "Release already published. Leaving its assets unchanged."
+              exit 0
+            fi
+            echo "::error::A draft already exists for this tag. Review it before retrying."
+            exit 1
+          fi
+          gh release create "$tag" --verify-tag --title "$(cat title.txt)" --notes-file notes.md \
+            "$app" "$source" "${codecs[0]}" SHA256SUMS.txt

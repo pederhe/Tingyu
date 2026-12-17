@@ -51,3 +51,18 @@ python3 Scripts/public_source.py --tracked --zip dist/Tingyu-source.zip
 ```
 
 The exporter checks the files against the Git index and refuses to overwrite an existing archive. Before distributing binaries, read the [third-party notices](../ThirdParty/NOTICE.txt) and include the corresponding source and licensing materials.
+
+## Publish a release
+
+Push one new stable tag in the form `vMAJOR.MINOR.PATCH` at the commit you want to release. For example, from a current, tested main branch, the following commands publish version 2.2.1.
+
+```bash
+git tag v2.2.1
+git push origin refs/tags/v2.2.1
+```
+
+The [macOS workflow](../.github/workflows/ci.yml) runs the checks and builds a fresh universal app. Only a new stable tag push enables publishing. Branch pushes, pull requests, manual runs and prerelease tags do not publish. The tag sets the app version before signing. The internal build number comes from Info.plist. To reproduce a release build from source, use `TINGYU_RELEASE_VERSION=2.2.1 ./build.sh release` with the matching version.
+
+For a bilingual release description, add a section headed `## 2.2.1` in [CHANGELOG.md](../CHANGELOG.md), optionally followed by ` — Title`. Without a matching section, the workflow uses the installation and verification instructions alone. The published assets are the app ZIP, reviewed source ZIP, matching FFmpeg archive and `SHA256SUMS.txt`. Download all four to the same directory and run `shasum -a 256 -c SHA256SUMS.txt` to verify them.
+
+Test a package locally with `python3 Scripts/release.py v2.2.1 --output dist/check-2.2.1` in a clean checkout. The output directory must be new. The script never publishes. Check the Actions run if a release fails. Retry transient failures on the original run. Review any unfinished draft first. A rerun leaves an existing published release unchanged.

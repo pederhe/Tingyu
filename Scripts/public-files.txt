@@ -31,6 +31,7 @@ text Resources/zh-Hans.lproj/Localizable.strings
 text SECURITY.md
 text Scripts/public-files.txt
 text Scripts/public_source.py
+text Scripts/release.py
 exec Scripts/test.sh
 text Sources/App/Localization.swift
 text Sources/App/Metrics.swift
@@ -101,6 +102,7 @@ exec Tests/PlayCounts/run.sh
 exec Tests/Precision/run.sh
 text Tests/Precision/test.c
 text Tests/Privacy/test.py
+text Tests/Release/test.py
 text Tests/Search/main.swift
 exec Tests/Search/run.sh
 text ThirdParty/COPYING.LGPLv2.1

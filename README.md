@@ -18,6 +18,12 @@ Tingyu is a native macOS music player for your own collection. Browse albums on 
 - **Compare recordings.** Use ReplayGain, loudness analysis and level-matched A/B playback. Supported formats include FLAC, ALAC, WAV, AIFF, MP3, AAC, APE, DSF and DFF, with CUE sheet support.
 - **Inspect your signal path.** Choose built-in audio, a USB dongle or a desktop DAC. Enable exclusive output, sample rate matching, bit-perfect integer PCM or DSD over PCM (DoP) when supported.
 
+## Download
+
+Open **Releases** on GitHub and download the file ending in `-macOS-universal.zip`. Unzip it and drag Tingyu to Applications. The same app works on Apple silicon and Intel Macs. Each release includes SHA-256 checksums and the corresponding Tingyu and FFmpeg sources.
+
+The app is ad hoc signed and has not been notarized by Apple. macOS may display a verification warning on first launch.
+
 ## Build and run
 
 Install Xcode or the Xcode Command Line Tools with the macOS SDK. From the root of the cloned repository or extracted source archive, run the following commands.
@@ -33,7 +39,7 @@ The first build downloads [FFmpeg 9.1 source](https://ffmpeg.org/releases/ffmpeg
 FFMPEG_ARCHIVE="$HOME/Downloads/ffmpeg-9.1.tar.xz" ./build.sh release
 ```
 
-The universal app is ad hoc signed and has not been notarized by Apple. The release build uses your existing Tingyu library. For an isolated development library, run `./build.sh debug`.
+The release build uses your existing Tingyu library. For an isolated development library, run `./build.sh debug`.
 
 ## First listen
 

@@ -22,6 +22,10 @@ trap 'rm -rf "$STAGE"' EXIT
 CONT="$STAGE/Contents"
 mkdir -p "$BUILDDIR" "$CONT"/{MacOS,Resources,Helpers}
 cp Resources/Info.plist "$CONT"
+# A tagged release sets its marketing version on the staged copy before signing.
+if [[ "$mode" == release && -n "${TINGYU_RELEASE_VERSION:-}" ]]; then
+    plutil -replace CFBundleShortVersionString -string "$TINGYU_RELEASE_VERSION" "$CONT/Info.plist"
+fi
 for lang in en zh-Hans; do
     mkdir -p "$CONT/Resources/$lang.lproj"
     for table in Localizable InfoPlist; do

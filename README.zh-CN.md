@@ -28,6 +28,12 @@
 
 **原精度输出和 DoP 会绕过听屿音量。** 开启前先摘下耳机，调低小尾巴或耳放音量。DSD 默认转为 PCM。直通需要手动选定支持 DoP 的 USB 设备，并确认对应载波可用。详见[使用指南中的设备设置与限制](docs/使用指南.md)。
 
+## 下载与安装
+
+打开 GitHub 仓库的 **Releases**，下载文件名以 `-macOS-universal.zip` 结尾的通用包。解压后把「听屿」拖入「应用程序」。Apple 芯片与 Intel Mac 使用同一份安装包。每个版本都附有 SHA-256 校验文件、听屿源码和对应的 FFmpeg 源码。
+
+应用使用本地临时签名，未经 Apple 公证，首次打开时 macOS 可能显示验证提示。
+
 ## 从源码运行
 
 在 Mac 上安装带 macOS SDK 的 Xcode Command Line Tools 或 Xcode。克隆仓库或解压源码，在项目根目录执行以下命令。
@@ -43,7 +49,7 @@ open build/听屿.app
 FFMPEG_ARCHIVE="$HOME/Downloads/ffmpeg-9.1.tar.xz" ./build.sh release
 ```
 
-生成的通用应用使用本地临时签名，未经 Apple 公证。运行正式版会使用本机已有的听屿曲库。只想试改代码时，可用 `./build.sh debug` 生成数据独立的调试版。
+运行正式版会使用本机已有的听屿曲库。只想试改代码时，可用 `./build.sh debug` 生成数据独立的调试版。
 
 ## 开发与测试
 

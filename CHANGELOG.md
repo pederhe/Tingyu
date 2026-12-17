@@ -1,6 +1,6 @@
 # Changelog · 更新记录
 
-## 2.2.0
+## 2.2.0 — English Language Support
 
 - Choose English or Simplified Chinese in the app menu. Unsupported languages default to English.
 - Added an English home page, quick start, developer guide and translation guide. The Chinese README and user guide are still available.
