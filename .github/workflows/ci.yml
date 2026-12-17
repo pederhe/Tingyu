@@ -12,7 +12,8 @@ permissions:
 
 jobs:
   test:
-    runs-on: macos-26
+    # Try a different hosted runner pool on retry. Both build the same two target architectures.
+    runs-on: ${{ github.run_attempt == '1' && 'macos-26-intel' || 'macos-26' }}
     timeout-minutes: 30
     env:
       RELEASE_TAG: ${{ github.event_name == 'push' && github.ref_type == 'tag' && github.event.created && github.ref_name || '' }}

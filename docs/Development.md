@@ -66,3 +66,5 @@ The [macOS workflow](../.github/workflows/ci.yml) runs the checks and builds a f
 For a bilingual release description, add a section headed `## 2.2.1` in [CHANGELOG.md](../CHANGELOG.md), optionally followed by ` — Title`. Without a matching section, the workflow uses the installation and verification instructions alone. The published assets are the app ZIP, reviewed source ZIP, matching FFmpeg archive and `SHA256SUMS.txt`. Download all four to the same directory and run `shasum -a 256 -c SHA256SUMS.txt` to verify them.
 
 Test a package locally with `python3 Scripts/release.py v2.2.1 --output dist/check-2.2.1` in a clean checkout. The output directory must be new. The script never publishes. Check the Actions run if a release fails. Retry transient failures on the original run. Review any unfinished draft first. A rerun leaves an existing published release unchanged.
+
+The first attempt uses an Intel macOS runner. A rerun uses an Apple silicon runner so a shortage in one pool need not block a release. Both build and verify the arm64 and x86_64 binaries.
