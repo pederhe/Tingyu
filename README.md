@@ -2,9 +2,16 @@
 
 **English** · [简体中文](README.zh-CN.md)
 
-Tingyu is a native macOS music player for your own collection. Browse albums on your Mac, an external drive or a NAS, compare different editions of a recording, and see what reaches your audio device. No account required.
+**Serious about sound. Easy on your Mac.**
 
-**macOS 14+** · **Apple silicon and Intel** · **Swift / AppKit / Core Audio** · [MIT](LICENSE)
+Tingyu is a lightweight, native macOS music player with professional audio features. Even on older Intel Macs, you can browse albums, search your library and play music smoothly.
+
+- **Lightweight by design** — Built with Swift, AppKit and Core Audio to keep resource use low.
+- **Pro audio** — Use exclusive output, automatic sample rate matching, bit-perfect integer PCM and DSD over PCM (DoP) on supported devices.
+- **Your collection** — Manage music on your Mac, external drives and NAS in one library.
+- **Just press play** — No account or sign-in required.
+
+**macOS 14+** · **Apple silicon and Intel** · [Free and open source (MIT)](LICENSE)
 
 ![Tingyu playing a built-in demo track in the English Now Playing view](docs/images/now-playing-en.png)
 
