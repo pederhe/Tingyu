@@ -1,5 +1,17 @@
 # Changelog · 更新记录
 
+## 2.2.1 — Bit-Perfect Status and Live Output Formats
+
+- The Bit-Perfect row in Audio Output now distinguishes “Verified on this Mac”, “Original sample rate” and “Audio processed”. It explains when resampling, gain adjustments or DSD conversion affect playback. Verification covers the signal path on your Mac.
+- Open **Playback → Playback Diagnostics** to compare the Core Audio virtual format with the device’s physical format. Both show sample rate, bit depth, sample type and channel count when available.
+- Improved offline playback tests for network interruptions and delayed callbacks. Failures now include the test case, source line and simulated device state.
+
+### 简体中文
+
+- 「音频输出」的 Bit-Perfect 一栏现在区分「主机端已校验」「原始采样率输出」和「音频已处理」，并说明重采样、增益调整或 DSD 转 PCM 等处理原因。校验范围仅限 Mac 端的信号路径。
+- 打开「播放 → 实时播放诊断」，可对照 Core Audio 的虚拟格式与设备的物理格式，查看采样率、位深、整数或浮点类型及声道数。驱动未提供的格式会标为「未获取」。
+- 改进断网重试和异步回调的离线播放测试。测试失败时会记录用例、源码行号和模拟设备状态。
+
 ## 2.2.0 — English Language Support
 
 - Choose English or Simplified Chinese in the app menu. Unsupported languages default to English.
