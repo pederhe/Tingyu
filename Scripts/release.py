@@ -16,6 +16,13 @@ ROOT = public_source.ROOT
 VERSION = r"(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)"
 
 
+def default_output():
+    # The GitHub Actions uploader expects dist/release/. Keep local archives
+    # out of desktop searches without changing the published artifact layout.
+    name = "release" if os.environ.get("GITHUB_ACTIONS") == "true" else "release.noindex"
+    return ROOT / "dist" / name
+
+
 def release_version(tag, base):
     if not re.fullmatch(VERSION, base):
         raise ValueError("Invalid version in Resources/Info.plist")
@@ -97,12 +104,13 @@ def package(tag, output):
     if output.exists():
         raise FileExistsError("Choose a fresh release output directory")
     output.parent.mkdir(parents=True, exist_ok=True)
-    with tempfile.TemporaryDirectory(dir=output.parent) as scratch:
+    # Both the build and the verification unzip must stay out of Spotlight.
+    with tempfile.TemporaryDirectory(dir=output.parent, prefix=".tingyu-", suffix=".noindex") as scratch:
         work = Path(scratch).resolve()
         env = dict(os.environ, TINGYU_RELEASE_VERSION=version, BUILD_DIR=str(work / "build"),
                    COPYFILE_DISABLE="1")
         subprocess.run(["./build.sh", "release"], cwd=ROOT, env=env, check=True)
-        app = work / "build/Tingyu.app"
+        app = work / "build/.release.noindex/Tingyu.app"
         files = work / "release"
         files.mkdir()
         binary = files / f"Tingyu-{version}-macOS-universal.zip"
@@ -130,7 +138,7 @@ def package(tag, output):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("tag", nargs="?", help="Stable release tag. Omit to check the source version.")
-    parser.add_argument("--output", type=Path, default=ROOT / "dist/release")
+    parser.add_argument("--output", type=Path, default=default_output())
     options = parser.parse_args()
     try:
         package(options.tag, options.output)

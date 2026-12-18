@@ -8,12 +8,14 @@ Use Xcode or the Xcode Command Line Tools with a macOS SDK supporting both arm64
 
 | Command | Output |
 | --- | --- |
-| `./build.sh release` | Optimized universal app in `build/Tingyu.app` |
+| `./build.sh release` | Optimized universal app in `build/.release.noindex/Tingyu.app` |
 | `./build.sh debug` | Native debug app in `build/.debug.noindex/Tingyu.app` |
 | `./build.sh test` | Native optimized app with test entry points in `build/.test.noindex/Tingyu.app` |
 | `./build.sh install` | Installs or updates `/Applications/Tingyu.app` |
 
 Use an explicit build mode. On machines with a local `build/.install-to-applications` marker, invoking the script without arguments or a custom `BUILD_DIR` selects installation. Release builds use the existing library. Debug and test builds have separate application identifiers and data folders.
+
+Each build mode keeps local products and intermediate files in its own hidden `.noindex` directory, including under a custom `BUILD_DIR`. Spotlight can still find the installed app in Applications. The off-screen tests unregister their temporary app from Launch Services on exit.
 
 Quit Tingyu before running `./build.sh install`. The installer checks the app identity, version, build number and running state. It migrates a single `/Applications/听屿.app` to `/Applications/Tingyu.app` after verifying the staged copy. If both names exist, it stops without modifying either copy. Check their versions, move one out of Applications and retry. The release bundle identifier (`app.tingyu.privateplayer`) and library folder (`~/Library/Application Support/听屿`) stay the same.
 
@@ -51,7 +53,7 @@ Add reviewed files to the [public manifest](../Scripts/public-files.txt). Use `t
 
 ```bash
 git diff --cached --check
-python3 Scripts/public_source.py --tracked --zip dist/Tingyu-source.zip
+python3 Scripts/public_source.py --tracked --zip dist/source.noindex/Tingyu-source.zip
 ```
 
 The exporter checks the files against the Git index and refuses to overwrite an existing archive. Before distributing binaries, read the [third-party notices](../ThirdParty/NOTICE.txt) and include the corresponding source and licensing materials.
@@ -69,6 +71,8 @@ The [macOS workflow](../.github/workflows/ci.yml) runs the checks and builds a f
 
 For a bilingual release description, add a section headed `## 2.2.1` in [CHANGELOG.md](../CHANGELOG.md), optionally followed by ` — Title`. Without a matching section, the workflow uses the installation and verification instructions alone. The published assets are the app ZIP, reviewed source ZIP, matching FFmpeg archive and `SHA256SUMS.txt`. Download all four to the same directory and run `shasum -a 256 -c SHA256SUMS.txt` to verify them.
 
-Test a package locally with `python3 Scripts/release.py v2.2.1 --output dist/check-2.2.1` in a clean checkout. The output directory must be new. The script never publishes. Check the Actions run if a release fails. Retry transient failures on the original run. Review any unfinished draft first. A rerun leaves an existing published release unchanged.
+Test a package locally with `python3 Scripts/release.py` in a clean checkout. Archives go to `dist/release.noindex/` locally and `dist/release/` on GitHub Actions. The script extracts the app for verification in a temporary `.noindex` directory. For a custom output, choose a new directory ending in `.noindex` to keep archives out of Spotlight, for example `--output dist/check-2.2.1.noindex`. The script never publishes.
+
+Check the Actions run if a release fails. Retry transient failures on the original run. Review any unfinished draft first. A rerun leaves an existing published release unchanged.
 
 The first attempt uses an Intel macOS runner. A rerun uses an Apple silicon runner so a shortage in one pool need not block a release. Both build and verify the arm64 and x86_64 binaries.

@@ -1,24 +1,26 @@
 #!/bin/bash
 set -euo pipefail
 cd "$(dirname "$0")"
-BUILDDIR="${BUILD_DIR:-$PWD/build}"
 mode="${1:-release}"
 if [[ $# -eq 0 && -z "${BUILD_DIR:-}" && -f "$PWD/build/.install-to-applications" ]]; then
     mode=install
 fi
 case "$mode" in
-    release|install) APP="$BUILDDIR/Tingyu.app" ;;
-    test|debug) APP="$BUILDDIR/.$mode.noindex/Tingyu.app" ;;
+    release|install|test|debug) ;;
     *) echo "Usage / 用法  ./build.sh [release|install|debug|test]" >&2; exit 2 ;;
 esac
+# Keep the exclusion on the parent. A copied or installed app stays searchable.
+BUILDDIR="${BUILD_DIR:-$PWD/build}/.$mode.noindex"
+APP="$BUILDDIR/Tingyu.app"
 # Only package project resources, even if the local tree contains more files.
 export COPYFILE_DISABLE=1
 ./ThirdParty/build-codecs.sh --if-needed
-# Keep unfinished products out of Spotlight and never build in the live app.
-STAGE="$(mktemp -d "${TMPDIR:-/tmp}/tingyu-product.XXXXXXXX")"
+# Build and sign in a private directory, never in the live app.
+mkdir -p "$BUILDDIR"
+STAGE="$(mktemp -d "$BUILDDIR/.product.XXXXXXXX")"
 trap 'rm -rf "$STAGE"' EXIT
 CONT="$STAGE/Contents"
-mkdir -p "$BUILDDIR" "$CONT"/{MacOS,Resources,Helpers}
+mkdir -p "$CONT"/{MacOS,Resources,Helpers}
 cp Resources/Info.plist "$CONT"
 # A tagged release sets its marketing version on the staged copy before signing.
 if [[ "$mode" == release && -n "${TINGYU_RELEASE_VERSION:-}" ]]; then

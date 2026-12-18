@@ -18,7 +18,7 @@ class InstallTests(unittest.TestCase):
         subprocess.run(["swiftc", ROOT / "Tools/Install.swift", "-o", cls.installer], check=True)
 
     def setUp(self):
-        tmp = tempfile.TemporaryDirectory()
+        tmp = tempfile.TemporaryDirectory(suffix=".noindex")
         self.addCleanup(tmp.cleanup)
         self.source = Path(tmp.name) / "product"
         self.apps = Path(tmp.name) / "Test Applications"

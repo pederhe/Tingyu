@@ -4,12 +4,19 @@ from pathlib import Path
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "Scripts"))
 import release
 
 
 class ReleaseTests(unittest.TestCase):
+    def test_archive_location(self):
+        with patch.dict("os.environ", {"GITHUB_ACTIONS": "false"}):
+            self.assertEqual(release.default_output(), release.ROOT / "dist/release.noindex")
+        with patch.dict("os.environ", {"GITHUB_ACTIONS": "true"}):
+            self.assertEqual(release.default_output(), release.ROOT / "dist/release")
+
     def test_source_and_tag_versions(self):
         for tag, expected in [(None, "2.2.0"), ("v2.2.0", "2.2.0"), ("v2.10.0", "2.10.0")]:
             self.assertEqual(release.release_version(tag, "2.2.0"), expected)

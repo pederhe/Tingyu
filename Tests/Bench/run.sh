@@ -6,9 +6,18 @@ cd "$(dirname "$0")/../.."
 mkdir -p "$PWD/.build/tests"
 tmp=$(mktemp -d "$PWD/.build/tests/bench.XXXXXXXX")
 product=$(mktemp -d "$tmp/.product.XXXXXXXX")
-trap 'rm -rf "$product"' EXIT
+bundle="$product/.test.noindex/Tingyu.app"
+cleanup_bench_product() {
+    # Running AppKit registers even a bundle excluded from Spotlight indexing.
+    local registrar=/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister
+    if [[ -d "$bundle" && -x "$registrar" ]]; then
+        "$registrar" -u "$bundle" >/dev/null 2>&1 || true
+    fi
+    rm -rf "$product"
+}
+trap cleanup_bench_product EXIT
 BUILD_DIR="$product" ./build.sh test
-app="$product/.test.noindex/Tingyu.app/Contents/MacOS/Tingyu"
+app="$bundle/Contents/MacOS/Tingyu"
 export TINGYU_TEST="$tmp/screenshots"
 export TINGYU_HOME="$tmp/testUI"
 # Switch languages on the same fixture to verify that IDs and paths remain stable.

@@ -39,7 +39,7 @@ Install Xcode or the Xcode Command Line Tools with the macOS SDK. From the root 
 
 ```bash
 ./build.sh release
-open build/Tingyu.app
+open build/.release.noindex/Tingyu.app
 ```
 
 The first build downloads [FFmpeg 9.1 source](https://ffmpeg.org/releases/ffmpeg-9.1.tar.xz), verifies its SHA-256 checksum and builds the two helper programs. To build offline, supply a local copy of the same archive.
@@ -48,7 +48,7 @@ The first build downloads [FFmpeg 9.1 source](https://ffmpeg.org/releases/ffmpeg
 FFMPEG_ARCHIVE="$HOME/Downloads/ffmpeg-9.1.tar.xz" ./build.sh release
 ```
 
-The release build uses your existing Tingyu library. For an isolated development library, run `./build.sh debug`.
+The build folder keeps the local copy out of Spotlight. To install the searchable copy in Applications, quit Tingyu and run `./build.sh install`. Both release copies use your existing library. For an isolated development library, run `./build.sh debug`.
 
 ## First listen
 
