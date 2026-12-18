@@ -111,6 +111,10 @@
                 print("Verified language", expected)
             }
             checkAlbums()
+            if env["CHECK_CATEGORIES"] != nil {
+                checkCategories(snap)
+                return true
+            }
             if let wave = env["CHECK_UPGRADE"] {
                 try! checkUpgrade(wave)
                 return true
@@ -434,7 +438,30 @@
                                 self.scroll.reflectScrolledClipView(self.scroll.contentView)
                                 self.window.displayIfNeeded()
                                 snap("songs")
-                                delay(1) { self.measureIdle() }
+                                let start = ProcessInfo.processInfo.systemUptime
+                                self.navigate(categorySection)
+                                wait({ self.shelfReady && self.catalog.categories.count == 771 }) {
+                                    let cards = self.catalog.categories
+                                    precondition(cards.reduce(0) { $0 + $1.tracks } == 50000)
+                                    precondition(cards.reduce(0) { $0 + $1.albums } == 5000)
+                                    print("50k folder categories", ProcessInfo.processInfo.systemUptime - start)
+                                    snap("categoryLargeLibrary")
+                                    self.navigate(categorySection, category: cards[0].scope)
+                                    wait({ self.shelfReady && self.selected.count == cards[0].tracks }) {
+                                        let warm = ProcessInfo.processInfo.systemUptime
+                                        self.back()
+                                        wait({ self.shelfReady && self.catalog.categories.count == 771 }) {
+                                            print("50k return to categories", ProcessInfo.processInfo.systemUptime - warm)
+                                            self.setGrouping(.decade)
+                                            wait({ self.shelfReady && self.catalog.categories.count == 7 }) {
+                                                self.navigate(3)
+                                                wait({ self.catalog.display.count == 50000 }) {
+                                                    delay(1) { self.measureIdle() }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
                             }
                         }
                     }
@@ -458,7 +485,7 @@
                         wait({ self.catalog.display.count == 3 }) {
                             let rule = SmartRule(quality: .flac, liked: true, days: 30)
                             self.prefs.lists.append(ListInfo(name: "最近喜欢的 FLAC", rule: rule))
-                            self.navigate(8)
+                            self.navigate(playlistStart)
                             wait({ self.catalog.display.count == 1 }) {
                                 precondition(self.quality == .any && self.smartIndex == 0)
                                 let first = self.catalog.display[0]

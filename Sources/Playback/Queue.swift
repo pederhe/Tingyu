@@ -101,7 +101,7 @@ extension Player {
     func batchMenu(_ songs: [Track], _ row: Int, _ menu: NSMenu) {
         let rows = selectedRows.contains(row) ? selectedRows.intersection(IndexSet(integersIn: songs.indices)) : [row]
         let items = rows.map { songs[$0] }
-        let n = section - 8
+        let n = section - playlistStart
         let playlist = prefs.lists.indices.contains(n) && prefs.lists[n].rule == nil
         if items.count > 1 {
             menu.option(L("queue.playSelection", items.count)) { self.play(items, 0) }
@@ -245,7 +245,7 @@ extension Player {
         while prefs.lists.contains(where: { $0.name == name }) { n += 1; name = base + " \(n)" }
         prefs.lists.append(ListInfo(name: name, ids: ids))
         save()
-        navigate(prefs.lists.count + 7)
+        navigate(playlistStart + prefs.lists.count - 1)
         message(L("queue.importSummary", ids.count, skipped))
     }
 }
@@ -254,7 +254,7 @@ extension Player {
     // Defer playback until mouse-up on sortable rows. The drop target is in
     // document coordinates; scrolling during a drag never changes row keys.
     func trackGesture(_ surface: Surface, items: [Track], index: Int, start: CGFloat, click: @escaping () -> Void) {
-        let n = section - 8
+        let n = section - playlistStart
         let queueMode = section == 7
         let playlist = prefs.lists.indices.contains(n) && prefs.lists[n].rule == nil
         let disc = detail?.discs.first { $0.range.contains(index) }?.range ?? items.indices

@@ -105,7 +105,7 @@ extension Player {
         NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] e in
             guard let s = self, NSApp.keyWindow === s.window, !(s.window.firstResponder is NSTextView) else { return e }
             if e.keyCode == 0 && e.modifierFlags.intersection([.command,.control,.option]) == .command,
-               !s.albums, !s.onPeople, !s.full, !s.mini {
+               !s.albums, !s.onPeople, !s.showingCards, !s.full, !s.mini {
                 s.selectedRows = IndexSet(integersIn: s.selected.indices)
                 s.page.needsDisplay = true
                 return nil
@@ -149,10 +149,12 @@ extension Player {
             layout()
             scroll.contentView.scroll(to: albumScroll)
             scroll.reflectScrolledClipView(scroll.contentView)
+        } else if inShelf {
+            shelfBack()
         } else if section == 2 && artistID != nil {
             if quality != .any { applyQuality(.any) } else { returnToPeople() }
         } else if section == 7 {
-            navigate(previous)
+            returnFromQueue()
         } else if !query.isEmpty {
             query = ""
             search.stringValue = ""
@@ -164,6 +166,7 @@ extension Player {
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
     func applicationWillTerminate(_ notification: Notification) {
         samplePlayCount()
+        rememberShelfPosition()
         save(true)
         library.cancel()
         analysis?.cancel()
@@ -316,9 +319,17 @@ extension Player {
         full.toggle()
         layout()
     }
+    func returnFromQueue() {
+        let scope = previous == categorySection ? shelfRequest.category : nil
+        if let scope, scope.kind == .custom, !prefs.browsing.saved.contains(where: { $0.id.uuidString == scope.value }) {
+            navigate(categorySection)
+        } else {
+            navigate(previous, category: scope)
+        }
+    }
     func showQueue() {
         if mini { toggleMini() }
-        if section == 7 && !full { navigate(previous) } else { navigate(7) }
+        if section == 7 && !full { returnFromQueue() } else { navigate(7) }
     }
     func toggleMini() {
         if window.styleMask.contains(.fullScreen) {
@@ -358,8 +369,8 @@ extension Player {
     var gap: CGFloat { 20 }
     var cols: Int { max(2, Int((page.bounds.width + gap) / 222)) }
     var tile: CGFloat { floor((page.bounds.width - CGFloat(cols - 1) * gap) / CGFloat(cols)) }
-    var rowTop: CGFloat { onProfile ? profileTop + 32 : (detail != nil || treeW > 0 ? 194 : 32) }
-    var welcome: Bool { library.tracks.isEmpty && section <= 4 && query.isEmpty }
+    var rowTop: CGFloat { onProfile ? profileTop + 32 : (detail != nil ? 194 : 32) }
+    var welcome: Bool { library.tracks.isEmpty && (section <= 4 || section == categorySection) && query.isEmpty }
     func layout() {
         guard window != nil else { return }
         volumePopover?.close()
@@ -376,19 +387,25 @@ extension Player {
             search.frame = R(x: 10, y: 52, width: 180, height: 32)
             rail.frame = R(x: 8, y: 100, width: 184, height: max(1, h - 213))
             side.frame = R(
-                x: 0, y: 0, width: 184, height: max(rail.bounds.height, 344 + CGFloat(max(prefs.lists.count, 1)) * 32))
+                x: 0, y: 0, width: 184, height: max(rail.bounds.height, 344 + sidebarExtra + CGFloat(max(prefs.lists.count, 1)) * 32))
             let sy: CGFloat = 112
             let sh = max(1, h - sy - 86)
             tree.frame = R(x: left, y: sy, width: max(1, treeW - 20), height: sh)
             folders.frame = R(x: 0, y: 0, width: tree.frame.width, height: max(sh, 43 + CGFloat(catalog.tree.count) * 35))
             scroll.frame = R(x: left + treeW, y: sy, width: max(1, w - left - treeW - 34), height: sh)
-            page.setFrameSize(NSSize(width: scroll.frame.width, height: max(page.frame.height, sh)))
-            let lines = CGFloat((catalog.albums.count + cols - 1) / cols)
-            let ph: CGFloat
-            if onPeople { ph = peopleHeight }
-            else if albums { ph = lines * (tile + 79) + 8 + (onProfile ? profileTop : 0) }
-            else { ph = rowTop + CGFloat(selected.count) * 52 + discHeaderHeight + 12 }
-            page.setFrameSize(NSSize(width: scroll.frame.width, height: max(sh, ph)))
+            // A non-overlay scrollbar can appear or disappear as the grid changes.
+            for _ in 0..<2 {
+                let contentWidth = max(1, scroll.contentSize.width)
+                page.setFrameSize(NSSize(width: contentWidth, height: max(page.frame.height, sh)))
+                let lines = CGFloat((catalog.albums.count + cols - 1) / cols)
+                let ph: CGFloat
+                if showingCards { ph = categoryHeight }
+                else if onPeople { ph = peopleHeight }
+                else if albums { ph = lines * (tile + 79) + 8 + (onProfile ? profileTop : 0) }
+                else { ph = rowTop + CGFloat(selected.count) * 52 + discHeaderHeight + 12 }
+                page.setFrameSize(NSSize(width: contentWidth, height: max(sh, ph)))
+                if scroll.contentSize.width == contentWidth { break }
+            }
         }
         if mini {
             bar.frame = root.bounds

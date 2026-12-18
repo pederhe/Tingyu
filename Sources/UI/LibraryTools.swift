@@ -67,7 +67,8 @@ final class ReviewTable: NSObject, NSTableViewDataSource, NSTableViewDelegate {
         table.selectRowIndexes(selected, byExtendingSelection: false)
         return true
     }
-    func show(_ title: String, _ hint: String, _ actions: [String], initial: IndexSet = []) -> Int {
+    func show(_ title: String, _ hint: String, _ actions: [String], initial: IndexSet = [],
+              search: NSSearchField? = nil) -> Int {
         let alert = NSAlert()
         alert.messageText = "\(title)  ·  \(order.count)"
         alert.informativeText = hint
@@ -79,10 +80,17 @@ final class ReviewTable: NSObject, NSTableViewDataSource, NSTableViewDelegate {
         scroll.hasHorizontalScroller = true
         scroll.documentView = table
         scroll.borderType = .bezelBorder
-        alert.accessoryView = scroll
+        if let search {
+            let body = NSView(frame: R(x: 0, y: 0, width: width, height: 378))
+            search.frame = R(x: 0, y: 347, width: width, height: 28)
+            body.addSubview(search)
+            body.addSubview(scroll)
+            alert.accessoryView = body
+        } else { alert.accessoryView = scroll }
         for action in actions { alert.addButton(withTitle: action) }
         alert.addButton(withTitle: L("action.close")).keyEquivalent = "\u{1b}"
-        alert.window.initialFirstResponder = table
+        if let search { alert.window.initialFirstResponder = search }
+        else { alert.window.initialFirstResponder = table }
         table.reloadData()
         if let i = initial.first, initial.last! < order.count {
             table.selectRowIndexes(initial, byExtendingSelection: false)
@@ -150,14 +158,25 @@ extension Player {
         return menu
     }
 
-    private func inspectCovers() {
+    func inspectCovers() {
+        guard !checkingCovers else { return }
+        checkingCovers = true
+        page.needsDisplay = true
         let records = Album.organize(catalog.byID.entries, rules: prefs.organization ?? AlbumRules()).flatMap(\.versions)
         var missing = [Track]()
         func inspect(_ n: Int) {
-            guard n < records.count else { review(L("libraryTools.missingArtwork"), missing, covers: true); return }
+            guard n < records.count else {
+                checkingCovers = false
+                checkedCovers = true
+                shelfRequest.missingCovers = Set(missing.map(\.albumID))
+                if inCustomShelf { recompute() }
+                review(L("libraryTools.missingArtwork"), missing, covers: true)
+                return
+            }
             let t = records[n].first.albumCoverTrack
             if n % 30 == 0 { message(L("libraryTools.artProgress", n, records.count)) }
-            if !library.canAccess(t.path) || art(t) != nil {
+            if library.offline.contains(where: { CategoryScope.includes(t.path, under: $0) })
+                || !library.canAccess(t.path) || art(t) != nil {
                 DispatchQueue.main.async { inspect(n + 1) }
                 return
             }

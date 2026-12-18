@@ -2,7 +2,7 @@
 
 [English home](../README.md) · [简体中文使用指南](使用指南.md)
 
-Tingyu 2.2.1 runs on macOS 14 or later. The same universal build supports Apple silicon and Intel Macs. [Build the app](../README.md#build-and-run) and open it to get started.
+Tingyu 2.3.0 runs on macOS 14 or later. The same universal build supports Apple silicon and Intel Macs. [Build the app](../README.md#build-and-run) and open it to get started.
 
 ## Install or update
 
@@ -24,6 +24,17 @@ Choose **Tingyu → Language → System Default**, **English** or **简体中文
 4. Press **⌘O** to add music files or folders. To refresh the index, press **⌘R**. Use **⌘F** to search by song, artist or album.
 
 ![Tingyu’s Albums view with three built-in samples](images/albums-en.png)
+
+## Browse categories and folders
+
+Choose **Categories** in the sidebar. The pop-up menu switches between folders, genre, decade, region, language, composer, tags and **My Categories**. Each card shows artwork and album and song counts. Search by category name, then open a card to search its music, filter by quality, play everything or add it to the queue.
+
+- **Browse folders**. Each source contributes its immediate subfolders. Loose files at the source root get a separate card. In **Folders**, select any directory and switch between albums, artists, songs and subfolders. Toggle **Include subfolders** to change the scope. Right-click a folder and choose **Pin to My Categories** for quick access.
+- **Browse metadata**. Use semicolons to separate multiple genres or tags. Missing values appear under **Unspecified**. Artist pages stay within the category. Play All on the album grid uses the selected edition of each album. Switch to **Songs** to see all matching editions. Tingyu remembers the view, quality filter and scroll position for each category.
+- **Combine sources**. Choose **New Category** and search by folder path. Command-click to select folders across drives. With no folders selected, all sources are included. **All rules** and **Any rule** both apply within the selected folders. For example, use All rules to find high-resolution Jazz releases from 1990 through 1999. Results update as you add music or edit its details.
+- **Find gaps**. Filter for missing release years or artwork. Artwork rules use the latest **Check Album Artwork** result from the current session. Run it from the “…” menu. Offline sources are skipped.
+
+Right-click a saved category to edit or remove it. Categories are local and included in library backups. Removing one leaves your files in place. If the mount path changes, edit the category to select the new folder.
 
 ## Network music folders
 
@@ -57,6 +68,6 @@ Tingyu checks the carrier and integer stream formats on the Mac. Start with an u
 
 ## Keep your library safe
 
-**Library → Back Up Library** saves playlists, favorites, play counts, history and edits. Backups include paths and may contain artwork. They are unencrypted. Store them privately and back up the music files separately.
+**Library → Back Up Library** saves playlists, categories, favorites, play counts, history and edits. Restoring a backup from before categories were introduced keeps your current categories. Backups include paths and may contain artwork. They are unencrypted. Store them privately and back up the music files separately.
 
 After a move, reconnect storage, add the original folders and select **Library → Restore Library**. Review the summary before confirming. Tingyu creates a rollback copy first. When sharing a bug report, use the demo tracks and remove personal paths, share addresses and device identifiers.

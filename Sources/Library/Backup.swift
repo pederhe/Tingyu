@@ -11,6 +11,7 @@ private struct LibrarySnapshot: Codable {
     let hidden: Set<String>
     let liked: Set<String>
     let lists: [ListInfo]
+    var categories: [SavedCategory]?
     let history: [String]
     var organization: AlbumRules
     // Absence means a 1.6 snapshot. Empty values in a newer backup explicitly
@@ -25,6 +26,7 @@ private struct LibrarySnapshot: Codable {
         self.hidden = hidden
         liked = prefs.liked
         lists = prefs.lists
+        categories = prefs.browsing.saved
         history = prefs.history
         organization = prefs.organization ?? AlbumRules()
         artistRules = prefs.artistRules ?? ArtistRules()
@@ -60,6 +62,10 @@ private struct LibrarySnapshot: Codable {
                   counts.allSatisfy({ safe($0.key) && (0...Int(Int32.max)).contains($0.value) })
             else { throw BackupError.invalid }
         }
+        if let categories {
+            guard categories.count <= 10000, categories.allSatisfy(\.valid),
+                  Set(categories.map(\.id)).count == categories.count else { throw BackupError.invalid }
+        }
         guard (Date.distantPast...Date.distantFuture).contains(created), lists.count <= 10000, history.count <= 10000,
               roots.count <= 4096, roots.allSatisfy({ safe($0) && $0.hasPrefix("/") }),
               lists.allSatisfy({ safe($0.name) && $0.ids.allSatisfy(safe) && ($0.rule == nil || ($0.rule?.valid == true && $0.ids.isEmpty)) }),
@@ -92,6 +98,10 @@ private struct LibrarySnapshot: Codable {
         result.liked = liked
         result.history = history
         result.lists = lists
+        if let categories {
+            result.browsing.saved = categories
+            result.browsing.positions = result.browsing.positions.filter { !$0.key.hasPrefix("custom:") }
+        }
         result.organization = organization
         if let artistRules { result.artistRules = artistRules }
         if let playCounts { result.playCounts = playCounts }
@@ -357,6 +367,9 @@ extension Player {
             extra = L("backup.thisTingyu16BackupWill")
         }
         alert.informativeText = L("backup.restoreSummary", incoming.lists.count, incoming.liked.count, incoming.hidden.count, Set(incoming.organization.covers.values).count, extra, missingCount > 0 ? L("backup.unmatchedTracksPressOTo", missingCount) : L("backup.allTracksMatched"))
+        if let saved = incoming.categories {
+            alert.informativeText += L("category.restore", saved.count)
+        }
         if let collection = incoming.collection {
             alert.informativeText += L("backup.restoreDetails", collection.edits.count, collection.booklets.count)
         }
@@ -486,6 +499,7 @@ extension Player {
         from.history = [two]
         from.liked = [one]
         let smart = SmartRule(quality: .dsd, text: "潮声", liked: true, days: 30)
+        from.browsing.saved = [SavedCategory(name: "Jazz", folders: [root], rule: SmartRule(quality: .dsd))]
         from.lists = [ListInfo(name: "常听", ids: [two, one]), ListInfo(name: "智能", rule: smart)]
         var org = AlbumRules()
         org.covers = ["album": custom]
@@ -540,6 +554,7 @@ extension Player {
             precondition(prefs.gain == original.gain && prefs.uid == original.uid && prefs.dop == original.dop)
             precondition(prefs.lists.first?.ids == [two, one] && prefs.liked == [one] && prefs.history == [two])
             precondition(prefs.lists.last?.rule == smart)
+            precondition(prefs.browsing.saved == from.browsing.saved)
             precondition(albumRules.labels == org.labels && albumRules.joined == org.joined)
             precondition(prefs.artistRules?.overrides == artists.overrides && prefs.artistRules?.names == artists.names)
             precondition(prefs.playCounts == from.playCounts && prefs.artistRules?.photos[artistID] == stagedPhoto)
@@ -560,6 +575,7 @@ extension Player {
             }
             var second = snapshot
             second.collection = nil
+            second.categories = nil
             try archive(second, version: 2, pictures: second.artworkKeys.sorted().map { incoming.images[$0]! })
             let readSecond = try LibraryBackup(oldURL)
             precondition(readSecond.snapshot.collection == nil && readSecond.snapshot.playCounts == from.playCounts)
@@ -576,9 +592,10 @@ extension Player {
             let (oldState, oldFiles) = try old.stage()
             precondition(oldFiles.count == 1 && oldState.artistRules == nil && oldState.playCounts == nil)
             try commitBackup(oldState)
+            precondition(prefs.browsing.saved == from.browsing.saved)
             precondition(prefs.artistRules?.photos[artistID] == stagedPhoto && prefs.playCounts == from.playCounts)
             try commitBackup(LibraryBackup(rollback).snapshot)
-            precondition(library.hiddenIDs.isEmpty && prefs.lists.isEmpty)
+            precondition(library.hiddenIDs.isEmpty && prefs.lists.isEmpty && prefs.browsing.saved.isEmpty)
             precondition(prefs.artistRules?.photos.isEmpty == true && prefs.playCounts?.isEmpty == true)
             let (recovered, _) = try LibraryBackup(rich).stage()
             try commitBackup(recovered)

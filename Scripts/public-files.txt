@@ -50,6 +50,7 @@ text Sources/Library/Analysis.swift
 text Sources/Library/ArtistIndex.swift
 text Sources/Library/Backup.swift
 text Sources/Library/Booklets.swift
+text Sources/Library/Categories.swift
 text Sources/Library/Collection.swift
 text Sources/Library/Library.swift
 text Sources/Library/NAS.swift
@@ -63,6 +64,8 @@ text Sources/UI/ArtistEdit.swift
 text Sources/UI/ArtistView.swift
 text Sources/UI/Artists.swift
 text Sources/UI/Browse.swift
+text Sources/UI/CategoryEditor.swift
+text Sources/UI/CategoryView.swift
 text Sources/UI/Drawing.swift
 text Sources/UI/LibraryTools.swift
 text Sources/UI/Menus.swift
@@ -75,6 +78,7 @@ exec Tests/Albums/run.sh
 text Tests/Audio/main.swift
 exec Tests/Audio/run.sh
 text Tests/Bench/ArtistTests.swift
+text Tests/Bench/CategoryTests.swift
 text Tests/Bench/CollectionTests.swift
 text Tests/Bench/PerformanceTest.swift
 text Tests/Bench/Tests.swift

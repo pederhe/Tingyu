@@ -70,7 +70,8 @@ struct SmartRule: Codable, Equatable {
             && text.count <= 200 && !text.utf8.contains(0) && text.utf8.count <= 1024
     }
     func select(_ index: TrackLookup, liked ids: Set<String>, now: Double = Date().timeIntervalSince1970,
-                state: Settings = Settings()) -> [Track] {
+                state: Settings = Settings(), scope: ((Track) -> Bool)? = nil,
+                extra: ((Track) -> [Bool])? = nil) -> [Track] {
         guard valid else { return [] }
         let f = filters ?? SmartFilters()
         let shelf = state.shelf
@@ -81,8 +82,8 @@ struct SmartRule: Codable, Equatable {
         func last(_ t: Track) -> Double { shelf.events[t.id]?.last ?? 0 }
         var recent = [String: Int]()
         var items = index.entries.filter { t in
-            guard !excluded.contains(t.id) else { return false }
-            var checks = [Bool]()
+            guard !excluded.contains(t.id), scope?(t) != false else { return false }
+            var checks = extra?(t) ?? []
             if liked { checks.append(ids.contains(t.id)) }
             if days > 0 { checks.append(t.added >= start) }
             if decade > 0 { checks.append(t.year >= decade && t.year < decade + 10) }
@@ -101,8 +102,8 @@ struct SmartRule: Codable, Equatable {
             if !f.genre.isEmpty { checks.append(t.field("genre").localizedCaseInsensitiveContains(f.genre)) }
             if !f.language.isEmpty { checks.append(t.field("language").localizedCaseInsensitiveContains(f.language)) }
             if !f.tag.isEmpty {
-                checks.append(t.field("tags").components(separatedBy: CharacterSet(charactersIn:",，、")).contains {
-                    $0.trimmingCharacters(in: .whitespaces).localizedCaseInsensitiveCompare(f.tag) == .orderedSame
+                checks.append(CategoryKind.tags.values(t).contains {
+                    $0.localizedCaseInsensitiveCompare(f.tag) == .orderedSame
                 })
             }
             guard checks.isEmpty || (f.any ? checks.contains(true) : !checks.contains(false)) else { return false }
@@ -133,7 +134,7 @@ struct SmartRule: Codable, Equatable {
 
 extension Player {
     var smartIndex: Int? {
-        let i = section - 8
+        let i = section - playlistStart
         return prefs.lists.indices.contains(i) && prefs.lists[i].rule != nil ? i : nil
     }
     func applyQuality(_ value: Fidelity) {
@@ -279,7 +280,7 @@ extension Player {
                 }
                 save()
                 if mini { toggleMini() }
-                navigate(8 + (index ?? (prefs.lists.count - 1)))
+                navigate(playlistStart + (index ?? (prefs.lists.count - 1)))
                 return
             }
         }

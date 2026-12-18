@@ -3,7 +3,7 @@ import ImageIO
 
 // The file index remains authoritative. Organizing albums never changes track
 // identifiers, audio tags or the underlying discs. Overrides contain only IDs.
-struct AlbumRules: Codable {
+struct AlbumRules: Codable, Equatable {
     var split = Set<String>()
     var joined = [String: [String]]()
     var families = [String: String]()
@@ -207,7 +207,11 @@ extension Player {
         }
     }
     func organizationMenu(_ a: Album, _ menu: NSMenu) {
-        guard section < 2, a.edition != nil else { return }
+        guard a.edition != nil else { return }
+        if inShelf && a.versions.count > 1 {
+            menu.sub(L("albums.switchEdition"), versionsMenu(a))
+        }
+        guard section < 2 else { return }
         menu.sep()
         if a.versions.count > 1 { menu.sub(L("albums.switchEdition"), versionsMenu(a)) }
         menu.option(L("albums.renameEdition")) {

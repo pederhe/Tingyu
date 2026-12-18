@@ -1,12 +1,14 @@
 # Changelog · 更新记录
 
-## Unreleased · 未发布
+## 2.3.0 — Library Categories and Folder Browsing
 
+- Browse cover grids by folder, genre, decade, region, language, composer or tags. Pin folders and save categories that combine paths and metadata across sources. Search, filter and play music within each category.
 - The app now uses the filename `Tingyu.app` in every language. The display name remains “Tingyu” in English and “听屿” in Simplified Chinese.
 - `./build.sh install` upgrades an existing `听屿.app` in place. For a [manual update](docs/Getting-Started.md#install-or-update), quit Tingyu and move the old app out of Applications first. Your library and settings stay in place.
 
 ### 简体中文
 
+- 新增「分类」，按文件夹、流派、发行年代、地区、语言、作曲或个人标签浏览封面。在文件夹中可切换专辑、艺人、歌曲和子目录。支持固定目录、跨来源自定义分类，以及分类内搜索、筛选和连续播放。
 - 应用文件名统一为 `Tingyu.app`，简体中文仍显示「听屿」，英文显示「Tingyu」。
 - `./build.sh install` 会自动升级旧版 `听屿.app`。[手动升级](docs/使用指南.md#安装与升级)时请先退出听屿并将旧应用移出「应用程序」。曲库和设置会保留。
 

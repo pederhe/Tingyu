@@ -21,10 +21,10 @@ struct ArtistCard {
 
     // Each recording stays a single library item, even when credited to several people.
     // Keep full membership while searching so opening a card always shows all its music.
-    static func directory(_ lookup: TrackLookup) -> [ArtistCard] {
+    static func directory(_ lookup: TrackLookup, within selection: [Track]? = nil) -> [ArtistCard] {
         let artists = lookup.artists
         var sets = [String: [Track]]()
-        for t in lookup.entries {
+        for t in selection ?? lookup.entries {
             for id in artists.ids(t.artist, albumID: t.albumID) {
                 sets[id, default: []].append(t)
             }
@@ -85,7 +85,10 @@ extension Catalog {
 
 extension Player {
     var artistRules: ArtistRules { prefs.artistRules ?? ArtistRules() }
-    var onPeople: Bool { section == 2 && detail == nil && catalog.profile == nil }
+    var onPeople: Bool {
+        detail == nil && ((section == 2 && catalog.profile == nil) ||
+            (inShelf && !showingCards && shelfRequest.view == .artists))
+    }
     var onProfile: Bool { section == 2 && detail == nil && catalog.profile != nil }
     var onPopular: Bool { onProfile && catalog.artistTab == .popular }
     var profileTop: CGFloat { 211 }
@@ -96,6 +99,12 @@ extension Player {
         CGFloat((catalog.people.count + peopleColumns - 1) / peopleColumns) * portraitStride + 10
     }
     func visitArtist(_ artist: ArtistCard) {
+        if inShelf {
+            shelfArtistY = scroll.contentView.bounds.minY
+            shelfRequest.artist = artist.person
+            setShelfView(.albums)
+            return
+        }
         artistReturn = scroll.contentView.bounds.origin
         restorePeopleScroll = false
         artistID = artist.id
@@ -121,6 +130,6 @@ extension Player {
             events.append(now)
             prefs.shelf.events[id] = events
         }
-        if onPopular || smartIndex != nil { recompute() }
+        if onPopular || smartIndex != nil || inCustomShelf { recompute() }
     }
 }

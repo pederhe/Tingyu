@@ -45,7 +45,7 @@ python3 Scripts/public_source.py
 
 The first four checks work offline. The installer tests in `./Scripts/test.sh` use temporary bundles and never write to Applications. Run them separately with `python3 Tests/Install/test.py`.
 
-The last command requires a graphical session and builds an app. It uses temporary library data and produces off-screen screenshots under `.build/tests/`. It covers language changes, volume, simulated DoP, backup and restore, and a 50,000-track fixture. Avoid hardware tests unless you intend to use a real audio device.
+The last command requires a graphical session and builds an app. It uses temporary library data and produces off-screen screenshots under `.build/tests/`. It covers language changes, volume, simulated DoP, backup and restore, folder navigation and category rules. The 50,000-track fixture checks category counts and times both initial grouping and return navigation. Avoid hardware tests unless you intend to use a real audio device.
 
 ## Prepare source for sharing
 
@@ -60,18 +60,18 @@ The exporter checks the files against the Git index and refuses to overwrite an 
 
 ## Publish a release
 
-Push one new stable tag in the form `vMAJOR.MINOR.PATCH` at the commit you want to release. For example, from a current, tested main branch, the following commands publish version 2.2.1.
+Push one new stable tag in the form `vMAJOR.MINOR.PATCH` at the commit you want to release. For example, from a current, tested main branch, the following commands publish version 2.3.0.
 
 ```bash
-git tag v2.2.1
-git push origin refs/tags/v2.2.1
+git tag v2.3.0
+git push origin refs/tags/v2.3.0
 ```
 
-The [macOS workflow](../.github/workflows/ci.yml) runs the checks and builds a fresh universal app. Only a new stable tag push enables publishing. Branch pushes, pull requests, manual runs and prerelease tags do not publish. The tag sets the app version before signing. The internal build number comes from Info.plist. To reproduce a release build from source, use `TINGYU_RELEASE_VERSION=2.2.1 ./build.sh release` with the matching version.
+The [macOS workflow](../.github/workflows/ci.yml) runs the checks and builds a fresh universal app. Only a new stable tag push enables publishing. Branch pushes, pull requests, manual runs and prerelease tags do not publish. The tag sets the app version before signing. The internal build number comes from Info.plist. To reproduce a release build from source, use `TINGYU_RELEASE_VERSION=2.3.0 ./build.sh release` with the matching version.
 
-For a bilingual release description, add a section headed `## 2.2.1` in [CHANGELOG.md](../CHANGELOG.md), optionally followed by ` — Title`. Without a matching section, the workflow uses the installation and verification instructions alone. The published assets are the app ZIP, reviewed source ZIP, matching FFmpeg archive and `SHA256SUMS.txt`. Download all four to the same directory and run `shasum -a 256 -c SHA256SUMS.txt` to verify them.
+For a bilingual release description, add a section headed `## 2.3.0` in [CHANGELOG.md](../CHANGELOG.md), optionally followed by ` — Title`. Without a matching section, the workflow uses the installation and verification instructions alone. The published assets are the app ZIP, reviewed source ZIP, matching FFmpeg archive and `SHA256SUMS.txt`. Download all four to the same directory and run `shasum -a 256 -c SHA256SUMS.txt` to verify them.
 
-Test a package locally with `python3 Scripts/release.py` in a clean checkout. Archives go to `dist/release.noindex/` locally and `dist/release/` on GitHub Actions. The script extracts the app for verification in a temporary `.noindex` directory. For a custom output, choose a new directory ending in `.noindex` to keep archives out of Spotlight, for example `--output dist/check-2.2.1.noindex`. The script never publishes.
+Test a package locally with `python3 Scripts/release.py` in a clean checkout. Archives go to `dist/release.noindex/` locally and `dist/release/` on GitHub Actions. The script extracts the app for verification in a temporary `.noindex` directory. For a custom output, choose a new directory ending in `.noindex` to keep archives out of Spotlight, for example `--output dist/check-2.3.0.noindex`. The script never publishes.
 
 Check the Actions run if a release fails. Retry transient failures on the original run. Review any unfinished draft first. A rerun leaves an existing published release unchanged.
 

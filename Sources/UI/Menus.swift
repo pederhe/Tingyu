@@ -37,8 +37,12 @@ extension Player {
                             L("menu.removeSourceWarning", path),
                             L("menu.removeSource"))
                     else { return }
-                    if self.folder == path || self.folder.hasPrefix(path + "/") {
-                        self.folder = ""
+                    if CategoryScope.includes(self.folder, under: path) {
+                        if self.section == 4 { self.openFolder("") } else { self.folder = "" }
+                    }
+                    if self.section == categorySection, let scope = self.shelfRequest.category,
+                       scope.kind == .folder && CategoryScope.includes(scope.value, under: path) {
+                        self.navigate(categorySection)
                     }
                     self.library.remove(path)
                 }
@@ -115,7 +119,7 @@ extension Player {
         menu.sep()
         menu.option(prefs.liked.contains(t.id) ? L("browse.removeFromFavorites") : L("menu.favorite")) { self.like(t) }
         menu.sub(L("artistEdit.addToPlaylist"), playlistMenu([t]))
-        let listIndex = section - 8
+        let listIndex = section - playlistStart
         if fromRow, prefs.lists.indices.contains(listIndex), prefs.lists[listIndex].rule == nil {
             let name = prefs.lists[listIndex].name
             menu.option(L("menu.removeFromThisPlaylist")) {
@@ -210,7 +214,7 @@ extension Player {
                 }
                 self.prefs.lists[index].ids.append(contentsOf: newIDs)
                 self.save()
-                if self.section == 8 + index { self.recompute() }
+                if self.section == playlistStart + index { self.recompute() }
                 self.message(L("menu.addedToPlaylist", newIDs.count, name))
             }
         }
@@ -224,7 +228,7 @@ extension Player {
         prefs.lists.append(ListInfo(name: name, ids: ids))
         save()
         if ids.isEmpty {
-            navigate(8 + prefs.lists.count - 1)
+            navigate(playlistStart + prefs.lists.count - 1)
         } else {
             layout()
             message(L("menu.addedToNewPlaylist", ids.count, name))
@@ -259,7 +263,7 @@ extension Player {
                 self.confirm(L("menu.deletePlaylistConfirmation", name), L("menu.yourSongsWillStayInThe"), L("menu.deletePlaylistLabel")),
                 self.matchesList(n, name)
             else { return }
-            let removed = n + 8
+            let removed = n + playlistStart
             self.prefs.lists.remove(at: n)
             self.save()
             if self.previous == removed { self.previous = 1 } else if self.previous > removed { self.previous -= 1 }

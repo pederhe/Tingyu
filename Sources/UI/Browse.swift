@@ -53,6 +53,12 @@ extension Player {
                 self.layout()
             }
         }
+        if inShelf && !welcome && detail == nil {
+            shelfHeader(c, w)
+            if !banner.isEmpty { notice(c, 83) }
+            if treeW > 0 { box(R(x: left + treeW - 14, y: 112, width: 1, height: h - 201), 0, edge) }
+            return
+        }
         let heading = detail != nil ? L("library.albums") : onProfile ? L("library.artists") : (!query.isEmpty ? L("browse.searchResults") : title)
         let canBack = detail != nil || onProfile || section == 7 || !query.isEmpty || quality != .any
         if canBack { c.button("chevron.left", R(x: left - 6, y: 43, width: 34, height: 35), 19, ink, L("browse.back")) { self.back() } }
@@ -150,20 +156,20 @@ extension Player {
             label(s, R(x: 8, y: y, width: 138, height: 21), 11, sidebarHeading, .medium)
         }
         caption(L("sidebar.library"), 0)
-        caption(L("browse.myMusic"), 201)
-        caption(L("browse.playlists"), 306)
-        c.button("plus", R(x: 146, y: 302, width: 31, height: 28), 12, pale, L("sidebar.addPlaylist")) { self.newPlaylistMenu() }
+        caption(L("browse.myMusic"), 233)
+        caption(L("browse.playlists"), 306 + sidebarExtra)
+        c.button("plus", R(x: 146, y: 302 + sidebarExtra, width: 31, height: 28), 12, pale, L("sidebar.addPlaylist")) { self.newPlaylistMenu() }
         func entry(_ n: Int, _ y: CGFloat, _ name: String, _ sym: String, _ menu: (() -> Void)? = nil) {
             let r = R(x: 2, y: y, width: 180, height: 32)
             guard r.intersects(c.visibleRect) else { return }
-            let current = section == n
+            let current = section == n && (n != categorySection || shelfRequest.category?.kind != .custom)
             if current {
                 box(r, 8, active ? selectionFill : soft)
             } else if c.hover == c.hits.count {
                 box(r, 8, ink.withAlphaComponent(0.042))
             }
             let ir = R(x: 18, y: y + 6, width: 24, height: 20)
-            if n >= 8, let first = prefs.lists[n - 8].ids.first, let t = catalog.byID[first] {
+            if n >= playlistStart, let first = prefs.lists[n - playlistStart].ids.first, let t = catalog.byID[first] {
                 cover(t, ir.insetBy(dx: 2, dy: 0), 4)
             } else {
                 icon(sym, ir, 16, tint, .regular)
@@ -171,15 +177,36 @@ extension Player {
             label(name, R(x: 47, y: y, width: 127, height: 32), 13, fg, current ? .medium : .regular)
             c.tap(r, name, menu: menu) { self.navigate(n) }
         }
-        for i in 0..<7 { entry(i, i < 5 ? 21 + CGFloat(i) * 32 : 222 + CGFloat(i - 5) * 32, views[i], symbols[i]) }
+        for (row, i) in [0, 1, 2, categorySection, 3, 4].enumerated() {
+            entry(i, 21 + CGFloat(row) * 32, views[i], symbols[i])
+        }
+        for i in 5..<7 { entry(i, 254 + CGFloat(i - 5) * 32, views[i], symbols[i]) }
+        let saved = prefs.browsing.saved
+        if !saved.isEmpty {
+            caption(L("category.mine"), 338)
+            c.button("plus", R(x: 146, y: 334, width: 31, height: 28), 12, pale, L("category.create")) { self.editCategory() }
+            for i in rows(c, 359, 32, saved.count) {
+                let item = saved[i], scope = CategoryScope.custom(item)
+                let y = 359 + CGFloat(i) * 32
+                let r = R(x: 2, y: y, width: 180, height: 32)
+                let current = section == categorySection && shelfRequest.category == scope
+                if current { box(r, 8, active ? selectionFill : soft) }
+                else if c.hover == c.hits.count { box(r, 8, ink.withAlphaComponent(0.042)) }
+                icon(item.folders.isEmpty ? "tag" : "folder.badge.plus", R(x: 18, y: y + 6, width: 24, height: 20), 15, tint)
+                label(item.name, R(x: 47, y: y, width: 128, height: 32), 13, fg, current ? .medium : .regular)
+                c.tap(r, item.name, menu: { self.categoryMenu(scope).show() }) {
+                    self.navigate(categorySection, category: scope)
+                }
+            }
+        }
         for (i, p) in prefs.lists.enumerated() {
-            entry(8 + i, 327 + CGFloat(i) * 32, p.name, p.rule == nil ? "music.note.list" : "sparkles", { self.editList(i) })
+            entry(playlistStart + i, 327 + sidebarExtra + CGFloat(i) * 32, p.name, p.rule == nil ? "music.note.list" : "sparkles", { self.editList(i) })
         }
         if prefs.lists.isEmpty {
-            let a = R(x: 2, y: 327, width: 180, height: 32)
+            let a = R(x: 2, y: 327 + sidebarExtra, width: 180, height: 32)
             if c.hover == c.hits.count { box(a, 8, soft) }
-            icon("music.note.list", R(x: 18, y: 333, width: 24, height: 20), 16, tint, .regular)
-            label(L("browse.newPlaylist"), R(x: 47, y: 327, width: 128, height: 32), 13, fg)
+            icon("music.note.list", R(x: 18, y: 333 + sidebarExtra, width: 24, height: 20), 16, tint, .regular)
+            label(L("browse.newPlaylist"), R(x: 47, y: 327 + sidebarExtra, width: 128, height: 32), 13, fg)
             c.tap(a, L("sidebar.addPlaylist")) { self.newPlaylistMenu() }
         }
     }
@@ -219,6 +246,7 @@ extension Player {
             welcomePage(c)
             return
         }
+        if showingCards { categoryWall(c); return }
         if onProfile, let artist = catalog.profile { artistPage(c, artist); return }
         if onPeople && !catalog.people.isEmpty { artistWall(c); return }
         if (selected.isEmpty || onPeople) && detail == nil {
@@ -226,12 +254,25 @@ extension Player {
             icon(
                 query.isEmpty ? "music.note.list" : "magnifyingglass",
                 R(x: r.minX, y: r.midY - 73, width: r.width, height: 58), 38, pale)
+            if needsCoverCheck {
+                label(checkingCovers ? L("category.checking") : L("category.checkHint"),
+                      R(x: r.minX, y: r.midY, width: r.width, height: 38), 15, pale, .medium, .center)
+                if !checkingCovers {
+                    let title = L("libraryTools.checkAlbumArtwork")
+                    let span = width(title, 13, .medium) + 52
+                    c.pill(title, "photo", R(x: r.midX - span / 2, y: r.midY + 46, width: span, height: 34)) {
+                        self.inspectCovers()
+                    }
+                }
+                return
+            }
             let empty =
                 section == 5
                 ? L("browse.clickTheHeartBesideASong")
-                : section == 6 ? L("browse.songsYouPlayWillAppearHere") : section == 7 ? L("browse.theQueueIsEmpty") : section >= 8 ? L("browse.useASongsMoreMenuTo") : L("browse.noSongsHereYet")
+                : section == 6 ? L("browse.songsYouPlayWillAppearHere") : section == 7 ? L("browse.theQueueIsEmpty") : section >= playlistStart ? L("browse.useASongsMoreMenuTo") : L("browse.noSongsHereYet")
             label(
-                smartIndex != nil ? L("browse.noSongsMatchTheseRulesYet") : quality != .any ? L("browse.noMatchesAdjustTheQualityFilter") : query.isEmpty ? empty : L("browse.noMusicFoundFor", query), R(x: r.minX, y: r.midY, width: r.width, height: 38), 16,
+                smartIndex != nil || (inCustomShelf && quality == .any && query.isEmpty) ? L("browse.noSongsMatchTheseRulesYet")
+                : quality != .any ? L("browse.noMatchesAdjustTheQualityFilter") : query.isEmpty ? empty : L("browse.noMusicFoundFor", query), R(x: r.minX, y: r.midY, width: r.width, height: 38), 16,
                 pale, .medium, .center)
             return
         }
@@ -288,8 +329,7 @@ extension Player {
         label(L("browse.musicSources"), R(x: 33, y: 3, width: w - 70, height: 32), 14, ink, .semibold)
         c.button("plus", R(x: w - 32, y: 4, width: 28, height: 28), 13, ink, L("browse.addMusic")) { self.addFiles() }
         c.tap(R(x: 0, y: 0, width: w - 45, height: 34), L("browse.allSources")) {
-            self.folder = ""
-            self.recompute(top: true)
+            self.openFolder("")
         }
         for i in rows(c, 44, 35, catalog.tree.count) {
             let (path, level) = catalog.tree[i]
@@ -305,10 +345,7 @@ extension Player {
             label(
                 leaf(path), R(x: x + 48, y: y, width: w - x - 56, height: 32), 13, ink,
                 selected ? .medium : .regular)
-            c.tap(r, path) {
-                self.folder = path
-                self.recompute(top: true)
-            }
+            c.tap(r, path, menu: { self.folderMenu(path).show() }) { self.openFolder(path) }
             let closed = collapsed.contains(path)
             if closed || (i + 1 < catalog.tree.count && catalog.tree[i + 1].1 > level) {
                 c.button(
@@ -338,10 +375,10 @@ extension Player {
             label(desc + songCountText(items.count) + extra, R(x: 160, y: 49, width: w - 165, height: 28), 14, pale)
             c.pill(L("artistEdit.playAll"), "play.fill", R(x: 160, y: 91, width: 109, height: 34), primary: true) { self.play(items, 0) }
             c.pill(L("booklets.addToQueue"), "text.badge.plus", R(x: 279, y: 91, width: 135, height: 34)) { self.enqueue(items) }
-            c.button("ellipsis", R(x: 423, y: 91, width: 33, height: 33), 15, ink, L("browse.moreOptions")) {
+            c.button("ellipsis", R(x: min(w - 33, 423), y: 91, width: 33, height: 33), 15, ink, L("browse.moreOptions")) {
                 self.albumMenu(self.detail ?? Album(first: t, songs: items, title: name))
             }
-            if let a = detail, a.versions.count > 1 {
+            if let a = detail, a.versions.count > 1, w >= 595 {
                 c.pill(L("browse.editionCount", a.versions.count), "square.stack", R(x: 467, y: 91, width: 128, height: 34)) {
                     self.versionsMenu(a).show()
                 }
@@ -360,7 +397,7 @@ extension Player {
             let r = R(x: 0, y: start, width: w, height: 51)
             let active = now?.id == t.id && (section != 7 || cursor == i)
             let color = ink
-            let left: CGFloat = detail == nil && treeW == 0 ? 99 : 53
+            let left: CGFloat = detail == nil ? 99 : 53
             if active || selectedRows.contains(i) || c.hover == c.hits.count {
                 box(r, 8, selectedRows.contains(i) ? accent.withAlphaComponent(0.19) : (active ? selectionFill : soft))
             }
@@ -376,7 +413,7 @@ extension Player {
                 detail?.edition == nil ? t.title : t.displayTitle, R(x: left, y: r.minY + 4, width: tw, height: 22), 14,
                 color, active ? .semibold : .medium)
             label(
-                (prefs.shelf.ratings[t.id].map { "★\($0)  ·  " } ?? "") + t.displayArtist + (detail == nil && treeW == 0 ? "  ·  " + t.album : ""),
+                (prefs.shelf.ratings[t.id].map { "★\($0)  ·  " } ?? "") + t.displayArtist + (detail == nil ? "  ·  " + t.album : ""),
                 R(x: left, y: r.minY + 25, width: tw, height: 19), 12, pale)
             let spec = onPopular ? playCountText(prefs.playCounts?[t.id] ?? 0) : t.pretty
             label(spec, R(x: fmt, y: r.minY, width: w - fmt - 97, height: 51), wide ? 12 : 11, pale)

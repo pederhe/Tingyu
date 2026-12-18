@@ -23,6 +23,7 @@ struct Settings: Codable {
     var playCounts: [String: Int]?
     var playProgress: PlayProgress?
     var recentGrid: Bool?
+    var categoryOptions: CategoryOptions?
     var gain: Float = 0.25
     var gainBeforeMute: Float?
     var outputProfiles: [String: OutputProfile]?
@@ -50,10 +51,15 @@ struct Catalog {
     var artistTab: ArtistTab = .records
     var display = [Track]()
     var tree = [(String, Int)]()
+    var categories = [CategoryCard]()
+    var categoryIndex: CategoryIndex?
+    var folderTree: FolderTree?
 }
-let views = [L("library.recentlyAdded"), L("library.albums"), L("library.artists"), L("library.songs"), L("library.folders"), L("player.favorites"), L("player.recentlyPlayed"), L("player.playQueue")]
+let views = [L("library.recentlyAdded"), L("library.albums"), L("library.artists"), L("library.songs"), L("library.folders"), L("player.favorites"), L("player.recentlyPlayed"), L("player.playQueue"), L("category.title")]
+let categorySection = 8
+let playlistStart = views.count
 let symbols = [
-    "clock", "square.stack", "music.mic", "music.note", "folder", "heart", "clock.arrow.circlepath", "list.bullet",
+    "clock", "square.stack", "music.mic", "music.note", "folder", "heart", "clock.arrow.circlepath", "list.bullet", "square.grid.2x2",
 ]
 let sorts = [L("library.recentlyAdded"), L("player.byName"), L("player.byArtist"), L("player.byYear")]
 func leaf(_ s: String) -> String { (s as NSString).lastPathComponent }
@@ -121,6 +127,11 @@ final class Player: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSearchF
     var dopActive: Bool { usesDoP && realHog && playing && !starting && actualRate > 0 }
     var volumeLocked: Bool { (usesInteger || usesDoP) && (playing || prefs.gain > 0) }
     var deviceName = "", now: Track?, preview: Double?, queue = [Track](), cursor = 0
+    var shelfRequest = ShelfRequest()
+    var restoreShelfY: CGFloat?
+    var shelfArtistY: CGFloat = 0
+    var shelfReady = false
+    var checkingCovers = false, checkedCovers = false
     var section = 1, previous = 1, folder = "", collapsed = Set<String>()
     var detail: Album? { didSet { selectedRows.removeAll(); selectionOrigin = 0 } }
     var quality: Fidelity = .any
@@ -139,7 +150,7 @@ final class Player: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSearchF
     var oldCount = -1, pendingRestore = true, revision = 0
     var photos: [NSImage] = []
     var title: String {
-        section >= 8 && prefs.lists.indices.contains(section - 8) ? prefs.lists[section - 8].name : views[min(section, 7)]
+        section >= playlistStart && prefs.lists.indices.contains(section - playlistStart) ? prefs.lists[section - playlistStart].name : views[min(section, categorySection)]
     }
     let customArt: NSCache<NSString, NSImage> = {
         let cache = NSCache<NSString, NSImage>()
@@ -152,6 +163,7 @@ final class Player: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSearchF
     }
     var albums: Bool {
         (section <= 1 && grid && detail == nil) || (onProfile && catalog.artistTab == .records)
+            || (inShelf && !showingCards && detail == nil && shelfRequest.view == .albums)
     }
     var elapsed: Double { preview ?? ((playing && !starting) ? engine.position : position) }
     var device: String { deviceName.isEmpty ? (prefs.name.isEmpty ? L("player.systemDefault") : prefs.name) : deviceName }
@@ -237,7 +249,7 @@ final class Player: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSearchF
         let focus = artistID, tab = artistTab, newest = newestFirst
         let previousDirectory = catalog.directory
         let state = prefs
-        let currentFolder = folder
+        let shelf = shelfRequest
         let folded = collapsed
         let play = queue
         if top {
@@ -248,44 +260,30 @@ final class Player: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSearchF
         if index { revision += 1 }
         let rev = revision
         let needsIndex = oldMap.revision != revision
+        // Never reuse row offsets across replacement TrackLookup snapshots.
+        let categoryIndex = needsIndex ? nil : catalog.categoryIndex
+        let folderTree = needsIndex ? nil : catalog.folderTree
         let ready = !library.scanning
         filterJob?.cancel()
         let job = DispatchWorkItem { [weak self] in
             let data = !needsIndex ? oldMap.entries : (state.shelf.edits.isEmpty ? rawTracks : rawTracks.map(state.shelf.apply))
-            var result = Catalog()
+            var result = Catalog(categoryIndex: categoryIndex, folderTree: folderTree)
             result.byID = needsIndex ? TrackLookup(data, rev, artists: state.artistRules ?? ArtistRules()) : oldMap
             var list = data
             if mode == 5 { list = data.filter { state.liked.contains($0.id) } }
             if mode == 6 { list = state.history.compactMap { result.byID[$0] } }
             if mode == 7 { list = play }
-            if mode >= 8 && state.lists.indices.contains(mode - 8) {
-                let playlist = state.lists[mode - 8]
+            if mode >= playlistStart && state.lists.indices.contains(mode - playlistStart) {
+                let playlist = state.lists[mode - playlistStart]
                 list = playlist.rule?.select(result.byID, liked: state.liked, state: state)
                     ?? playlist.ids.compactMap { result.byID[$0] }
             }
-            if mode == 4 {
-                var paths = Set(roots)
-                for t in data {
-                    if paths.contains(t.path) { continue }
-                    var p = parent(t.path)
-                    while p.count > 1 && paths.insert(p).inserted { p = parent(p) }
-                }
-                var children = [String: [String]]()
-                for p in paths where paths.contains(parent(p)) { children[parent(p), default: []].append(p) }
-                func walk(_ p: String, _ level: Int) {
-                    result.tree.append((p, level))
-                    guard !folded.contains(p), level < 80 else { return }
-                    for s in (children[p] ?? []).sorted(by: { $0.localizedStandardCompare($1) == .orderedAscending }) {
-                        walk(s, level + 1)
-                    }
-                }
-                for p in paths.filter({ !paths.contains(parent($0)) || parent($0) == $0 }).sorted() { walk(p, 0) }
-                if !currentFolder.isEmpty {
-                    list = list.filter { $0.path == currentFolder || $0.path.hasPrefix(currentFolder + "/") }
-                }
-            }
-            if !q.isEmpty && !(mode == 2 && focus != nil) {
-                list = result.byID.matching(list, q, path: mode == 4, all: mode < 4)
+            if mode == 4 || mode == categorySection {
+                result.buildShelf(shelf, rootList: roots, state: state, query: q, quality: filter, folders: mode == 4)
+                if mode == 4 { result.tree = result.folderTree?.rows(collapsed: folded) ?? [] }
+                list = result.display
+            } else if !q.isEmpty && !(mode == 2 && focus != nil) {
+                list = result.byID.matching(list, q, path: false, all: mode < 4)
             }
             if filter != .any && (mode == 0 || mode == 1 || mode == 3) { list = list.filter(filter.matches) }
             if mode == 2 {
@@ -305,14 +303,11 @@ final class Player: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSearchF
                     }
                 }
                 if mode == 1 && !state.grid { list = result.albums.flatMap { $0.versions.flatMap(\.songs) } }
-            } else if mode == 3 || mode == 4 {
-                if mode == 4 || state.sort > 0 {
-                    list.sort { a, b in
-                        if mode == 4 { return a.albumID == b.albumID ? trackOrder(a, b) : a.albumID < b.albumID }
-                        if state.sort == 3 && a.year != b.year { return a.year > b.year }
-                        return (state.sort == 2 ? a.artist : a.title).localizedStandardCompare(
-                            state.sort == 2 ? b.artist : b.title) == .orderedAscending
-                    }
+            } else if mode == 3 && state.sort > 0 {
+                list.sort { a, b in
+                    if state.sort == 3 && a.year != b.year { return a.year > b.year }
+                    return (state.sort == 2 ? a.artist : a.title).localizedStandardCompare(
+                        state.sort == 2 ? b.artist : b.title) == .orderedAscending
                 }
             }
             result.display = list
@@ -327,7 +322,7 @@ final class Player: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSearchF
                     s.detail = nil
                     if !q.isEmpty { s.recompute(top: true); return }
                 }
-                if let d = s.detail, needsIndex {
+                if let d = s.detail, needsIndex || s.inCustomShelf {
                     s.detail = result.albums.first { $0.familyID == d.familyID || $0.versions.contains { $0.id == d.choice } }
                     s.detail?.choose(d.choice)
                 }
@@ -386,6 +381,7 @@ final class Player: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSearchF
                     if mode == 7 { s.recompute() }
                 }
                 s.layout()
+                s.restoreShelfPosition()
                 if ready && !s.pendingPlaylists.isEmpty {
                     let urls = s.pendingPlaylists
                     s.pendingPlaylists.removeAll()
@@ -440,9 +436,10 @@ final class Player: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSearchF
             icon("music.note", r, r.width * 0.28, rgb(0xFFFFFF, 0.56))
         }
     }
-    func navigate(_ n: Int) {
+    func navigate(_ n: Int, category: CategoryScope? = nil) {
+        rememberShelfPosition()
         if section != 7 { previous = section }
-        if n >= 8 && !prefs.lists.indices.contains(n - 8) {
+        if n >= playlistStart && !prefs.lists.indices.contains(n - playlistStart) {
             navigate(1)
             return
         }
@@ -457,7 +454,10 @@ final class Player: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSearchF
         query = ""
         search.stringValue = ""
         debounce?.cancel()
-        folder = ""
+        if n == 4 { configureShelf(.directory(folder)) }
+        else if n == categorySection { configureShelf(category) }
+        else { restoreShelfY = nil; shelfReady = false }
+        catalog.categories = []
         full = false
         followQueue = n == 7
         catalog.display = []
@@ -479,7 +479,7 @@ final class Player: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSearchF
         let j = DispatchWorkItem { [weak self] in
             guard let s = self else { return }
             s.query = s.search.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
-            if s.section >= 5 && !s.query.isEmpty { s.section = 3 }
+            if s.section >= 5 && !s.inShelf && !s.query.isEmpty { s.section = 3 }
             s.detail = nil
             if s.section == 2 {
                 s.artistID = nil
@@ -493,7 +493,7 @@ final class Player: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSearchF
     }
     func like(_ track: Track) {
         if !prefs.liked.insert(track.id).inserted { prefs.liked.remove(track.id) }
-        if section == 5 || smartIndex != nil { recompute() }
+        if section == 5 || smartIndex != nil || inCustomShelf { recompute() }
         save()
         redraw()
     }
@@ -507,7 +507,7 @@ final class Player: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSearchF
             start(t, ended ? 0 : position, continuing: !ended)
             return
         }
-        if !selected.isEmpty { play(selected, 0) } else { addFiles() }
+        if !selected.isEmpty { play(selected, 0) } else if !inShelf { addFiles() }
     }
     func play(_ list: [Track], _ at: Int) {
         guard list.indices.contains(at) else { return }

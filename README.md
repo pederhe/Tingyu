@@ -19,7 +19,7 @@ Tingyu is a lightweight, native macOS music player with professional audio featu
 
 ## Explore your collection
 
-- **Browse by album, artist or folder.** Group multi-disc sets and alternate editions, view album booklets, and search by title, artist, pinyin or initials.
+- **Browse by album, artist, folder or [category](docs/Getting-Started.md#browse-categories-and-folders).** Group multi-disc sets and alternate editions, view album booklets, and search by title, artist, pinyin or initials.
 - **Organize without rewriting your audio files.** Keep local metadata edits, artwork, ratings, favorites and smart playlists. Import and export M3U and M3U8 playlists.
 - **Listen across drives.** Choose folders on local or mounted volumes, or connect to SMB shares. The library keeps an offline index and can reconnect when idle.
 - **Compare recordings.** Use ReplayGain, loudness analysis and level-matched A/B playback. Supported formats include FLAC, ALAC, WAV, AIFF, MP3, AAC, APE, DSF and DFF, with CUE sheet support.

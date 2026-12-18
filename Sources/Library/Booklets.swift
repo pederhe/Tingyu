@@ -69,7 +69,7 @@ extension Player {
     }
     func collectionChanged() {
         save()
-        if smartIndex != nil { recompute() }
+        if smartIndex != nil || inCustomShelf { recompute() }
         redraw()
     }
     func albumCollection(_ album: Album, _ menu: NSMenu) {

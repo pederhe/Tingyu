@@ -54,12 +54,12 @@ func width(_ s: String, _ size: CGFloat, _ weight: NSFont.Weight = .regular) -> 
 }
 func label(
     _ s: String, _ r: R, _ size: CGFloat, _ color: Color = ink, _ weight: NSFont.Weight = .regular,
-    _ align: NSTextAlignment = .left, _ mono: Bool = false
+    _ align: NSTextAlignment = .left, _ mono: Bool = false, lineBreak: NSLineBreakMode = .byTruncatingTail
 ) {
     if r.width <= 0 { return }
     let p = NSMutableParagraphStyle()
     p.alignment = align
-    p.lineBreakMode = .byTruncatingTail
+    p.lineBreakMode = lineBreak
     let f =
         mono
         ? NSFont.monospacedDigitSystemFont(ofSize: size, weight: weight) : NSFont.systemFont(ofSize: size, weight: weight)
