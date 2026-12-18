@@ -445,7 +445,16 @@ func networkRead(_ behavior: Interruption) {
             expect(final.pcmReaders == 1 && problem?.contains(L("audio.sourceReplaced")) == true,
                    "Expected source replacement without reopen, got \(problem ?? "")")
         }
-        if behavior == .prolonged { expect(final.pcmReaders == 4, "Expected three retries") }
+        if behavior == .prolonged {
+            // Feed.withReader stops on either limit. A slow runner can hit the
+            // deadline during backoff, before all three reopens take place.
+            let reopens = final.pcmReaders - 1
+            expect(problem == L("audio.playbackStoppedWhenTheConnectionFailed"),
+                   "Expected a connection failure, got \(problem ?? "")")
+            expect(reopens == 3 || ((1...2).contains(reopens) && final.failureToCloseSeconds >= 2.3),
+                   "Stopped after \(reopens) retries in \(final.failureToCloseSeconds)s, before either limit")
+            print("Prolonged outage stopped after \(reopens) retries in \(final.failureToCloseSeconds)s")
+        }
     }
 }
 for action: Interruption in [.resume, .replace, .prolonged, .pause, .disconnect, .starve] { networkRead(action) }

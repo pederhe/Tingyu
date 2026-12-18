@@ -4,6 +4,7 @@
 #include <pthread.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 
 struct TYAudio { int flag; };
 struct TYPCM { uint32_t remaining,offset; bool numbered; };
@@ -15,7 +16,7 @@ static Stats stats;
 static int rejectOpen, rejectBegin, lostStamps, brokenReads;
 static bool replace, replaced, numbered, starved;
 static bool held, shortWrite, detached, holdRetry;
-static uint64_t start, limit, period;
+static uint64_t start, limit, period, firstFailedReadNS;
 enum { capacity = 65536 };
 
 void fakeReset(uint64_t firstFrame, int openError, int beginError, bool stall, bool failWrite) {
@@ -23,7 +24,7 @@ void fakeReset(uint64_t firstFrame, int openError, int beginError, bool stall, b
     assert(stats.created == stats.destroyed);
     stats = (Stats){0};
     start = firstFrame;
-    limit = period = 0;
+    limit = period = firstFailedReadNS = 0;
     rejectOpen = openError;
     rejectBegin = beginError;
     held = stall;
@@ -151,7 +152,16 @@ int tyHealth(TYAudio *s) {
     LOCK(); int status = detached ? 1 : starved ? 7 : 0; UNLOCK();
     return status;
 }
-void tyClose(TYAudio *s) { LOCK(); stats.closed++; stats.cancelled++; allowRetryLocked(); UNLOCK(); }
+void tyClose(TYAudio *s) {
+    LOCK();
+    if (firstFailedReadNS) {
+        stats.failureToCloseSeconds = (clock_gettime_nsec_np(CLOCK_UPTIME_RAW) - firstFailedReadNS) / 1e9;
+    }
+    stats.closed++;
+    stats.cancelled++;
+    allowRetryLocked();
+    UNLOCK();
+}
 uint64_t tyPlayed(TYAudio *s) { return fakeStats().played; }
 uint64_t tySubmitted(TYAudio *s) { return fakeStats().frames; }
 uint32_t tySpace(TYAudio *s) {
@@ -193,6 +203,7 @@ int tyRead(TYPCM *d, float *out, uint32_t count) {
         if(n>8251)n=8251;
         LOCK();
         if(d->offset>=20000 && brokenReads>0){
+            if (!firstFailedReadNS) firstFailedReadNS = clock_gettime_nsec_np(CLOCK_UPTIME_RAW);
             brokenReads--;replaced=replace;UNLOCK();return -1;
         }
         UNLOCK();
