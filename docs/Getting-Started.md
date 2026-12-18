@@ -4,6 +4,14 @@
 
 Tingyu 2.2.1 runs on macOS 14 or later. The same universal build supports Apple silicon and Intel Macs. [Build the app](../README.md#build-and-run) and open it to get started.
 
+## Install or update
+
+Unzip the universal download and drag `Tingyu.app` to Applications. Finder can display “Tingyu” or “听屿” depending on your language. To check the filename, select the app, press **⌘I** and expand **Name & Extension**.
+
+Before updating, quit Tingyu. If you have the older `听屿.app`, move it out of Applications before dragging in `Tingyu.app`. If you already have `Tingyu.app`, choose **Replace**. If both names are present, check the versions in **Get Info** and keep only the intended copy in Applications. The new app uses your existing library, listening history and preferences.
+
+When installing from source, [`./build.sh install`](Development.md#build) handles the rename automatically.
+
 ## Choose a language
 
 Choose **Tingyu → Language → System Default**, **English** or **简体中文**, then quit and reopen the app. If you’re starting in Chinese, the menu is **听屿 → 语言**. The first preferred language determines the interface. Unsupported languages use English. Changing the interface keeps your playlists, listening history, file paths and metadata intact.

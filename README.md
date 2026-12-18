@@ -27,7 +27,9 @@ Tingyu is a lightweight, native macOS music player with professional audio featu
 
 ## Download
 
-Open **Releases** on GitHub and download the file ending in `-macOS-universal.zip`. Unzip it and drag Tingyu to Applications. The same app works on Apple silicon and Intel Macs. Each release includes SHA-256 checksums and the corresponding Tingyu and FFmpeg sources.
+Open **Releases** on GitHub and download the file ending in `-macOS-universal.zip`. Unzip it and drag the app to Applications. The same package works on Apple silicon and Intel Macs. Each release includes SHA-256 checksums and the corresponding Tingyu and FFmpeg sources.
+
+**Upgrading from `听屿.app` to `Tingyu.app`?** Quit Tingyu and move the old app out of Applications before copying in the new one. Your library, playlists and settings stay in place. Finder may display either app as “听屿”. See [how to check the filename](docs/Getting-Started.md#install-or-update).
 
 The app is ad hoc signed and has not been notarized by Apple. macOS may display a verification warning on first launch.
 
@@ -37,7 +39,7 @@ Install Xcode or the Xcode Command Line Tools with the macOS SDK. From the root 
 
 ```bash
 ./build.sh release
-open "build/听屿.app"
+open build/Tingyu.app
 ```
 
 The first build downloads [FFmpeg 9.1 source](https://ffmpeg.org/releases/ffmpeg-9.1.tar.xz), verifies its SHA-256 checksum and builds the two helper programs. To build offline, supply a local copy of the same archive.

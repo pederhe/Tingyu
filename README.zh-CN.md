@@ -38,7 +38,9 @@
 
 ## 下载与安装
 
-打开 GitHub 仓库的 **Releases**，下载文件名以 `-macOS-universal.zip` 结尾的通用包。解压后把「听屿」拖入「应用程序」。Apple 芯片与 Intel Mac 使用同一份安装包。每个版本都附有 SHA-256 校验文件、听屿源码和对应的 FFmpeg 源码。
+打开 GitHub 仓库的 **Releases**，下载文件名以 `-macOS-universal.zip` 结尾的通用包。解压后把应用拖入「应用程序」。Apple 芯片与 Intel Mac 使用同一份安装包。每个版本都附有 SHA-256 校验文件、听屿源码和对应的 FFmpeg 源码。
+
+**从 `听屿.app` 升级到 `Tingyu.app` 时**，请先退出听屿，将旧应用移出「应用程序」，再拖入新版。曲库、歌单和设置会保留。访达中两者都可能显示为「听屿」，请先[核对实际文件名](docs/使用指南.md#安装与升级)。
 
 应用使用本地临时签名，未经 Apple 公证，首次打开时 macOS 可能显示验证提示。
 
@@ -48,7 +50,7 @@
 
 ```bash
 ./build.sh release
-open build/听屿.app
+open build/Tingyu.app
 ```
 
 首次构建会从 [FFmpeg 官网](https://ffmpeg.org/releases/ffmpeg-9.1.tar.xz) 下载 9.1 源码，核对 SHA-256 后编译。已有同一份源码包时可以离线构建。

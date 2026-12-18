@@ -6,3 +6,5 @@ for suite in Albums Network PlayCounts Search DoP DoPHAL DoPPlayback Precision; 
     printf '\n== %s ==\n' "$suite"
     "Tests/$suite/run.sh"
 done
+printf '\n== Install ==\n'
+python3 Tests/Install/test.py

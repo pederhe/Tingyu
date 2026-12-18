@@ -40,9 +40,9 @@ def release_notes(changelog, version, minimum, app_zip):
         body = re.split(r"^## ", changelog[heading.end():], maxsplit=1, flags=re.M)[0].strip()
     notes = f"""**{app_zip}** · macOS {minimum}+ · Apple silicon & Intel
 
-Unzip the app and move it to Applications. The app is ad hoc signed and has not been notarized by Apple.
+Quit Tingyu, unzip the archive and drag `Tingyu.app` to Applications. If your previous copy is named `听屿.app`, move it out of Applications first. Your library and settings stay in place. The app is ad hoc signed and has not been notarized by Apple.
 
-解压后将「听屿」拖入「应用程序」。通用版支持 Apple 芯片和 Intel，使用本地临时签名，未经 Apple 公证。
+退出听屿，解压后将 `Tingyu.app` 拖入「应用程序」。如果旧版文件名为 `听屿.app`，请先将旧版移出「应用程序」。曲库和设置会保留。应用使用本地临时签名，未经 Apple 公证。
 
 {body}
 
@@ -70,10 +70,16 @@ def verify_app(app, version, source_info):
     info = plistlib.loads((contents / "Info.plist").read_bytes())
     if info != dict(source_info, CFBundleShortVersionString=version):
         raise ValueError("Packaged Info.plist does not match the release")
+    if app.name != "Tingyu.app" or info["CFBundleDisplayName"] != app.stem:
+        raise ValueError("App filename and default display name must match")
     for lang in info["CFBundleLocalizations"]:
+        resources = contents / "Resources" / (lang + ".lproj")
         for table in ("Localizable.strings", "InfoPlist.strings"):
-            path = contents / "Resources" / (lang + ".lproj") / table
-            subprocess.run(["plutil", "-lint", path], check=True)
+            subprocess.run(["plutil", "-lint", resources / table], check=True)
+        names = plistlib.loads((resources / "InfoPlist.strings").read_bytes())
+        title = plistlib.loads((resources / "Localizable.strings").read_bytes())["app.name"]
+        if names["CFBundleName"] != title or names["CFBundleDisplayName"] != title:
+            raise ValueError(f"App and menu names differ in {lang}")
     for exe in ("MacOS/Tingyu", "Helpers/ffmpeg", "Helpers/ffprobe"):
         path = contents / exe
         arches = subprocess.check_output(["lipo", "-archs", path], text=True).split()
@@ -96,7 +102,7 @@ def package(tag, output):
         env = dict(os.environ, TINGYU_RELEASE_VERSION=version, BUILD_DIR=str(work / "build"),
                    COPYFILE_DISABLE="1")
         subprocess.run(["./build.sh", "release"], cwd=ROOT, env=env, check=True)
-        app = work / "build/听屿.app"
+        app = work / "build/Tingyu.app"
         files = work / "release"
         files.mkdir()
         binary = files / f"Tingyu-{version}-macOS-universal.zip"

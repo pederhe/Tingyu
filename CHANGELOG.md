@@ -1,5 +1,15 @@
 # Changelog · 更新记录
 
+## Unreleased · 未发布
+
+- The app now uses the filename `Tingyu.app` in every language. The display name remains “Tingyu” in English and “听屿” in Simplified Chinese.
+- `./build.sh install` upgrades an existing `听屿.app` in place. For a [manual update](docs/Getting-Started.md#install-or-update), quit Tingyu and move the old app out of Applications first. Your library and settings stay in place.
+
+### 简体中文
+
+- 应用文件名统一为 `Tingyu.app`，简体中文仍显示「听屿」，英文显示「Tingyu」。
+- `./build.sh install` 会自动升级旧版 `听屿.app`。[手动升级](docs/使用指南.md#安装与升级)时请先退出听屿并将旧应用移出「应用程序」。曲库和设置会保留。
+
 ## 2.2.1 — Bit-Perfect Status and Live Output Formats
 
 - The Bit-Perfect row in Audio Output now distinguishes “Verified on this Mac”, “Original sample rate” and “Audio processed”. It explains when resampling, gain adjustments or DSD conversion affect playback. Verification covers the signal path on your Mac.

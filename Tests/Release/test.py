@@ -22,7 +22,7 @@ class ReleaseTests(unittest.TestCase):
         changes = "## 1.0.10\nLater\n## 1.0.1 — Update\nNew\n### 简体中文\n新增\n## 1.0.0\nOld\n"
         title, notes = release.release_notes(changes, "1.0.1", "14.0", "app.zip")
         self.assertEqual(title, "Tingyu 1.0.1 — Update")
-        for text in ["New", "新增", "app.zip", "14.0", "SHA256SUMS.txt"]:
+        for text in ["New", "新增", "app.zip", "14.0", "SHA256SUMS.txt", "`Tingyu.app`", "`听屿.app`"]:
             self.assertIn(text, notes)
         for text in ["Later", "Old"]:
             self.assertNotIn(text, notes)

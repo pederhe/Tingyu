@@ -15,6 +15,8 @@ The Language menu uses the app’s own macOS language preference. Changes take e
 
 Keep metadata, search aliases, file paths, identifiers, media tags and saved values independent of the display language. A language change must never rename the library or create a second copy of it.
 
+Use `Tingyu.app` in build commands for every language. Keep the default bundle name in `Info.plist` aligned with the filename. Localize `CFBundleDisplayName` and `CFBundleName` in each language’s `InfoPlist.strings` to match `app.name` in `Localizable.strings`. The release package checks these names after extraction.
+
 ## Add a locale
 
 Create a new `.lproj` directory in Resources with both string tables. Register the language in Info.plist, AppLanguage, the Language menu and the build script. Extend the resolution and formatting tests and include the tables in the public manifest. Verify fallback from a language outside the supported set.

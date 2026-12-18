@@ -92,6 +92,7 @@ text Tests/DoPPlayback/FakeBackend.c
 text Tests/DoPPlayback/FakeBackend.h
 text Tests/DoPPlayback/main.swift
 exec Tests/DoPPlayback/run.sh
+text Tests/Install/test.py
 text Tests/Localization/check.py
 text Tests/Localization/main.swift
 exec Tests/Localization/run.sh

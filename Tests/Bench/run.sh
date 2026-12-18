@@ -8,7 +8,7 @@ tmp=$(mktemp -d "$PWD/.build/tests/bench.XXXXXXXX")
 product=$(mktemp -d "$tmp/.product.XXXXXXXX")
 trap 'rm -rf "$product"' EXIT
 BUILD_DIR="$product" ./build.sh test
-app="$product/.test.noindex/听屿测试.app/Contents/MacOS/Tingyu"
+app="$product/.test.noindex/Tingyu.app/Contents/MacOS/Tingyu"
 export TINGYU_TEST="$tmp/screenshots"
 export TINGYU_HOME="$tmp/testUI"
 # Switch languages on the same fixture to verify that IDs and paths remain stable.

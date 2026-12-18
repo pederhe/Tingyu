@@ -2,15 +2,13 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 BUILDDIR="${BUILD_DIR:-$PWD/build}"
-APP="$BUILDDIR/听屿.app"
 mode="${1:-release}"
 if [[ $# -eq 0 && -z "${BUILD_DIR:-}" && -f "$PWD/build/.install-to-applications" ]]; then
     mode=install
 fi
 case "$mode" in
-    release|install) ;;
-    test) APP="$BUILDDIR/.test.noindex/听屿测试.app" ;;
-    debug) APP="$BUILDDIR/.debug.noindex/听屿调试.app" ;;
+    release|install) APP="$BUILDDIR/Tingyu.app" ;;
+    test|debug) APP="$BUILDDIR/.$mode.noindex/Tingyu.app" ;;
     *) echo "Usage / 用法  ./build.sh [release|install|debug|test]" >&2; exit 2 ;;
 esac
 # Only package project resources, even if the local tree contains more files.
@@ -35,13 +33,13 @@ done
 sources=(Sources/{App,Audio,Library,Playback,UI}/*.swift)
 if [[ "$mode" == test || "$mode" == debug ]]; then
     sources+=(Tests/Bench/*.swift)
-    name="$(basename "$APP" .app)"
     plutil -replace CFBundleIdentifier -string "app.tingyu.privateplayer.$mode" "$CONT/Info.plist"
-    plutil -replace CFBundleDisplayName -string "$name" "$CONT/Info.plist"
-    plutil -replace CFBundleName -string "$name" "$CONT/Info.plist"
+    # Keep the unlocalized bundle name in sync with the filename in every mode.
     for lang in en zh-Hans; do
-        display="$name"
-        if [[ "$lang" == en ]]; then display="Tingyu ($mode)"; fi
+        display="Tingyu ($mode)"
+        if [[ "$lang" == zh-Hans ]]; then
+            if [[ "$mode" == test ]]; then display="听屿测试"; else display="听屿调试"; fi
+        fi
         for key in CFBundleName CFBundleDisplayName; do
             plutil -replace "$key" -string "$display" "$CONT/Resources/$lang.lproj/InfoPlist.strings"
         done
@@ -82,7 +80,7 @@ codesign --force --sign - "$STAGE"
 codesign --verify --deep --strict "$STAGE"
 if [[ "$mode" == install ]]; then
     swift Tools/Install.swift "$STAGE" /Applications
-    codesign --verify --deep --strict /Applications/听屿.app
+    codesign --verify --deep --strict /Applications/Tingyu.app
     exit 0
 fi
 mkdir -p "$APP"

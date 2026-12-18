@@ -8,12 +8,14 @@ Use Xcode or the Xcode Command Line Tools with a macOS SDK supporting both arm64
 
 | Command | Output |
 | --- | --- |
-| `./build.sh release` | Optimized universal app in `build/听屿.app` |
-| `./build.sh debug` | Native debug app in `build/.debug.noindex/听屿调试.app` |
-| `./build.sh test` | Native optimized app with test entry points in `build/.test.noindex/听屿测试.app` |
-| `./build.sh install` | Installs or updates the app in Applications after checking the existing version and running state |
+| `./build.sh release` | Optimized universal app in `build/Tingyu.app` |
+| `./build.sh debug` | Native debug app in `build/.debug.noindex/Tingyu.app` |
+| `./build.sh test` | Native optimized app with test entry points in `build/.test.noindex/Tingyu.app` |
+| `./build.sh install` | Installs or updates `/Applications/Tingyu.app` |
 
 Use an explicit build mode. On machines with a local `build/.install-to-applications` marker, invoking the script without arguments or a custom `BUILD_DIR` selects installation. Release builds use the existing library. Debug and test builds have separate application identifiers and data folders.
+
+Quit Tingyu before running `./build.sh install`. The installer checks the app identity, version, build number and running state. It migrates a single `/Applications/听屿.app` to `/Applications/Tingyu.app` after verifying the staged copy. If both names exist, it stops without modifying either copy. Check their versions, move one out of Applications and retry. The release bundle identifier (`app.tingyu.privateplayer`) and library folder (`~/Library/Application Support/听屿`) stay the same.
 
 The first build verifies and compiles the [FFmpeg source](../ThirdParty/NOTICE.txt). Supply the original archive with `FFMPEG_ARCHIVE` for an offline build. Downloaded sources and compiled helpers stay under `.build/`. To rebuild the helpers, run `./ThirdParty/build-codecs.sh`.
 
@@ -39,7 +41,9 @@ python3 Scripts/public_source.py
 ./Tests/Bench/run.sh
 ```
 
-The first four checks work offline. The last command requires a graphical session and builds an app. It uses temporary library data and produces off-screen screenshots under `.build/tests/`. It covers language changes, volume, simulated DoP, backup and restore, and a 50,000-track fixture. Avoid hardware tests unless you intend to use a real audio device.
+The first four checks work offline. The installer tests in `./Scripts/test.sh` use temporary bundles and never write to Applications. Run them separately with `python3 Tests/Install/test.py`.
+
+The last command requires a graphical session and builds an app. It uses temporary library data and produces off-screen screenshots under `.build/tests/`. It covers language changes, volume, simulated DoP, backup and restore, and a 50,000-track fixture. Avoid hardware tests unless you intend to use a real audio device.
 
 ## Prepare source for sharing
 
