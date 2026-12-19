@@ -2,7 +2,7 @@
 
 [简体中文](#隐私说明)
 
-PhonoCove has no accounts, analytics or crash reporting service. New libraries use `~/Library/Application Support/留声湾/`. Upgrades use the original `~/Library/Application Support/听屿/` if the new folder is absent. This includes file paths and tags, artwork, edits, ratings, analysis, playlists, category rules, browsing positions, history, playback progress, device identifiers, output settings and network share details. macOS stores the interface language in the app’s preferences. Select **System Default** to remove that override.
+PhonoCove has no accounts, analytics or crash reporting service. By default, it stores library data on this Mac in `~/Library/Application Support/留声湾/`. If this folder is absent after an upgrade, the player uses your existing library in its original location. Stored data includes file paths and tags, artwork, edits, ratings, analysis, playlists, category rules, browsing positions, history, playback progress, device identifiers, output settings and network share details. macOS stores the interface language in the app’s preferences. Select **System Default** to remove that override.
 
 PhonoCove contacts the servers you select to connect, scan, play or analyze music. Automatic reconnect and background analysis are off by default. macOS handles SMB sign-in. PhonoCove does not save SMB passwords. For media keys and Now Playing, it shares track and playback information with macOS.
 
@@ -26,7 +26,7 @@ For bug reports, use the demo tracks and redact personal paths, usernames, addre
 
 ## 播放器会保存什么
 
-留声湾无需账号。当前源码没有集成使用统计或崩溃上报服务。新用户的数据保存在本机的 `~/Library/Application Support/留声湾/`。从听屿升级时，若新目录尚不存在，会沿用 `~/Library/Application Support/听屿/`。
+留声湾无需账号。当前源码没有集成使用统计或崩溃上报服务。曲库数据默认保存在本机的 `~/Library/Application Support/留声湾/`。升级时，如果默认目录尚不存在，留声湾会沿用已有的曲库目录。
 
 | 用途 | 可能保存的内容 |
 | --- | --- |

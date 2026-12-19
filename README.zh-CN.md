@@ -14,8 +14,6 @@
 
 **macOS 14 及以上** · **Apple 芯片与 Intel** · [免费开源（MIT）](LICENSE)
 
-> 留声湾原名听屿。[2.4.0 下载包](https://github.com/pederhe/phonocove/releases/tag/v2.4.0)和截图仍沿用旧名称。新名称、AI 推荐和 MCP 已在 `main` 分支源码中提供。
-
 ![正在播放内置试听曲](docs/images/now-playing.png)
 
 [使用指南](docs/Getting-Started.zh-CN.md) · [更新记录](CHANGELOG.md) · [开发指南](docs/Development.zh-CN.md) · [隐私说明](PRIVACY.md) · [贡献指南](CONTRIBUTING.md)
@@ -56,9 +54,9 @@
 
 ## 下载与安装
 
-打开 GitHub 仓库的 **Releases**，下载文件名以 `-macOS-universal.zip` 结尾的通用包。解压后把应用拖入「应用程序」。Apple 芯片与 Intel Mac 使用同一份安装包。每个版本都附有 SHA-256 校验文件、留声湾源码和对应的 FFmpeg 源码。
+打开 [Releases](https://github.com/pederhe/phonocove/releases)，下载文件名以 `-macOS-universal.zip` 结尾的通用包。解压后把应用拖入「应用程序」。Apple 芯片与 Intel Mac 使用同一份安装包。每个版本都附有 SHA-256 校验文件、留声湾源码和对应的 FFmpeg 源码。
 
-**从听屿升级时**，请先退出播放器，将 `Tingyu.app` 或 `听屿.app` 移出「应用程序」，再拖入 `PhonoCove.app`。新版沿用已有曲库和设置。[查看升级说明](docs/Getting-Started.zh-CN.md#安装与升级)
+使用 AI 推荐和 MCP 需要 3.1.0 或更高版本。也可以[从 `main` 分支源码运行](#从源码运行)。
 
 应用使用本地临时签名，未经 Apple 公证，首次打开时 macOS 可能显示验证提示。
 
@@ -94,4 +92,4 @@ python3 Scripts/public_source.py
 
 ## 许可
 
-留声湾的原创代码与文档采用 [MIT 许可证](LICENSE)，版权归 Tingyu contributors。应用另行调用独立的 ffmpeg 和 ffprobe 程序，它们按 LGPL 2.1 或后续版本分发。构建参数、源码校验值和分发说明见[第三方声明](ThirdParty/NOTICE.txt)与[构建脚本](ThirdParty/build-codecs.sh)。
+留声湾的原创代码与文档采用 [MIT 许可证](LICENSE)。应用另行调用独立的 ffmpeg 和 ffprobe 程序，它们按 LGPL 2.1 或后续版本分发。构建参数、源码校验值和分发说明见[第三方声明](ThirdParty/NOTICE.txt)与[构建脚本](ThirdParty/build-codecs.sh)。

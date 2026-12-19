@@ -47,9 +47,9 @@ def release_notes(changelog, version, minimum, app_zip):
         body = re.split(r"^## ", changelog[heading.end():], maxsplit=1, flags=re.M)[0].strip()
     notes = f"""**{app_zip}** · macOS {minimum}+ · Apple silicon & Intel
 
-Quit the player. If you have `Tingyu.app` or `听屿.app`, move it out of Applications first. Unzip the archive and drag `PhonoCove.app` to Applications. Your library and settings stay in place. The app is ad hoc signed and has not been notarized by Apple.
+Unzip the archive and drag `PhonoCove.app` to Applications. If you’re updating, quit the player first and choose **Replace**. Your library and settings stay in place. The app is ad hoc signed and has not been notarized by Apple.
 
-请先退出播放器。如有 `Tingyu.app` 或 `听屿.app`，请先将旧版移出「应用程序」。解压后将 `PhonoCove.app` 拖入「应用程序」。曲库和设置会保留。应用使用本地临时签名，未经 Apple 公证。
+解压后将 `PhonoCove.app` 拖入「应用程序」。升级时请先退出播放器，出现提示时选择「替换」。曲库和设置会保留。应用使用本地临时签名，未经 Apple 公证。
 
 {body}
 

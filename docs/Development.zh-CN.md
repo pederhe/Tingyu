@@ -23,7 +23,7 @@
 
 各构建模式将应用副本和中间文件放在独立的 `.noindex` 隐藏目录中，指定 `BUILD_DIR` 时也沿用此规则。Spotlight 仍可搜索「应用程序」里的正式版。离屏测试退出时会从 Launch Services 注销临时测试应用。
 
-运行 `./build.sh install` 前先退出播放器。安装工具会检查应用标识、可执行文件、版本号、构建号和运行状态。校验新版副本后，它会把旧版 `Tingyu.app` 或 `听屿.app` 升级为 `PhonoCove.app`。发现多个副本时会停止安装并保留现状。正式版沿用 `app.tingyu.privateplayer` 和已有的 `~/Library/Application Support/听屿/`。新用户的曲库保存在 `~/Library/Application Support/留声湾/`。
+运行 `./build.sh install` 前先退出播放器。安装工具会检查应用标识、可执行文件、版本号、构建号和运行状态。新版副本通过校验后才会替换已安装的应用。发现多个副本时会停止安装。正式版应保持[应用标识](../Resources/Info.plist)不变。曲库默认保存在 `~/Library/Application Support/留声湾/`。如果默认目录尚不存在，播放器会沿用已有的曲库目录。
 
 正式版使用本机留声湾数据。调试版、测试版按各自的应用标识使用独立数据目录。只有启用 DEBUG 的程序会读取 `PHONOCOVE_HOME`，用于把测试数据放进临时目录。
 
@@ -86,7 +86,7 @@ python3 Tests/Privacy/test.py
 | Recommendations | 模拟慢速 CLI、取消、超时、输出限制、缓存、偏好、电台和只读 MCP 消息 |
 | DoP · DoPHAL · DoPPlayback | 文件解析、标记、整数载波、连续播放和失败恢复，使用模拟设备 |
 | Precision | 合成整数 WAV、FLAC 和 ALAC 的逐样本检查与定位 |
-| Install | 在临时目录验证旧版改名、重复安装、版本冲突、符号链接和安装失败保护，不写入「应用程序」 |
+| Install | 在临时目录验证应用升级、重复安装、版本冲突、符号链接和安装失败保护，不写入「应用程序」 |
 | Localization | 单独检查各语言的界面、权限文案和格式参数，验证未支持的首选语言回退到英文 |
 
 `PHONOCOVE_STRESS_HOURS=24 ./Tests/DoPHAL/run.sh` 可加速模拟 24 小时的样本流。隐私测试使用临时目录和模拟数据，检查公开清单、暂存内容、路径、敏感文本及素材变更。

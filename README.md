@@ -14,8 +14,6 @@ PhonoCove is a lightweight native macOS player for music on your Mac, external d
 
 **macOS 14+** · **Apple silicon and Intel** · [Free and open source (MIT)](LICENSE)
 
-> PhonoCove was previously called Tingyu. The [2.4.0 download](https://github.com/pederhe/phonocove/releases/tag/v2.4.0) and screenshots use the old name. AI recommendations, MCP and the new name are in the source on `main`.
-
 ![Now Playing with a built-in demo track](docs/images/now-playing-en.png)
 
 [Getting started](docs/Getting-Started.md) · [Development](docs/Development.md) · [Localization](docs/Localization.md) · [Chinese user guide](docs/Getting-Started.zh-CN.md)
@@ -45,9 +43,9 @@ External AI tools may send authorized metadata to their providers and use plan a
 
 ## Download
 
-Open **Releases** on GitHub and download the file ending in `-macOS-universal.zip`. Unzip it and drag the app to Applications. The same package works on Apple silicon and Intel Macs. Each release includes SHA-256 checksums and the corresponding PhonoCove and FFmpeg sources.
+Open [Releases](https://github.com/pederhe/phonocove/releases) and download the file ending in `-macOS-universal.zip`. Unzip it and drag the app to Applications. The same package works on Apple silicon and Intel Macs. Each release includes SHA-256 checksums and the corresponding PhonoCove and FFmpeg sources.
 
-**Upgrading from Tingyu?** Quit the player and move `Tingyu.app` or `听屿.app` out of Applications before copying in `PhonoCove.app`. PhonoCove reuses your library and settings. [Upgrade instructions](docs/Getting-Started.md#install-or-update)
+AI recommendations and MCP require version 3.1.0 or later. You can also [build from `main`](#build-and-run).
 
 The app is ad hoc signed and has not been notarized by Apple. macOS may display a verification warning on first launch.
 
@@ -93,4 +91,4 @@ See the [development guide](docs/Development.md) for build modes and tests. Read
 
 ## License
 
-Original code and documentation are available under the [MIT License](LICENSE), copyright Tingyu contributors. The separate ffmpeg and ffprobe executables are distributed under LGPL 2.1 or later. See the [third-party notices](ThirdParty/NOTICE.txt) and [build script](ThirdParty/build-codecs.sh) for versions, checksums and redistribution details.
+Original code and documentation are available under the [MIT License](LICENSE). The separate ffmpeg and ffprobe executables are distributed under LGPL 2.1 or later. See the [third-party notices](ThirdParty/NOTICE.txt) and [build script](ThirdParty/build-codecs.sh) for versions, checksums and redistribution details.

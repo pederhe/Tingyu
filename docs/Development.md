@@ -17,7 +17,7 @@ Use an explicit build mode. On machines with a local `build/.install-to-applicat
 
 Each build mode keeps local products and intermediate files in its own hidden `.noindex` directory, including under a custom `BUILD_DIR`. Spotlight can still find the installed app in Applications. The off-screen tests unregister their temporary app from Launch Services on exit.
 
-Quit the player before running `./build.sh install`. The installer verifies the bundle identifier, executable, version, build and running state. It upgrades a single `Tingyu.app` or `听屿.app` to `PhonoCove.app` after staging a replacement. Multiple copies stop the update. The identifier remains `app.tingyu.privateplayer`. Existing libraries stay in `~/Library/Application Support/听屿/`. New libraries use `~/Library/Application Support/留声湾/`.
+Quit the player before running `./build.sh install`. The installer verifies the bundle identifier, executable, version, build and running state. It verifies the staged copy before replacing the installed app and stops if it finds multiple copies. Keep the [bundle identifier](../Resources/Info.plist) stable across releases. The default library folder is `~/Library/Application Support/留声湾/`. If that folder is absent, the player reuses any existing library.
 
 The first build verifies and compiles the [FFmpeg source](../ThirdParty/NOTICE.txt). Supply the original archive with `FFMPEG_ARCHIVE` for an offline build. Downloaded sources and compiled helpers stay under `.build/`. To rebuild the helpers, run `./ThirdParty/build-codecs.sh`.
 

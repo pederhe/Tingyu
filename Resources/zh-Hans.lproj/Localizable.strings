@@ -238,7 +238,7 @@
 "backup.theBackupExceedsALimitMaximum" = "备份超过上限。单份最多 128 MiB，曲库资料最多 96 MiB，封面最多 4 MiB，单份图册资料最多 32 MiB。";
 "backup.thePreviousLibraryWasSavedIn" = "\n\n原有曲库资料已备份到留声湾的 Backups 文件夹。";
 "backup.theRollbackCopyIsInPhonoCoves" = "还原前的副本保存在本机留声湾的 Backups 文件夹，可通过「还原曲库」重新载入。";
-"backup.thisPhonoCove16BackupWill" = "这是听屿 1.6 备份。本机的艺人分组、照片和播放次数将保留。";
+"backup.thisPhonoCove16BackupWill" = "还原这份 1.6 版备份时，会保留本机的艺人分组、照片和播放次数。";
 "backup.unmatchedTracksPressOTo" = "%1$@ 首曲目待匹配，按 ⌘O 重新添加原路径即可。";
 "backup.unmatchedTracksPressOToLabel" = "%1$@ 首曲目暂未匹配。请按 ⌘O 添加原音乐目录。\n\n";
 "backup.unsupportedDamagedOrInvalidBackup" = "备份格式不兼容、内容损坏或校验失败。";

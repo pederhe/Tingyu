@@ -8,11 +8,11 @@ PhonoCove runs on macOS 14 or later. The same universal build supports Apple sil
 
 Unzip the universal download and drag `PhonoCove.app` to Applications. Finder can display “PhonoCove” or “留声湾” depending on your language. To check the filename, select the app, press **⌘I** and expand **Name & Extension**.
 
-Quit the player before updating. Move any older `Tingyu.app` or `听屿.app` out of Applications. If you already have `PhonoCove.app`, choose **Replace**. Keep only one copy. PhonoCove uses the same application identifier and reuses your library, history and preferences.
+Quit the player before updating. Choose **Replace** when prompted and keep only one copy in Applications. Your library, listening history and preferences stay in place.
 
-The backup picker accepts both `.phonocovebackup` and earlier `.tingyubackup` files. To resume MCP sharing, copy a new configuration from PhonoCove so the client uses the current executable and session.
+You can restore `.phonocovebackup` files and backups from earlier versions. To resume MCP sharing, copy a new configuration from PhonoCove so the client uses the current executable and session.
 
-When installing from source, [`./build.sh install`](Development.md#build) handles the rename automatically.
+For a source install, [`./build.sh install`](Development.md#build) updates the app in place.
 
 ## Choose a language
 
@@ -25,7 +25,7 @@ Choose **PhonoCove → Language → System Default**, **English** or **简体中
 3. Click the small cover in the playback bar for Now Playing. Press Esc to return.
 4. Press **⌘O** to add music files or folders. To refresh the index, press **⌘R**. Use **⌘F** to search by song, artist or album.
 
-![Album view with three demo tracks before the rename](images/albums-en.png)
+![Album view with three demo tracks](images/albums-en.png)
 
 ## Surprise Me
 

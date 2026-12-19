@@ -238,7 +238,7 @@
 "backup.theBackupExceedsALimitMaximum" = "The backup exceeds a limit. Maximum sizes are 128 MiB per backup, 96 MiB for library data, 4 MiB per cover and 32 MiB per booklet item.";
 "backup.thePreviousLibraryWasSavedIn" = "\n\nThe previous library was saved in PhonoCove’s Backups folder.";
 "backup.theRollbackCopyIsInPhonoCoves" = "The rollback copy is in PhonoCove’s local Backups folder. Use Restore Library to load it.";
-"backup.thisPhonoCove16BackupWill" = "This Tingyu 1.6 backup will leave your artist groups, photos and play counts unchanged.";
+"backup.thisPhonoCove16BackupWill" = "Restoring this version 1.6 backup will leave your artist groups, photos and play counts unchanged.";
 "backup.unmatchedTracksPressOTo" = "Unmatched tracks · %1$@. Press ⌘O to add the original folders again.";
 "backup.unmatchedTracksPressOToLabel" = "Unmatched tracks · %1$@. Press ⌘O to add the original music folders.\n\n";
 "backup.unsupportedDamagedOrInvalidBackup" = "Unsupported, damaged or invalid backup.";
