@@ -47,7 +47,7 @@ extension Player {
         }
         func invoke(_ name: String, _ args: MetadataObject, _ proposals: Bool = true) throws -> MetadataObject {
             let data = try JSONSerialization.data(withJSONObject: ["name": name, "arguments": args])
-            let response = context().respond(data, proposals: proposals) { _ in fatalError("Unexpected enqueue") }!
+            let response = context().respond(MusicRPC.Request(data)!, permissions: .init(metadata: true, proposals: proposals)) { _ in fatalError("Unexpected enqueue") }!
             let text = String(decoding: response, as: UTF8.self)
             precondition(!text.contains("private note") && !text.contains("Archive"))
             return try JSONSerialization.jsonObject(with: response) as! MetadataObject
@@ -121,11 +121,12 @@ extension Player {
     @MainActor func verifyCuration(_ snap: (String, NSView?) -> Void) async {
         try! checkCurationRules()
         let initial = prefs.shelf.edits
-        let session = CurationSession(self)
-        curator = session
-        let controller = CurationWindow(session)
-        curationWindow = controller
-        session.refresh()
+        snap("navigation-before-curation", nil)
+        precondition(!root.hits.contains { $0.tip == L("curation.title") })
+        let libraryMenu = NSApp.mainMenu!.items[1].submenu!
+        (libraryMenu.item(withTitle: L("curation.title")) as! MenuAction).activate()
+        let session = curator!
+        let controller = curationWindow!
         @MainActor func ready(_ line: Int = #line) async {
             for _ in 0..<500 {
                 if session.context() != nil { return }
@@ -136,6 +137,17 @@ extension Player {
         await ready()
         controller.window.contentView?.layoutSubtreeIfNeeded()
         snap("curation", controller.window.contentView)
+        func segments(_ v: NSView) -> NSSegmentedControl? {
+            if let control = v as? NSSegmentedControl { return control }
+            return v.subviews.compactMap(segments).first
+        }
+        let tabs = segments(controller.window.contentView!)!
+        precondition(tabs.segmentCount == 3 && tabs.label(forSegment: 2) == L("tools.title"))
+        tabs.selectedSegment = 2
+        precondition(tabs.sendAction(tabs.action, to: tabs.target))
+        snap("navigation-tools", controller.window.contentView)
+        tabs.selectedSegment = 0
+        precondition(tabs.sendAction(tabs.action, to: tabs.target))
         let before = session.audit!, era = revision
         let a = before.reference("e", 0)
         let id = before.first(0).id
@@ -144,26 +156,71 @@ extension Player {
                        ["target": a, "field": "country", "value": "JP", "reason": "Other"]]
         let input = try! JSONSerialization.data(withJSONObject: ["name": "propose_metadata_changes",
                                                                   "arguments": ["changes": changes]])
-        let read = session.share(proposals: false)!.session
-        let denied = await Task.detached { MusicBridge.query(read, input) }.value
-        precondition(String(decoding: denied!, as: UTF8.self).contains("scope_denied") && session.pending.isEmpty)
-        let write = session.share(proposals: true)!.session
-        let revoked = await Task.detached { MusicBridge.query(read, input) }.value
-        precondition(revoked == nil)
-        let reply = await Task.detached { MusicBridge.query(write, input) }.value
-        precondition(String(decoding: reply!, as: UTF8.self).contains("queued") && session.pending.count == 3)
+        var selected = MCPAccess.Selection(enabled: true, permissions: .init(music: true, metadata: true))
+        precondition(saveSharing(selected))
+        let key = musicBridge!.session
+        let board = NSPasteboard.withUniqueName()
+        defer { board.releaseGlobally() }
+        precondition(mcp.copyConfiguration(to: board))
+        let config = board.string(forType: .string)!
+        precondition(config.contains("--music-mcp") && !config.contains("\"env\""))
+        let rulesQuery = Data(#"{"name":"get_metadata_rules","arguments":{}}"#.utf8)
+        let songQuery = Data(#"{"name":"search_library","arguments":{}}"#.utf8)
+        let pendingQuery = Data(#"{"name":"get_change_set","arguments":{}}"#.utf8)
+        func query(_ data: Data) async -> String {
+            let reply = await Task.detached {
+                MusicBridge.current(in: homeDir).flatMap { MusicBridge.query($0, data) }
+            }.value
+            return reply.map { String(decoding: $0, as: UTF8.self) } ?? ""
+        }
+        let denied = await query(input)
+        precondition(denied.contains("scope_denied") && session.pending.isEmpty)
+        let details = await query(rulesQuery)
+        precondition(details.contains("requiresHumanApproval"))
+        selected.permissions = .init(proposals: true)
+        precondition(saveSharing(selected))
+        for request in [songQuery, rulesQuery, pendingQuery] {
+            let blocked = await query(request)
+            precondition(blocked.contains("scope_denied"))
+        }
+        let inFlight = session.response(for: MusicRPC.Request(input)!)!
+        selected.permissions = .init(metadata: true)
+        precondition(saveSharing(selected))
+        let staleGrant = await Task.detached { inFlight() }.value
+        precondition(String(decoding: staleGrant!, as: UTF8.self).contains("refresh_required") && session.pending.isEmpty)
+        selected.permissions = .init(music: true, metadata: true, proposals: true)
+        precondition(saveSharing(selected) && musicBridge?.session == key)
+        precondition(mcp.copyConfiguration(to: board) && board.string(forType: .string) == config)
+        showSettings(.privacy)
+        snap("navigation-sharing", settingsWindow!.window.contentView)
+        settingsWindow?.window.close()
+        selected.permissions = .init(proposals: true)
+        precondition(saveSharing(selected))
+        let reply = await query(input)
+        precondition(reply.contains("queued") && session.pending.count == 3)
+        selected.permissions = .init(music: true, metadata: true, proposals: true)
+        precondition(saveSharing(selected))
+        let pending = await query(pendingQuery)
+        precondition(pending.contains("Review fixture"))
         precondition(prefs.shelf.edits == initial && revision == era)
-        controller.showChanges()
-        controller.render()
+        snap("navigation-review-badge", nil)
+        let badge = root.hits.first { $0.tip == L("curation.queue", 3) }!
+        let sharing = root.hits.first { $0.tip == L("settings.sharing") }!
+        precondition(!badge.r.intersects(sharing.r))
+        precondition(root.hit(P(x: badge.r.midX, y: badge.r.midY)) == root.hits.firstIndex { $0.tip == badge.tip })
+        badge.click()
+        precondition(curationWindow === controller && tabs.selectedSegment == 1)
         snap("curationReview", controller.window.contentView)
         session.commit([0, 1])
         await ready()
         precondition(revision == era + 1 && prefs.shelf.edits[id]?["genre"] == "Review fixture")
         precondition(session.pending.count == 1 && session.pending.first?.field == "country")
+        snap("navigation-review-one", nil)
+        precondition(root.hits.contains { $0.tip == L("curation.queue", 1) })
         precondition(session.pending.first?.target != a && prefs.shelf.edits[id]?["country"] == nil)
         precondition(prefs.curationReceipt != nil && catalog.byID[id]?.field("label") == "New label")
-        let stale = await Task.detached { MusicBridge.query(write, input) }.value
-        precondition(String(decoding: stale!, as: UTF8.self).contains("invalid_target") && session.pending.count == 1)
+        let stale = await query(input)
+        precondition(stale.contains("invalid_target") && session.pending.count == 1)
         save(true)
         let loaded = try! RecordStore(settingsURL).read()
         precondition(loaded.curationReceipt == prefs.curationReceipt)
@@ -172,14 +229,41 @@ extension Player {
         precondition(revision == era + 2 && prefs.shelf.edits == initial && prefs.curationReceipt == nil)
         session.reject([0], lock: true)
         await ready()
-        precondition(session.state.protected.count == 1 && session.pending.isEmpty && session.bridge == nil)
-        let closedGrant = await Task.detached { MusicBridge.query(write, input) }.value
-        precondition(closedGrant == nil && session.audit?.changedCount == 0)
-        let lastSession = session.share(proposals: false)!.session
+        precondition(session.state.protected.count == 1 && session.pending.isEmpty && session.audit?.changedCount == 0)
+        snap("navigation-review-clear", nil)
+        precondition(!root.hits.contains { $0.tip == L("curation.queue", 1) || $0.tip == L("curation.queue", 0) })
+        let locked = await query(input)
+        precondition(locked.contains("scope_denied") && musicBridge?.session == key)
+        precondition(mcp.selection.permissions == MCPPermissions(music: true))
+        selected.permissions = .init(music: true, metadata: true)
+        precondition(saveSharing(selected))
         controller.window.close()
-        let stopped = await Task.detached { MusicBridge.query(lastSession, input) }.value
-        precondition(stopped == nil && curator == nil && music.task == nil)
-        print("MCP curation scope, revocation, human review, one index rebuild, stale IDs, persistent undo and close passed")
+        let stopped = await query(rulesQuery)
+        let stillReading = await query(songQuery)
+        precondition(stopped.isEmpty && stillReading.contains("tracks") && curator == nil && music.task == nil)
+        restoreSharing()
+        precondition(curator == nil && musicBridge?.session == key && mcp.selection == selected)
+        showCuration()
+        for _ in 0..<500 {
+            if curator?.context() != nil { break }
+            try! await Task.sleep(nanoseconds: 20_000_000)
+        }
+        let reopened = await query(rulesQuery)
+        let afterDowngrade = await query(input)
+        precondition(reopened.contains("requiresHumanApproval") && afterDowngrade.contains("scope_denied"))
+        selected.permissions = .init()
+        precondition(saveSharing(selected) && mcp.selection.enabled && musicBridge == nil)
+        let empty = await query(songQuery)
+        precondition(empty.isEmpty)
+        selected.permissions = .init(metadata: true)
+        precondition(saveSharing(selected) && musicBridge != nil && musicBridge?.session != key)
+        precondition(mcp.copyConfiguration(to: board) && board.string(forType: .string) == config)
+        let noMusic = await query(songQuery)
+        precondition(noMusic.contains("scope_denied"))
+        precondition(saveSharing(.init()))
+        precondition(musicBridge == nil && MusicBridge.current(in: homeDir) == nil)
+        curationWindow?.window.close()
+        print("MCP one configuration, independent permissions, manual review, close/reopen, downgrade and reconnect passed")
     }
 }
 #endif

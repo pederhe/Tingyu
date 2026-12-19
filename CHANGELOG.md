@@ -1,5 +1,23 @@
 # Changelog · 更新记录
 
+## 3.2.0 — For You and Personal Stations
+
+- Open **For You** in the sidebar to browse picks and see why each track was chosen. Play the whole selection or start with one cover, then return to your previous queue.
+- Ask Codex, Antigravity (agy) or Claude Code to pick music from your library. Preview the request before sending it. Save a prompt as a personal station and replay cached picks without another AI call.
+- Press **⌘,** to manage sound, library sources, recommendations and privacy in one Settings window.
+- In **Settings → Data & Privacy**, choose whether MCP clients on your Mac can search the library, read metadata or suggest edits. Review suggestions in Curation Center before applying them. The original audio files stay unchanged.
+
+AI and MCP are off by default. AI requests may send metadata to your provider and use your plan allowance. MCP permissions persist across launches and apply to apps running under your macOS account. Review them before enabling sharing.
+
+### 简体中文
+
+- 从侧栏打开「为你推荐」，查看推荐理由。点封面从这一首开始听，也可以播放全部，听完随时回到原队列。
+- 用 Codex、Antigravity（agy）或 Claude Code 从曲库选歌。发送前可预览请求，把一句话保存成私人电台。重听缓存推荐无需再次调用 AI。
+- 按 **⌘,** 打开独立设置窗口，集中管理音频输出、曲库来源、推荐和隐私。
+- 在「设置 → 数据与隐私」分别授权 MCP 客户端搜索曲库、读取资料或提交修改建议。建议由你在整理中心审核，原始音频文件保持不变。
+
+AI 和 MCP 默认关闭。AI 请求可能向服务商发送元数据并消耗额度。MCP 权限重启后仍然有效，适用于当前 macOS 账户下运行的应用，请在启用前核对。
+
 ## 3.1.0 — AI Recommendations and Open MCP
 
 - **AI recommendations**. Pick albums and tracks with Codex, Antigravity (agy) or Claude Code. Generate a batch in the background and switch between cached picks without another AI call. Save personal stations and optionally record listening history.

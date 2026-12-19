@@ -28,32 +28,48 @@ extension Player {
         listeningJournal().add(entry)
     }
 
+    func setListeningJournal(_ enabled: Bool) {
+        prefs.keepListens = enabled
+        cancelMusicJob()
+        listeningRun = nil
+        save()
+        message(prefs.keepListens == true ? L("listens.on") : L("listens.off"))
+        settingsWindow?.reload(.privacy)
+    }
+
+    func clearListeningJournal() {
+        guard self.confirm(L("listens.clear"), L("listens.confirm"), L("listens.clear")) else { return }
+        self.cancelMusicJob()
+        self.listeningRun = nil
+        self.listeningJournal().clear { ok in self.message(ok ? L("listens.cleared") : L("listens.error")) }
+    }
+
+    func showListeningSummary() {
+        self.listeningJournal().recent(1024) { [weak self] rows in
+            guard let self else { return }
+            let alert = NSAlert()
+            alert.messageText = L("listens.stats")
+            alert.informativeText = L("listens.summary", rows.count, clock(rows.reduce(0) { $0 + $1.heard }),
+                rows.filter { $0.end == .finished }.count, rows.filter { $0.end == .skipped }.count,
+                rows.filter { $0.end == .failed }.count) + "\n\n" + L("listens.explain")
+            if self.prefs.keepListens != true {
+                alert.informativeText += "\n\n" + L("listens.disabled")
+            }
+            alert.addButton(withTitle: L("action.close"))
+            alert.addButton(withTitle: L("settings.privacy"))
+            alert.beginSheetModal(for: self.window) { response in
+                if response == .alertSecondButtonReturn { self.showSettings(.privacy) }
+            }
+        }
+    }
+
     func listeningMenu() -> NSMenu {
         let menu = NSMenu()
         menu.option(L("listens.enable"), prefs.keepListens == true) {
-            self.prefs.keepListens = self.prefs.keepListens != true
-            self.cancelMusicJob()
-            self.listeningRun = nil
-            self.save()
-            self.message(self.prefs.keepListens == true ? L("listens.on") : L("listens.off"))
+            self.setListeningJournal(self.prefs.keepListens != true)
         }
-        menu.option(L("listens.stats")) {
-            self.listeningJournal().recent(1024) { [weak self] rows in
-                guard let self else { return }
-                let alert = NSAlert()
-                alert.messageText = L("listens.stats")
-                alert.informativeText = L("listens.summary", rows.count, clock(rows.reduce(0) { $0 + $1.heard }),
-                    rows.filter { $0.end == .finished }.count, rows.filter { $0.end == .skipped }.count,
-                    rows.filter { $0.end == .failed }.count) + "\n\n" + L("listens.explain")
-                alert.beginSheetModal(for: self.window)
-            }
-        }
-        menu.option(L("listens.clear")) {
-            guard self.confirm(L("listens.clear"), L("listens.confirm"), L("listens.clear")) else { return }
-            self.cancelMusicJob()
-            self.listeningRun = nil
-            self.listeningJournal().clear { ok in self.message(ok ? L("listens.cleared") : L("listens.error")) }
-        }
+        menu.option(L("listens.stats")) { self.showListeningSummary() }
+        menu.option(L("listens.clear")) { self.clearListeningJournal() }
         return menu
     }
 }

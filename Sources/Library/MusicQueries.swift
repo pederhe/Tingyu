@@ -7,12 +7,11 @@ struct MusicQuery {
     let measured: [String: Measurement]
     let taste: MusicTaste?
 
-    func respond(_ data: Data) -> Data? {
+    func respond(_ request: MusicRPC.Request) -> Data? {
         typealias Object = MusicRPC.Object
-        guard let query = (try? JSONSerialization.jsonObject(with: data)) as? Object,
-              let args = query["arguments"] as? Object else { return nil }
+        let args = request.arguments
         var result = Object()
-        switch query["name"] as? String {
+        switch request.name {
         case "search_library":
             guard Set(args.keys).isSubset(of: ["query", "offset"]),
                   let text = (args["query"] ?? "") as? String, text.utf8.count <= 400,
@@ -53,41 +52,82 @@ struct MusicQuery {
     }
 }
 
+extension MCPAccess {
+    func copyConfiguration(to board: NSPasteboard = .general) -> Bool {
+        guard selection.active, let path = Bundle.main.executableURL?.path else { return false }
+        let entry: MusicRPC.Object = ["command": path, "args": ["--music-mcp"]]
+        let config = ["mcpServers": ["phonocove": entry]]
+        guard let data = try? JSONSerialization.data(withJSONObject: config,
+                                                     options: [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]),
+              let text = String(data: data, encoding: .utf8) else { return false }
+        board.prepareForNewContents(with: .currentHostOnly)
+        return board.setString(text, forType: .string)
+    }
+}
+
 extension Player {
-    func openMusicBridge() -> MusicBridge? {
-        MusicBridge { [weak self] data in
-            let snapshot = DispatchQueue.main.sync { () -> MusicQuery? in
-                guard let self, self.musicBridge != nil else { return nil }
-                return MusicQuery(index: self.catalog.byID, measured: self.prefs.shelf.measurements, taste: self.music.cache.taste)
-            }
-            return snapshot?.respond(data)
-        }
+    func sharingChanged() {
+        settingsWindow?.reload(.privacy)
+        root.needsDisplay = true
+        if section == recommendationsSection { page.needsDisplay = true }
     }
 
-    func toggleMusicSharing() {
-        if let bridge = musicBridge {
-            bridge.stop()
+    func restoreSharing() {
+        mcp.load()
+        syncSharing()
+    }
+
+    // The player checks the current switch and permissions on every request.
+    private func syncSharing() {
+        if !mcp.selection.active {
+            musicBridge?.stop()
             musicBridge = nil
-            message(L("music.revoked"))
-            return
+        } else if musicBridge == nil {
+            let key = MusicBridge.Key()
+            musicBridge = MusicBridge(key: key, in: homeDir) { [weak self] data in
+                let request = MusicRPC.Request(data)
+                let work = DispatchQueue.main.sync { () -> (() -> Data?)? in
+                    guard let self, self.musicBridge?.session == key, self.mcp.selection.active else { return nil }
+                    let permissions = self.mcp.selection.permissions
+                    if data == MusicRPC.permissionsRequest {
+                        return { try? JSONEncoder().encode(permissions) }
+                    }
+                    guard let request else { return nil }
+                    guard permissions.allows(request.name) else {
+                        return { Data(#"{"error":"scope_denied"}"#.utf8) }
+                    }
+                    if MusicRPC.musicNames.contains(request.name) {
+                        let snapshot = MusicQuery(index: self.catalog.byID, measured: self.prefs.shelf.measurements,
+                                                  taste: self.music.cache.taste)
+                        return { snapshot.respond(request) }
+                    }
+                    return self.curator?.response(for: request)
+                }
+                return work?()
+            }
         }
-        let alert = NSAlert()
-        alert.messageText = L("music.share")
-        alert.informativeText = L("music.shareHelp")
-        alert.addButton(withTitle: L("action.cancel"))
-        alert.addButton(withTitle: L("music.shareConfirm"))
-        guard alert.runModal() == .alertSecondButtonReturn else { return }
-        guard let path = Bundle.main.executableURL?.path, let bridge = openMusicBridge() else {
-            message(L("music.bridgeError"))
-            return
+        musicBridge?.toolsChanged()
+        curator?.update()
+        sharingChanged()
+    }
+
+    @discardableResult func saveSharing(_ next: MCPAccess.Selection) -> Bool {
+        do { try mcp.save(next) }
+        catch {
+            sharingChanged()
+            message(L("sharing.saveError"), seconds: 10)
+            return false
         }
-        let config: [String: Any] = ["command": path, "args": ["--music-mcp"],
-                                     "env": [MusicBridge.variable: bridge.session.uuidString]]
-        guard let data = try? JSONSerialization.data(withJSONObject: ["mcpServers": ["phonocove": config]],
-            options: [.prettyPrinted, .withoutEscapingSlashes]), let text = String(data: data, encoding: .utf8) else { return }
-        musicBridge = bridge
-        NSPasteboard.general.clearContents()
-        NSPasteboard.general.setString(text, forType: .string)
-        message(L("music.shared"))
+        syncSharing()
+        return true
+    }
+
+    func copyMCPConfiguration() {
+        message(mcp.copyConfiguration() ? L("music.shared") : L("sharing.copyError"), seconds: 7)
+    }
+
+    func resetMCPPermissions() {
+        guard confirm(L("sharing.reset"), L("sharing.resetHelp"), L("sharing.reset")) else { return }
+        saveSharing(.init())
     }
 }

@@ -71,6 +71,7 @@ func rpc(_ method: String, _ params: MusicRPC.Object = [:]) throws -> MusicRPC.O
     let obj: MusicRPC.Object = ["jsonrpc": "2.0", "id": 1, "method": method, "params": params]
     let wire = try JSONSerialization.data(withJSONObject: obj)
     let data = MusicRPC.reply(wire) { data in
+        if data == MusicRPC.permissionsRequest { return try! JSONEncoder().encode(MCPPermissions(music: true)) }
         precondition(!String(decoding: data, as: UTF8.self).contains("privateNote"))
         return Data("{}".utf8)
     }
@@ -80,7 +81,6 @@ let handshake = try rpc("initialize", ["protocolVersion": "2025-11-25"])
 precondition((handshake["result"] as? MusicRPC.Object)?["protocolVersion"] as? String == "2025-11-25")
 let identity = (handshake["result"] as? MusicRPC.Object)?["serverInfo"] as? MusicRPC.Object
 precondition(identity?["name"] as? String == "phonocove")
-precondition(MusicBridge.variable == "PHONOCOVE_MUSIC_SESSION" && MetadataProtocol.modeKey == "PHONOCOVE_MCP_MODE")
 let discovery = try rpc("server/discover")
 precondition((discovery["result"] as? MusicRPC.Object)?["resultType"] as? String == "complete")
 let listed = try rpc("tools/list")
@@ -90,15 +90,27 @@ precondition(mutation["error"] != nil)
 let valid = try rpc("tools/call", ["name": "search_library", "arguments": ["query":"jazz"], "privateNote": "skip"])
 precondition((valid["result"] as? MusicRPC.Object)?["isError"] as? Bool == false)
 print("Music MCP: discovery, initialization, read-only tools, minimal payload passed")
-let catalogTools = MetadataProtocol.tools(proposals: false)
-let proposalTools = MetadataProtocol.tools(proposals: true)
-let catalogNames = Set(catalogTools.compactMap { $0["name"] as? String })
-let proposalNames = Set(proposalTools.compactMap { $0["name"] as? String })
-precondition(catalogNames == MetadataProtocol.reads && catalogNames.isDisjoint(with: MetadataProtocol.submission))
-precondition(proposalNames == MetadataProtocol.reads.union(MetadataProtocol.review).union(MetadataProtocol.submission))
-precondition(!proposalNames.contains("apply_changes") && JSONSerialization.isValidJSONObject(proposalTools))
-let escaped = Data(#"{"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"propose_album_group","arguments":{}}}"#.utf8)
-let denied = MusicRPC.reply(escaped, published: catalogTools) { _ in fatalError("read session forwarded proposal") }
-precondition(String(decoding: denied!, as: UTF8.self).contains("-32602"))
+for mask in 0..<8 {
+    let access = MCPPermissions(music: mask & 1 != 0, metadata: mask & 2 != 0, proposals: mask & 4 != 0)
+    var expected = Set<String>()
+    if access.music { expected.formUnion(["search_library", "get_audio_features", "get_music_profile"]) }
+    if access.metadata { expected.formUnion(MetadataProtocol.reads) }
+    if access.proposals {
+        expected.formUnion(MetadataProtocol.submission)
+        expected.insert("validate_changes")
+        if access.metadata { expected.insert("get_change_set") }
+    }
+    let request = Data(#"{"jsonrpc":"2.0","id":3,"method":"tools/list"}"#.utf8)
+    let reply = MusicRPC.reply(request) { input in
+        precondition(input == MusicRPC.permissionsRequest)
+        return try! JSONEncoder().encode(access)
+    }
+    let result = try JSONSerialization.jsonObject(with: reply!) as! MusicRPC.Object
+    let tools = (result["result"] as! MusicRPC.Object)["tools"] as! [MusicRPC.Object]
+    precondition(Set(tools.compactMap { $0["name"] as? String }) == expected && tools.count == expected.count)
+    precondition(!access.allows("apply_changes"))
+}
+let stopped = MusicRPC.reply(Data(#"{"jsonrpc":"2.0","id":3,"method":"tools/list"}"#.utf8)) { _ in nil }
+precondition(String(decoding: stopped!, as: UTF8.self).contains(#""tools":[]"#))
 precondition(MusicCandidate.label("AC/DC") == "AC/DC" && MusicCandidate.label(" ~/Music").isEmpty)
-print("Metadata MCP: separate catalogs, denied writes, legal slashes and path protection passed")
+print("MCP: all eight local permission combinations and disabled service passed")

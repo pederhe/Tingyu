@@ -17,7 +17,7 @@ Use an explicit build mode. On machines with a local `build/.install-to-applicat
 
 Each build mode keeps local products and intermediate files in its own hidden `.noindex` directory, including under a custom `BUILD_DIR`. Spotlight can still find the installed app in Applications. The off-screen tests unregister their temporary app from Launch Services on exit.
 
-Quit the player before running `./build.sh install`. The installer verifies the bundle identifier, executable, version, build and running state. It verifies the staged copy before replacing the installed app and stops if it finds multiple copies. Keep the [bundle identifier](../Resources/Info.plist) stable across releases. The default library folder is `~/Library/Application Support/留声湾/`. If that folder is absent, the player reuses any existing library.
+Quit the player before running `./build.sh install`. The installer verifies the bundle identifier, executable, version, build and running state. It verifies the staged copy before replacing the installed app and stops if it finds multiple copies. Keep the [bundle identifier](../Resources/Info.plist) stable across releases. The default library folder is `~/Library/Application Support/留声湾/`.
 
 The first build verifies and compiles the [FFmpeg source](../ThirdParty/NOTICE.txt). Supply the original archive with `FFMPEG_ARCHIVE` for an offline build. Downloaded sources and compiled helpers stay under `.build/`. To rebuild the helpers, run `./ThirdParty/build-codecs.sh`.
 
@@ -35,7 +35,7 @@ Keep file access, user interface work, string lookup and network I/O outside rea
 
 ## Check a change
 
-See the [performance milestones](Listening-Roadmap.zh-CN.md) for the optional listening journal and music recommendations. The offline recommendation suite uses substitute processes and synthetic data. It does not sign in or send a prompt to a model. The off-screen suite tests cached playback and revocation through a temporary local MCP session.
+See the [performance milestones](Listening-Roadmap.zh-CN.md) for the optional listening journal and music recommendations. The offline recommendation suite uses substitute processes and synthetic data. It does not sign in or send a prompt to a model. The off-screen suite uses a temporary directory and private pasteboard to check the fixed MCP command, live reconnection, session file permissions, local queries, pause and permission changes.
 
 [Curation Center](Curation.md) has independent read and proposal scopes. The off-screen tests use disposable music tags to verify local IPC capabilities, field locks, incremental diagnostics, preview, atomic apply and persistent undo. They also measure a simulated 50,000-track library. Use the results for comparisons on the same Mac.
 

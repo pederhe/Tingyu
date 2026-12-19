@@ -24,6 +24,18 @@ extension Player {
                 self.sidebar = false
                 self.layout()
             }
+            func shortcut(_ rect: R, _ title: String, _ symbol: String, selected: Bool, _ action: @escaping () -> Void) {
+                if selected { box(rect, 8, active ? selectionFill : soft) }
+                else if c.hover == c.hits.count { box(rect, 8, soft) }
+                icon(symbol, R(x: 26, y: rect.minY, width: 24, height: rect.height), 16, active ? sidebarGlyph : pale, .regular)
+                label(title, R(x: 55, y: rect.minY, width: 132, height: rect.height), 13,
+                      active ? sidebarLabel : pale, selected ? .medium : .regular)
+                c.tap(rect, title, action)
+            }
+            shortcut(R(x: 10, y: 85, width: 180, height: 32), views[recommendationsSection],
+                     symbols[recommendationsSection], selected: section == recommendationsSection) {
+                self.navigate(recommendationsSection)
+            }
             let a = R(x: 10, y: h - 106, width: 180, height: 46)
             if c.hover == c.hits.count { box(a, 8, soft) }
             icon(
@@ -38,20 +50,47 @@ extension Player {
             icon(off ? "wifi.slash" : "wifi", R(x: 158, y: a.minY, width: 21, height: a.height), 12, pale)
             let adding = library.network.protected.isEmpty
             c.tap(a, adding ? L("browse.addNASFolder") : L("browse.manageNASShares"), menu: { self.sources(at: a) }) {
-                if adding { self.addNAS() } else { self.networkMenu().show(relativeTo: a, in: self.root) }
+                if adding { self.addNAS() } else { self.showSettings(.library) }
             }
             box(R(x: 0, y: h - 53, width: 200, height: 0.75), 0, edge)
-            if let mark = appMark { pic(mark, R(x: 14, y: h - 45, width: 36, height: 36)) }
-            label(L("app.name"), R(x: 55, y: h - 42, width: 87, height: 30), 13, sidebarLabel, .medium)
-            let gear = R(x: 153, y: h - 44, width: 32, height: 34)
-            c.button("gearshape", gear, 15, pale, L("browse.settings")) {
-                self.settingsMenu().show(relativeTo: gear, in: self.root)
+            let gear = R(x: 10, y: h - 46, width: 180, height: 39)
+            if c.hover == c.hits.count { box(gear, 8, soft) }
+            icon("gearshape", R(x: 26, y: gear.minY, width: 24, height: gear.height), 16, active ? sidebarGlyph : pale)
+            c.tap(gear, L("browse.settings")) { self.showSettings() }
+            var trailing = gear.maxX - 3
+            if musicBridge != nil {
+                let status = R(x: trailing - 41, y: gear.midY - 12, width: 41, height: 24)
+                box(status, 12, linkBlue.withAlphaComponent(0.11))
+                label("MCP", status, 11, linkBlue, .semibold, .center)
+                c.tap(status, L("settings.sharing")) { self.showSettings(.privacy) }
+                trailing = status.minX - 5
             }
+            if let count = curator?.pending.count, count > 0 {
+                let amount = String(count)
+                let size = max(22, width(amount, 11, .semibold) + 8)
+                let badge = R(x: trailing - size, y: gear.midY - 10, width: size, height: 20)
+                box(badge, 10, buttonFill)
+                label(amount, badge, 11, .white, .semibold, .center)
+                c.tap(badge.insetBy(dx: -2, dy: -4), L("curation.queue", count)) {
+                    guard self.curator?.pending.isEmpty == false else { return }
+                    self.showCuration(review: true)
+                }
+                trailing = badge.minX - 5
+            }
+            label(L("browse.settings"), R(x: 55, y: gear.minY, width: trailing - 55, height: gear.height), 13, active ? sidebarLabel : pale)
         } else {
             c.button("sidebar.left", R(x: 91, y: 5, width: 32, height: 32), 14, ink, L("browse.showSidebar")) {
                 self.sidebar = true
                 self.layout()
             }
+        }
+        if curationOffer == .visible && banner.isEmpty && !library.tracks.isEmpty {
+            drawCurationOffer(c)
+        }
+        if section == recommendationsSection || section == 5 || section == 6 {
+            personalHeader(c)
+            if !banner.isEmpty { notice(c, 83) }
+            return
         }
         if section == luckySection {
             luckyHeader(c)
@@ -142,6 +181,20 @@ extension Player {
         if !banner.isEmpty { notice(c, 83) }
         if treeW > 0 { box(R(x: left + treeW - 14, y: 112, width: 1, height: h - 201), 0, edge) }
     }
+    private func drawCurationOffer(_ c: Surface) {
+        let title = L("curation.imported"), action = L("curation.organize")
+        let textWidth = width(title, 12) + 3
+        let actionWidth = width(action, 12, .semibold) + 6
+        let w = 14 + textWidth + 8 + actionWidth + 31
+        let rect = R(x: left + (c.bounds.width - left - w) / 2, y: 83, width: w, height: 26)
+        box(rect, 13, soft)
+        label(title, R(x: rect.minX + 14, y: rect.minY, width: textWidth, height: 26), 12, ink)
+        let link = R(x: rect.minX + 22 + textWidth, y: rect.minY, width: actionWidth, height: 26)
+        label(action, link, 12, linkBlue, .semibold, .center)
+        c.tap(link, action) { self.showCuration() }
+        c.button("xmark", R(x: rect.maxX - 28, y: rect.minY + 1, width: 24, height: 24), 10, pale,
+                 L("action.close")) { self.dismissCurationOffer() }
+    }
     func notice(_ c: Surface, _ y: CGFloat) {
         let start: CGFloat = full ? 0 : left
         let w = min(c.bounds.width - start - 35, width(banner, 12) + 38)
@@ -150,16 +203,19 @@ extension Player {
         label(banner, r.insetBy(dx: 10, dy: 0), 12, full ? .white : ink, .regular, .center)
         c.tap(r, banner) {
             self.banner = ""
+            self.presentCurationOffer()
             self.redraw()
         }
     }
-    // Keep the first playlist row visible in a minimum-height window.
-    private var groupGap: CGFloat { min(20, max(6, floor((rail.bounds.height - 391) / 2))) }
-    private var myMusicTop: CGFloat { 21 + 7 * 32 + groupGap }
-    private var myCategoriesTop: CGFloat { myMusicTop + 21 + 2 * 32 + groupGap }
+    // Compact the scrollable rows before pushing playlists below the fold.
+    var sideStep: CGFloat { min(32, max(26, floor((rail.bounds.height - 88) / 10))) }
+    private var groupGap: CGFloat { min(19, max(5, floor((rail.bounds.height - 10 * sideStep - 70) / 3))) }
+    private var libraryTop: CGFloat { sideStep + groupGap }
+    private var myMusicTop: CGFloat { libraryTop + 21 + 6 * sideStep + groupGap }
+    private var myCategoriesTop: CGFloat { myMusicTop + 21 + 2 * sideStep + groupGap }
     var playlistsTop: CGFloat {
         let count = prefs.browsing.saved.count
-        return myCategoriesTop + (count == 0 ? 0 : 39 + CGFloat(count) * 32)
+        return myCategoriesTop + (count == 0 ? 0 : 21 + groupGap + CGFloat(count) * sideStep)
     }
 
     func paintSide(_ c: Surface) {
@@ -170,12 +226,13 @@ extension Player {
         func caption(_ s: String, _ y: CGFloat) {
             label(s, R(x: 8, y: y, width: 138, height: 21), 11, sidebarHeading, .medium)
         }
-        caption(L("sidebar.library"), 0)
+        caption(L("sidebar.library"), libraryTop)
+        c.button("plus", R(x: rowWidth - 34, y: libraryTop - 3, width: 31, height: 26), 12, pale, L("menu.addMusic")) { self.addFiles() }
         caption(L("browse.myMusic"), myMusicTop)
         caption(L("browse.playlists"), playlistsTop)
         c.button("plus", R(x: rowWidth - 34, y: playlistsTop - 4, width: 31, height: 28), 12, pale, L("sidebar.addPlaylist")) { self.newPlaylistMenu() }
         func entry(_ n: Int, _ y: CGFloat, _ name: String, _ sym: String, _ menu: (() -> Void)? = nil) {
-            let r = R(x: 2, y: y, width: rowWidth, height: 32)
+            let r = R(x: 2, y: y, width: rowWidth, height: sideStep)
             guard r.intersects(c.visibleRect) else { return }
             let current = section == n && (n != categorySection || shelfRequest.category?.kind != .custom)
             if current {
@@ -183,53 +240,53 @@ extension Player {
             } else if c.hover == c.hits.count {
                 box(r, 8, ink.withAlphaComponent(0.042))
             }
-            let ir = R(x: 18, y: y + 6, width: 24, height: 20)
+            let ir = R(x: 18, y: r.midY - 10, width: 24, height: 20)
             if n >= playlistStart, let first = prefs.lists[n - playlistStart].ids.first, let t = catalog.byID[first] {
                 cover(t, ir.insetBy(dx: 2, dy: 0), 4)
             } else {
                 icon(sym, ir, 16, tint, .regular)
             }
-            let activeDraw = n == luckySection && lucky.original != nil
+            let activeDraw = n == luckySection && lucky.original != nil && lucky.recommendations == nil
             let available = rowWidth - (activeDraw ? 74 : 53)
-            label(name, R(x: 47, y: y, width: available, height: 32), 13, fg, current ? .medium : .regular)
+            label(name, R(x: 47, y: y, width: available, height: sideStep), 13, fg, current ? .medium : .regular)
             c.tap(r, name, menu: menu) {
                 if n == luckySection { self.showLucky() } else { self.navigate(n) }
             }
             if activeDraw {
-                icon(playing ? "waveform" : "pause.fill", R(x: rowWidth - 27, y: y, width: 20, height: 32), 11, tint)
+                icon(playing ? "waveform" : "pause.fill", R(x: rowWidth - 27, y: y, width: 20, height: sideStep), 11, tint)
             }
         }
         for (row, i) in [0, 1, 2, categorySection, 3, 4].enumerated() {
-            entry(i, 21 + CGFloat(row) * 32, views[i], symbols[i])
+            entry(i, libraryTop + 21 + CGFloat(row) * sideStep, views[i], symbols[i])
         }
-        entry(luckySection, 213, views[luckySection], symbols[luckySection]) { self.luckyMenu().show() }
-        for i in 5..<7 { entry(i, myMusicTop + 21 + CGFloat(i - 5) * 32, views[i], symbols[i]) }
+        entry(luckySection, 0, views[luckySection], symbols[luckySection]) { self.luckyMenu().show() }
+        for i in 5..<7 { entry(i, myMusicTop + 21 + CGFloat(i - 5) * sideStep, views[i], symbols[i]) }
         let saved = prefs.browsing.saved
         if !saved.isEmpty {
             caption(L("category.mine"), myCategoriesTop)
             c.button("plus", R(x: rowWidth - 34, y: myCategoriesTop - 4, width: 31, height: 28), 12, pale, L("category.create")) { self.editCategory() }
-            for i in rows(c, myCategoriesTop + 21, 32, saved.count) {
+            for i in rows(c, myCategoriesTop + 21, sideStep, saved.count) {
                 let item = saved[i], scope = CategoryScope.custom(item)
-                let y = myCategoriesTop + 21 + CGFloat(i) * 32
-                let r = R(x: 2, y: y, width: rowWidth, height: 32)
+                let y = myCategoriesTop + 21 + CGFloat(i) * sideStep
+                let r = R(x: 2, y: y, width: rowWidth, height: sideStep)
                 let current = section == categorySection && shelfRequest.category == scope
                 if current { box(r, 8, active ? selectionFill : soft) }
                 else if c.hover == c.hits.count { box(r, 8, ink.withAlphaComponent(0.042)) }
-                icon(item.folders.isEmpty ? "tag" : "folder.badge.plus", R(x: 18, y: y + 6, width: 24, height: 20), 15, tint)
-                label(item.name, R(x: 47, y: y, width: rowWidth - 52, height: 32), 13, fg, current ? .medium : .regular)
+                icon(item.folders.isEmpty ? "tag" : "folder.badge.plus", R(x: 18, y: r.midY - 10, width: 24, height: 20), 15, tint)
+                label(item.name, R(x: 47, y: y, width: rowWidth - 52, height: sideStep), 13, fg, current ? .medium : .regular)
                 c.tap(r, item.name, menu: { self.categoryMenu(scope).show() }) {
                     self.navigate(categorySection, category: scope)
                 }
             }
         }
         for (i, p) in prefs.lists.enumerated() {
-            entry(playlistStart + i, playlistsTop + 21 + CGFloat(i) * 32, p.name, p.rule == nil ? "music.note.list" : "sparkles", { self.editList(i) })
+            entry(playlistStart + i, playlistsTop + 21 + CGFloat(i) * sideStep, p.name, p.rule == nil ? "music.note.list" : "sparkles", { self.editList(i) })
         }
         if prefs.lists.isEmpty {
-            let a = R(x: 2, y: playlistsTop + 21, width: rowWidth, height: 32)
+            let a = R(x: 2, y: playlistsTop + 21, width: rowWidth, height: sideStep)
             if c.hover == c.hits.count { box(a, 8, soft) }
             icon("music.note.list", R(x: 18, y: a.minY + 6, width: 24, height: 20), 16, tint, .regular)
-            label(L("browse.newPlaylist"), R(x: 47, y: a.minY, width: rowWidth - 52, height: 32), 13, fg)
+            label(L("browse.newPlaylist"), R(x: 47, y: a.minY, width: rowWidth - 52, height: sideStep), 13, fg)
             c.tap(a, L("sidebar.addPlaylist")) { self.newPlaylistMenu() }
         }
     }
@@ -265,6 +322,7 @@ extension Player {
         c.tap(a, L("browse.addLocalDemoTracksWithoutStarting")) { self.demo() }
     }
     func paintPage(_ c: Surface) {
+        if section == recommendationsSection { recommendationPage(c); return }
         if section == luckySection { luckyPage(c); return }
         if welcome {
             welcomePage(c)

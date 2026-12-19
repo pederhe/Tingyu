@@ -10,13 +10,24 @@ Unzip the universal download and drag `PhonoCove.app` to Applications. Finder ca
 
 Quit the player before updating. Choose **Replace** when prompted and keep only one copy in Applications. Your library, listening history and preferences stay in place.
 
-You can restore `.phonocovebackup` files and backups from earlier versions. To resume MCP sharing, copy a new configuration from PhonoCove so the client uses the current executable and session.
+You can restore `.phonocovebackup` files and backups from earlier versions.
 
 For a source install, [`./build.sh install`](Development.md#build) updates the app in place.
 
+## Settings
+
+Click **Settings** at the bottom of the sidebar, choose **PhonoCove → Settings…**, or press **⌘,**. The window reopens on the last pane you visited.
+
+- **General** changes the appearance and language.
+- **Audio Output** selects a device and shows its signal path. Changing the device or output mode pauses playback.
+- **Playback** adjusts ReplayGain and buffering for the next playback. You can also enable Bit-Perfect PCM for the current session.
+- **Library & NAS** manages music sources, scheduled scans, SMB reconnects and idle analysis. Open Curation Center under **Library maintenance**.
+- **For You** manages the AI service, automatic updates and listening preferences. Open **For You** below the sidebar search field to browse and play picks.
+- **Data & Privacy** manages the listening journal, library backups and restores. Enable MCP, choose local permissions and copy the client configuration here.
+
 ## Choose a language
 
-Choose **PhonoCove → Language → System Default**, **English** or **简体中文**, then quit and reopen the app. If you’re starting in Chinese, the menu is **留声湾 → 语言**. The first preferred language determines the interface. Unsupported languages use English. Changing the interface keeps your playlists, listening history, file paths and metadata intact.
+Choose **Settings → General → Language → System Default**, **English** or **简体中文**, then quit and reopen the app. If you’re starting in Chinese, choose **设置 → 通用 → 语言**. The first preferred language determines the interface. Unsupported languages use English. Changing the interface keeps your playlists, listening history, file paths and metadata intact.
 
 ## Try the player
 
@@ -42,19 +53,29 @@ In a category or folder, click the dice beside Play All to draw from the current
 
 ## Curation Center
 
-Open **Library → Curation Center** to check edition and track metadata and preview local title cleanup. Optionally grant temporary MCP access to read data or propose edits. See [Curation Center and tools](Curation.md).
+Click **Organize Library** after your first music import to check edition and track metadata and preview title cleanup. To return later, open **Settings → Library & NAS → Library maintenance** or choose **Library → Curation Center** from the menu bar. Click the count next to **Settings** in the sidebar to review pending suggestions. In its window, choose **Library Tools** for health checks, duplicates, relinking, audio analysis and local edits. Optionally grant MCP access to read data or propose edits. See [Curation Center and tools](Curation.md).
 
 ## Listening Journal and For You
 
-Under **Library → Listening Journal**, optionally enable detailed history. The summary covers the last 1,024 ended plays. Clearing the journal leaves favorites, recent items and standard counts intact.
+Open **For You** in the sidebar for local or cached picks. During a NAS scan, you can browse indexed music while progress appears beside the page title. Opening this page leaves your queue intact and makes no AI requests. Click a cover to start there, or choose **Play All** to hear the picks in order. Playback stays on this page and stops after the last pick. You can restore your previous queue here. The random listening modes keep your last selection. In **Favorites**, use **Favorite Albums** and **Rated Songs** to browse your collection.
 
-In **Library → For You**, select an installed official CLI and sign in using that tool. The selection alone sends nothing. Choose **Preview and generate** on the unfiltered album wall for full albums or from another page to sample individual tracks across the library. Check the request and usage settings before sending. A background task can be cancelled and will never start playback. Play the cached results when ready. Switch picks or restore your queue without calling AI. Edit your own preferences separately from inferred suggestions.
+To record detailed history, turn on the listening journal in **Settings → Data & Privacy**. **Recently Played → Listening summary** covers the last 1,024 ended plays. Clearing the journal leaves favorites, recent items and standard counts intact.
 
-**Personal stations** stores up to eight requests and their latest selections. Play a saved station offline or ask for similar artists or genres locally. Refreshing a station requires confirmation. Automatic updates are separately opt-in for Codex and agy, at most once in 24 hours while viewing an unfiltered album wall. Claude Code is manual only.
+Sign in with an installed official CLI and select it in **For You → Recommendation Settings**. Selecting a service sends nothing. Choose **Preview and generate** in For You to sample full albums. The menu bar command also samples full albums from unfiltered Albums and Recently Added views. Elsewhere it samples individual tracks. Check the request and usage settings before sending. A background task can be cancelled and will never start playback. Play the cached results when ready. Switch picks or restore your queue without calling AI. Edit your own preferences separately from inferred suggestions.
+
+**Personal stations** stores up to eight requests and their latest selections. Click a station card to review the picks and their descriptions. Use the card’s button to play, pause or resume. The active station is highlighted. Click its name in the playback bar to return to the station from another page. You can also ask for similar artists or genres locally. Refreshing a station requires confirmation. Automatic updates are separately opt-in for Codex and agy, at most once in 24 hours while viewing an unfiltered album wall. Claude Code is manual only.
 
 **Clear recommendations and stations** also removes saved notes and inferred preferences and stops automatic updates. Turning the provider off keeps cached selections available. Clearing saved data preserves current playback.
 
-**Share read-only via MCP** copies a session-specific server configuration. Use its command, arguments and environment only with a trusted local client. A search inspects up to 1,024 tracks and returns up to 20 matches. Use nextOffset to continue, even after an empty page. The client can also see existing audio measurements and inferred artist and genre preferences. Stop sharing or quit PhonoCove to revoke access. Read the [privacy notes](../PRIVACY.md) before enabling either integration.
+## Set up local MCP access
+
+Open **Settings → Data & Privacy** or **For You → MCP sharing**. Turn on **Enable MCP** and select permissions. Apps running under your Mac account share these permissions. Leaving all three unchecked blocks access.
+
+- **Read music library** allows searches, existing audio measurements and inferred artist and genre preferences. Each search inspects up to 1,024 tracks and returns up to 20 matches. Follow `nextOffset` even if a page is empty.
+- **Read track metadata and curation rules** allows queries about editions, tags, metadata issues and curation instructions.
+- **Submit curation suggestions** allows validation and submission for your review. Select metadata access as well to let clients find target IDs and read pending suggestions.
+
+Choose **Copy MCP Config** and paste the command and arguments into your local client once. MCP requires no password. Quitting ends the session. Reopening PhonoCove restores sharing automatically. Switching MCP off keeps your choices. Resuming or changing permissions requires no client changes. Curation requires an open Curation Center and a completed library check. See the [privacy notes](../PRIVACY.md).
 
 ## Browse categories and folders
 
@@ -75,7 +96,7 @@ PhonoCove scans the selected folders and keeps an index on this Mac. If a share 
 
 ## USB audio and DSD
 
-Open **PhonoCove → Audio Output** with **⌘,**. Select your output or keep System Default. Enabling DoP turns on exclusive output. DoP selects its carrier rate automatically. The sample rate matching switch applies to PCM.
+Click the speaker in the playback bar or choose **Settings → Audio Output**. Select your output or keep System Default. Enabling DoP turns on exclusive output. DoP selects its carrier rate automatically. The sample rate matching switch applies to PCM.
 
 The **Bit-Perfect** row describes the signal path on your Mac. PhonoCove cannot compare the samples received by the DAC bit for bit.
 

@@ -101,23 +101,27 @@ final class ReviewTable: NSObject, NSTableViewDataSource, NSTableViewDelegate {
 }
 
 extension Player {
+    func reviewLocalChanges() {
+        review(L("libraryTools.localEdits"), catalog.byID.entries.filter { prefs.shelf.edits[$0.id] != nil })
+    }
+
+    func ratedSongs() {
+        review(L("libraryTools.ratedSongsLabel"), catalog.byID.entries.filter { prefs.shelf.ratings[$0.id] != nil })
+    }
+
     func libraryTools() -> NSMenu {
         let menu = NSMenu()
         menu.option(L("curation.title")) { self.showCuration() }
         menu.option(L("libraryTools.favoriteAlbums")) { self.favoriteRecords() }
-        menu.option(L("libraryTools.ratedSongs")) { self.review(L("libraryTools.ratedSongsLabel"), self.catalog.byID.entries.filter { self.prefs.shelf.ratings[$0.id] != nil }) }
+        menu.option(L("libraryTools.ratedSongs")) { self.ratedSongs() }
         menu.sep()
         menu.option(L("libraryTools.relinkMissingTracks")) { self.reviewLinks() }
-        let duplicates = NSMenu()
-        for (i, label) in [L("libraryTools.identicalFilesAndSegments"), L("libraryTools.differentFilesWithIdenticalAudio"), L("libraryTools.editionsWithMatchingTitles")].enumerated() {
-            duplicates.option(label) { self.duplicateReport(i) }
-        }
-        menu.sub(L("libraryTools.duplicatesAndEditions"), duplicates)
+        menu.sub(L("libraryTools.duplicatesAndEditions"), duplicateOptions())
         analysisActions(menu)
         menu.sep()
         menu.option(L("libraryTools.libraryHealth")) { self.healthMenu().show() }
         menu.option(L("libraryTools.locallyEditedSongs")) {
-            self.review(L("libraryTools.localEdits"), self.catalog.byID.entries.filter { self.prefs.shelf.edits[$0.id] != nil })
+            self.reviewLocalChanges()
         }
         menu.option(L("libraryTools.undoLastMetadataEdit")) {
             guard let changes = self.previousEdits else { self.message(L("libraryTools.noEditsToUndo")); return }
@@ -128,6 +132,14 @@ extension Player {
             self.message(L("libraryTools.lastMetadataEditUndone"))
         }
         return menu
+    }
+
+    func duplicateOptions() -> NSMenu {
+        let duplicates = NSMenu()
+        for (i, label) in [L("libraryTools.identicalFilesAndSegments"), L("libraryTools.differentFilesWithIdenticalAudio"), L("libraryTools.editionsWithMatchingTitles")].enumerated() {
+            duplicates.option(label) { self.duplicateReport(i) }
+        }
+        return duplicates
     }
 
     func healthMenu() -> NSMenu {

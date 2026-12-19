@@ -54,8 +54,8 @@ extension Player {
         let queue: CGFloat
         let showDevice: Bool
 
-        init(width: CGFloat, mini: Bool) {
-            showDevice = !mini && width >= 660
+        init(width: CGFloat, mini: Bool, station: Bool) {
+            showDevice = !mini && width >= (station ? 840 : 660)
             first = mini ? 32 : 39
             span = mini ? 136 : 132
             art = first + span + 27
@@ -77,9 +77,9 @@ extension Player {
             let y = round((h - size) / 2) - 27 + size / 2
             timeView.frame = R(x: w - round((w - size * 2) / 3) - size, y: y - 12, width: size, height: 48)
         } else {
-            let strip = StripLayout(width: bar.frame.width, mini: mini)
+            let strip = StripLayout(width: bar.frame.width, mini: mini, station: activeStation != nil)
             timeView.frame = R(
-                x: bar.frame.minX + strip.text, y: bar.frame.midY + (mini ? 8 : 0),
+                x: bar.frame.minX + strip.text, y: bar.frame.midY + (mini ? 8 : 0) + (activeStation == nil ? 0 : 5),
                 width: max(1, strip.divider - strip.text - 12), height: 22)
         }
     }
@@ -101,7 +101,8 @@ extension Player {
     func transport(_ c: Surface) {
         let w = c.bounds.width
         let y = c.bounds.midY + (mini ? 7 : 0)
-        let strip = StripLayout(width: w, mini: mini)
+        let station = activeStation
+        let strip = StripLayout(width: w, mini: mini, station: station != nil)
         if !mini {
             let r = c.bounds.insetBy(dx: 12, dy: 12)
             let radius = r.height / 2
@@ -123,8 +124,20 @@ extension Player {
             let tx = strip.text
             let space = right - tx - 43
             let tw = min(width(title, 13, .semibold) + 3, max(62, space * 0.66))
-            label(title, R(x: tx, y: y - 21, width: tw, height: 22), 13, ink, .semibold)
-            label(t.displayArtist, R(x: tx + tw + 7, y: y - 21, width: space - tw - 7, height: 22), 12, pale)
+            if let station {
+                let source = L("forYou.radio", station.request)
+                let row = R(x: tx, y: y - 26, width: space, height: 16)
+                icon("radio", R(x: tx, y: row.minY, width: 15, height: 16), 10, linkBlue)
+                label(source, R(x: tx + 19, y: row.minY, width: space - 19, height: 16), 11, linkBlue, .semibold)
+                c.tap(row, source) {
+                    if self.mini { self.toggleMini() }
+                    if self.section != recommendationsSection { self.navigate(recommendationsSection) }
+                    self.showStation(station.request)
+                }
+            }
+            let line = station == nil ? y - 21 : y - 13
+            label(title, R(x: tx, y: line, width: tw, height: 22), 13, ink, .semibold)
+            label(t.displayArtist, R(x: tx + tw + 7, y: line, width: space - tw - 7, height: 22), 12, pale)
             let liked = prefs.liked.contains(t.id)
             c.button(
                 liked ? "heart.fill" : "heart", R(x: right - 39, y: y - 24, width: 31, height: 24), 13,
@@ -244,9 +257,10 @@ extension Player {
         c.button("ellipsis", R(x: x + size - 35, y: y + size + 18, width: 34, height: 30), 16, white, L("browse.moreOptions")) {
             self.songMenu(t)
         }
-        icon("waveform", R(x: tx, y: y + 4, width: 23, height: 30), 16, white)
+        let source = activeStation.map { " · " + L("forYou.radio", $0.request) } ?? ""
+        icon(source.isEmpty ? "waveform" : "radio", R(x: tx, y: y + 4, width: 23, height: 30), 16, white)
         label(
-            buffering ? L("output.buffering") : starting ? L("transport.loadingLabel") : playing ? L("menu.nowPlaying") : L("output.paused"),
+            stationStatus + source,
             R(x: tx + 31, y: y + 3, width: size - 145, height: 32), 14, white, .medium)
         label(
             String(format: "%02d   /   %02d", cursor + 1, queue.count),
@@ -279,9 +293,16 @@ extension Player {
         box(R(x: x, y: fy, width: w - 2 * x, height: 1), 0, white.withAlphaComponent(0.20))
         icon(onlineShares == 0 ? "wifi.slash" : "wifi", R(x: x, y: fy + 17, width: 24, height: 33), 14, dim)
         label(library.network.protected.isEmpty ? L("transport.nasNoSources") : "NAS · " + nasStatus, R(x: x + 32, y: fy + 17, width: 220, height: 33), 13, dim)
-        let up = queueNext()
+        var up = queueNext()
+        if up == nil, playing, let plan = lucky.recommendations {
+            let index = lucky.recommendationIndex + 1
+            if plan.choices.indices.contains(index) {
+                up = plan.resolve(index, in: catalog.byID, offline: library.offline, later: music.later,
+                                  lessOften: music.cache.lessOften ?? [])?.first
+            }
+        }
         label(
-            up.map { L("transport.upNext") + $0.title } ?? (lucky.original != nil && lucky.problem == nil
+            up.map { L("transport.upNext") + $0.title } ?? (lucky.original != nil && lucky.recommendations == nil && lucky.problem == nil
                 ? L("transport.upNext") + (luckyMode == .songs ? L("lucky.nextSong") : L("lucky.reroll"))
                 : L("transport.endOfQueue")),
             R(x: w * 0.36, y: fy + 17, width: w * 0.32, height: 33), 14, dim, .medium, .center)

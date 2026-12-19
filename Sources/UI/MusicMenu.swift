@@ -1,27 +1,52 @@
 import AppKit
 
 extension Player {
+    func chooseMusicProvider(_ provider: MusicProvider?) {
+        guard provider != chosenProvider else { return }
+        cancelMusicJob()
+        prefs.musicProvider = provider?.rawValue
+        prefs.updateDaily = false
+        page.needsDisplay = true
+        if let provider {
+            loadMusicCache()
+            message(L("music.chosen", provider.title))
+        }
+        save()
+        settingsWindow?.reload(.recommendations)
+    }
+
+    func setDailyUpdates(_ enabled: Bool) {
+        if enabled {
+            guard let provider = chosenProvider, provider != .claude else { return }
+            let alert = NSAlert()
+            alert.messageText = L("music.daily")
+            alert.informativeText = L("music.disclosure", provider.title)
+            alert.addButton(withTitle: L("action.cancel"))
+            alert.addButton(withTitle: L("music.enable"))
+            guard alert.runModal() == .alertSecondButtonReturn, chosenProvider == provider else { return }
+            prefs.updateDaily = true
+            offerDailyUpdate()
+        } else {
+            prefs.updateDaily = false
+            cancelMusicJob()
+        }
+        save()
+        settingsWindow?.reload(.recommendations)
+    }
+
+    func clearRecommendations() {
+        if confirm(L("music.clear"), L("music.clearDetail"), L("music.clear")) { resetMusicCache() }
+    }
+
     func musicMenu() -> NSMenu {
         let menu = NSMenu()
         let providers = NSMenu()
-        providers.option(L("music.off"), chosenProvider == nil) {
-            self.cancelMusicJob()
-            self.prefs.musicProvider = nil
-            self.prefs.updateDaily = false
-            self.save()
-        }
+        providers.option(L("music.off"), chosenProvider == nil) { self.chooseMusicProvider(nil) }
         for provider in MusicProvider.allCases {
-            providers.option(provider.title, chosenProvider == provider) {
-                self.cancelMusicJob()
-                self.prefs.musicProvider = provider.rawValue
-                self.prefs.updateDaily = false
-                self.loadMusicCache()
-                self.save()
-                self.message(L("music.chosen", provider.title))
-            }
+            providers.option(provider.title, chosenProvider == provider) { self.chooseMusicProvider(provider) }
         }
         menu.sub(L("music.provider", chosenProvider?.title ?? L("music.off")), providers)
-        menu.option(musicBridge == nil ? L("music.share") : L("music.stopSharing")) { self.toggleMusicSharing() }
+        menu.option(L("curation.share")) { self.showSettings(.privacy) }
         if music.loaded {
             menu.option(L("music.local")) { self.playLocalChoices() }
             menu.option(L("music.memory")) { self.editTaste() }
@@ -52,26 +77,13 @@ extension Player {
             }
             if provider != .claude {
                 menu.option(L("music.daily"), prefs.updateDaily == true) {
-                    if self.prefs.updateDaily == true {
-                        self.prefs.updateDaily = false
-                        self.cancelMusicJob()
-                    } else {
-                        let alert = NSAlert()
-                        alert.messageText = L("music.daily")
-                        alert.informativeText = L("music.disclosure", provider.title)
-                        alert.addButton(withTitle: L("action.cancel"))
-                        alert.addButton(withTitle: L("music.enable"))
-                        guard alert.runModal() == .alertSecondButtonReturn else { return }
-                        self.prefs.updateDaily = true
-                        self.offerDailyUpdate()
-                    }
-                    self.save()
+                    self.setDailyUpdates(self.prefs.updateDaily != true)
                 }
             }
         }
         menu.sep()
         if let plan = music.cache.daily, !plan.choices.isEmpty {
-            menu.option(L("music.play", plan.choices.count)) { self.playMusicPlan(plan) }
+            menu.option(L("music.play")) { self.playMusicPlan(plan) }
             for (i, item) in plan.choices.prefix(12).enumerated() {
                 guard let key = item.keys.first, let song = catalog.byID[key] else { continue }
                 let name = item.keys.count == 1 ? song.title : song.album
@@ -85,52 +97,58 @@ extension Player {
         }
         if music.loaded && prefs.musicCacheSaved == true {
             menu.sep()
-            menu.option(L("music.clear")) {
-                if self.confirm(L("music.clear"), L("music.clearDetail"), L("music.clear")) { self.resetMusicCache() }
-            }
+            menu.option(L("music.clear")) { self.clearRecommendations() }
         }
         return menu
+    }
+
+    func newStation() {
+        guard chosenProvider != nil else { showSettings(.recommendations); return }
+        guard music.loaded, music.task == nil else { message(L("music.working")); return }
+        let stations = music.cache.stations ?? []
+        guard stations.count < 8 else { message(L("music.stationLimit")); return }
+        let alert = NSAlert()
+        alert.messageText = L("music.newStation")
+        alert.informativeText = L("music.stationHelp")
+        let input = NSTextField(frame: NSRect(x: 0, y: 0, width: 390, height: 26))
+        input.placeholderString = L("music.stationExample")
+        alert.accessoryView = input
+        alert.addButton(withTitle: L("music.review"))
+        alert.addButton(withTitle: L("action.cancel"))
+        alert.window.initialFirstResponder = input
+        guard alert.runModal() == .alertFirstButtonReturn else { return }
+        let request = String(input.stringValue.trimmingCharacters(in: .whitespacesAndNewlines).prefix(200))
+        if !request.isEmpty { requestMusic(request: request) }
+    }
+
+    func stationActions(_ station: MusicStation) -> NSMenu {
+        let sub = NSMenu()
+        sub.option(L("artistEdit.playAll")) { self.playMusicPlan(station.plan, stationID: station.id) }
+        if !station.artists.isEmpty || !station.genres.isEmpty {
+            sub.option(L("music.moreLocal")) { self.playLocalChoices(station: station) }
+        }
+        sub.option(L("music.refreshStation")) { self.requestMusic(request: station.request) }
+            .isEnabled = chosenProvider != nil && music.task == nil
+        sub.sep()
+        sub.option(L("music.deleteStation")) {
+            guard self.confirm(L("music.deleteStation"), station.request, L("music.deleteStation")) else { return }
+            self.cancelMusicJob()
+            self.music.cache.stations?.removeAll { $0.id == station.id }
+            self.storeMusicCache()
+        }
+        return sub
     }
 
     func stationMenu() -> NSMenu {
         let menu = NSMenu()
-        let stations = music.cache.stations ?? []
-        menu.option(L("music.newStation")) {
-            guard stations.count < 8 else { self.message(L("music.stationLimit")); return }
-            let alert = NSAlert()
-            alert.messageText = L("music.newStation")
-            alert.informativeText = L("music.stationHelp")
-            let input = NSTextField(frame: NSRect(x: 0, y: 0, width: 390, height: 26))
-            input.placeholderString = L("music.stationExample")
-            alert.accessoryView = input
-            alert.addButton(withTitle: L("music.review"))
-            alert.addButton(withTitle: L("action.cancel"))
-            alert.window.initialFirstResponder = input
-            guard alert.runModal() == .alertFirstButtonReturn else { return }
-            let request = String(input.stringValue.trimmingCharacters(in: .whitespacesAndNewlines).prefix(200))
-            if !request.isEmpty { self.requestMusic(request: request) }
-        }.isEnabled = chosenProvider != nil && music.task == nil
-        for station in stations.prefix(8) {
-            let sub = NSMenu()
-            sub.option(L("music.play", station.plan.choices.count)) { self.playMusicPlan(station.plan) }
-            if !station.artists.isEmpty || !station.genres.isEmpty {
-                sub.option(L("music.moreLocal")) { self.playLocalChoices(station: station) }
-            }
-            sub.option(L("music.refreshStation")) { self.requestMusic(request: station.request) }
-                .isEnabled = chosenProvider != nil && music.task == nil
-            sub.sep()
-            sub.option(L("music.deleteStation")) {
-                guard self.confirm(L("music.deleteStation"), station.request, L("music.deleteStation")) else { return }
-                self.cancelMusicJob()
-                self.music.cache.stations?.removeAll { $0.id == station.id }
-                self.storeMusicCache()
-            }
-            menu.sub(String(station.request.prefix(48)), sub)
+        menu.option(L("music.newStation")) { self.newStation() }.isEnabled = chosenProvider != nil && music.task == nil
+        for station in (music.cache.stations ?? []).prefix(8) {
+            menu.sub(String(station.request.prefix(48)), stationActions(station))
         }
         return menu
     }
 
-    func editTaste() {
+    func editTaste(from parent: NSWindow? = nil) {
         let taste = music.cache.taste ?? MusicTaste()
         let alert = NSAlert()
         alert.messageText = L("music.memory")
@@ -146,7 +164,7 @@ extension Player {
         alert.addButton(withTitle: L("action.cancel"))
         alert.addButton(withTitle: L("music.reset"))
         alert.window.initialFirstResponder = note
-        alert.beginSheetModal(for: window) { response in
+        alert.beginSheetModal(for: parent ?? window) { response in
             guard response == .alertFirstButtonReturn || response == .alertThirdButtonReturn else { return }
             self.cancelMusicJob()
             var value = self.music.cache.taste ?? MusicTaste()

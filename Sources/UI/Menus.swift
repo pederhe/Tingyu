@@ -5,7 +5,7 @@ extension Player {
         sourceMenu().show(relativeTo: rect, in: root)
     }
 
-    private func sourceMenu() -> NSMenu {
+    func sourceMenu() -> NSMenu {
         let menu = NSMenu()
         menu.option(L("menu.addMusic")) { self.addFiles() }
         if connecting {
@@ -13,7 +13,7 @@ extension Player {
         } else {
             menu.option(L("menu.addNASFolder")) { self.addNAS() }
         }
-        menu.sub(L("menu.nasAndAutoRefresh"), networkMenu())
+        menu.option(L("menu.nasAndAutoRefresh") + "…") { self.showSettings(.library) }
         menu.option(L("menu.addDemoTracksLabel")) { self.demo() }
 
         if library.scanning || !library.roots.isEmpty {
@@ -29,23 +29,7 @@ extension Player {
             for path in library.roots {
                 let title = (path as NSString).abbreviatingWithTildeInPath
                 let offline = library.offline.contains(path) ? L("menu.offline") : ""
-                let item = removal.option(title + offline) {
-                    guard self.library.roots.contains(path) else { return }
-                    guard
-                        self.confirm(
-                            L("menu.removeMusicSource"),
-                            L("menu.removeSourceWarning", path),
-                            L("menu.removeSource"))
-                    else { return }
-                    if CategoryScope.includes(self.folder, under: path) {
-                        if self.section == 4 { self.openFolder("") } else { self.folder = "" }
-                    }
-                    if self.section == categorySection, let scope = self.shelfRequest.category,
-                       scope.kind == .folder && CategoryScope.includes(scope.value, under: path) {
-                        self.navigate(categorySection)
-                    }
-                    self.library.remove(path)
-                }
+                let item = removal.option(title + offline) { self.removeSource(path) }
                 item.toolTip = path
             }
             menu.sub(L("menu.removeMusicSourceLabel"), removal)
@@ -60,32 +44,22 @@ extension Player {
         return menu
     }
 
-    func settingsMenu() -> NSMenu {
-        let menu = NSMenu()
-        menu.sub(L("menu.advancedAudioLabel"), audioMenu())
-        menu.option(L("menu.audioOutput")) { self.outputs() }
-        menu.sub(L("browse.libraryAndSources"), sourceMenu())
-        menu.sub(L("menu.libraryToolsLabel"), libraryTools())
-        menu.option(L("curation.title")) { self.showCuration() }
-        menu.sub(L("listens.title"), listeningMenu())
-        menu.sub(L("music.title"), musicMenu())
-        menu.sub(L("menu.nasAndAutoRefresh"), networkMenu())
-        menu.sep()
-        menu.option(L("menu.newSmartPlaylist")) { self.smartEditor() }
-        menu.option(L("menu.backUpLibrary")) { self.exportLibraryBackup() }
-        menu.option(L("menu.restoreLibrary")) { self.restoreLibraryBackup() }
-        menu.sep()
-        let appearance = NSMenu()
-        for (index, name) in [L("menu.system"), L("menu.light"), L("menu.dark")].enumerated() {
-            appearance.option(name, prefs.style == index) {
-                self.prefs.style = index
-                self.applyAppearance()
-                self.save()
-            }
+    func removeSource(_ path: String) {
+        guard library.roots.contains(path) else { return }
+        guard
+            confirm(
+                L("menu.removeMusicSource"),
+                L("menu.removeSourceWarning", path),
+                L("menu.removeSource"))
+        else { return }
+        if CategoryScope.includes(folder, under: path) {
+            if section == 4 { openFolder("") } else { folder = "" }
         }
-        menu.sub(L("menu.appearance"), appearance)
-        menu.option(mini ? L("menu.exitMiniPlayer") : L("menu.switchToMiniPlayer")) { self.toggleMini() }
-        return menu
+        if section == categorySection, let scope = shelfRequest.category,
+           scope.kind == .folder && CategoryScope.includes(scope.value, under: path) {
+            navigate(categorySection)
+        }
+        library.remove(path)
     }
 
     func songMenu(_ t: Track, _ row: Int = -1) {

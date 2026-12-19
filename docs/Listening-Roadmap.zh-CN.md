@@ -28,7 +28,7 @@
 | 日常推荐 | 从已有专辑墙或单曲索引中最多抽查 128 项，保留最多 64 个候选。每个候选最多 80 首，最多接收 12 个选择。CLI 输入 64 KiB、输出 256 KiB、调用时间 90 秒。 | [选曲](../Sources/Playback/Recommendations.swift) · [CLI](../Sources/Playback/RecommendationCLI.swift) |
 | 音乐偏好 | 使用最近 128 次收听摘要与最多 300 首最近播放记录，通过录音 UUID 关联。保留最多 4 个实际候选对应的艺人和流派规则。播放错误不会被当成主动跳过。 | [偏好与解析](../Sources/Playback/RecommendationPlan.swift) |
 | 私人电台 | 最多 8 个电台，后续播放读取本机缓存。缓存独立于 Settings.json，总计不超过 1 MiB。切歌时按 ID 解析当前候选，跳过已移除、离线和暂时屏蔽的音乐。 | [菜单](../Sources/UI/MusicMenu.swift) · [临时队列](../Sources/Playback/Lucky.swift) |
-| MCP | 仅主动授权后注册本地进程间通信。一次查询最多检查 1,024 首、返回 20 首。仅提供元数据、已有音频测量和推断的艺人及流派。退出后重新授权。 | [stdio](../Sources/App/MusicBridge.swift) · [查询](../Sources/Library/MusicQueries.swift) |
+| MCP | 当前 macOS 账户下的客户端共用一条本机命令。总开关控制 MCP，可分别勾选读取曲库、读取曲目资料和整理规则、提交整理建议。音乐搜索单次最多检查 1,024 首、返回 20 首。切换权限和重启后可复用配置。 | [stdio](../Sources/App/MusicBridge.swift) · [查询](../Sources/Library/MusicQueries.swift) |
 | 整理中心 | 打开后在后台核对版本指纹，跳过未变版本的诊断。提案仅留在内存，最多 500 条，每批请求上限 25 项、8 KiB。人工确认时整批复核，只触发一次索引更新。 | [检查](../Sources/Library/CurationAudit.swift) · [会话](../Sources/Library/Curation.swift) · [权限](../Sources/App/MetadataProtocol.swift) |
 
 自动更新仅支持 Codex 与 agy，Claude Code 每次手动预览。三款工具均使用官方客户端，留声湾不读取其登录凭据。3.1.0 的 CLI 回归使用模拟程序，未验证真实订阅的登录状态、计费来源和服务端结果。请在启用前核对所用客户端的账号和授权设置。参考 [Codex 非交互调用](https://developers.openai.com/codex/noninteractive/)、[Antigravity 流式输入](https://antigravity.google/docs/cli/headless/)、[Antigravity 权限](https://antigravity.google/docs/permissions/)、[Claude Code 集成条款](https://code.claude.com/docs/en/legal-and-compliance)。MCP 测试同时覆盖 [initialize](https://modelcontextprotocol.io/specification/2025-11-25/basic/lifecycle) 与 [server/discover](https://modelcontextprotocol.io/specification/2026-07-28/server/discover)。

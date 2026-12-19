@@ -4,7 +4,7 @@
 
 ## How language selection works
 
-The Language menu uses the app’s own macOS language preference. Changes take effect at the next launch. [AppLanguage](../Sources/App/Localization.swift) resolves the first preference, including region variants of Simplified Chinese. English is the development language and the fallback for unsupported preferences and missing translated strings.
+The Language picker in General settings uses the app’s own macOS language preference. Changes take effect at the next launch. [AppLanguage](../Sources/App/Localization.swift) resolves the first preference, including region variants of Simplified Chinese. English is the development language and the fallback for unsupported preferences and missing translated strings.
 
 ## Update a message
 
@@ -19,4 +19,4 @@ Use `PhonoCove.app` in build commands for every language. Keep the default bundl
 
 ## Add a locale
 
-Create a new `.lproj` directory in Resources with both string tables. Register the language in Info.plist, AppLanguage, the Language menu and the build script. Extend the resolution and formatting tests and include the tables in the public manifest. Verify fallback from a language outside the supported set.
+Create a new `.lproj` directory in Resources with both string tables. Register the language in Info.plist, AppLanguage, the Language picker in General settings and the build script. Extend the resolution and formatting tests and include the tables in the public manifest. Verify fallback from a language outside the supported set.

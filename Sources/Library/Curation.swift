@@ -5,14 +5,58 @@ extension CurationReceipt {
 }
 
 extension Player {
-    func showCuration() {
+    static let curationOfferKey = "PhonoCoveDidOfferCuration"
+
+    func importMusic(_ sources: [URL]) {
+        let demo = demoRoot.path + "/"
+        let first = !UserDefaults.standard.bool(forKey: Self.curationOfferKey) &&
+            library.indexedTracks.allSatisfy { $0.path.hasPrefix(demo) }
+        library.add(sources) { [weak self] in
+            guard first, let self, self.library.tracks.contains(where: { !$0.path.hasPrefix(demo) }) else { return }
+            UserDefaults.standard.set(true, forKey: Self.curationOfferKey)
+            guard self.curationWindow == nil else { return }
+            self.curationOffer = .waiting
+            self.presentCurationOffer()
+        }
+    }
+
+    // When a folder was added from Settings, wait until the player is in front.
+    func presentCurationOffer() {
+        guard curationOffer == .waiting, !mini, !full, banner.isEmpty, !window.isMiniaturized,
+              window.isKeyWindow || !window.isVisible else { return }
+        guard !library.tracks.isEmpty else { curationOffer = nil; return }
+        curationOffer = .visible
+        root.needsDisplay = true
+        DispatchQueue.main.asyncAfter(deadline: .now() + 15) { [weak self] in
+            self?.dismissCurationOffer()
+        }
+    }
+
+    func dismissCurationOffer() {
+        curationOffer = nil
+        root.needsDisplay = true
+    }
+
+    func showCuration(review: Bool = false) {
+        curationOffer = nil
         if curationWindow == nil {
             let session = CurationSession(self)
             curator = session
             curationWindow = CurationWindow(session)
             session.refresh()
         }
-        curationWindow?.window.makeKeyAndOrderFront(nil)
+        if review {
+            curationWindow?.showChanges()
+            curationWindow?.render()
+        }
+        root.needsDisplay = true
+        #if DEBUG
+        if ProcessInfo.processInfo.environment["PHONOCOVE_TEST"] != nil { return }
+        #endif
+        if let window = curationWindow?.window {
+            if window.isMiniaturized { window.deminiaturize(nil) }
+            window.makeKeyAndOrderFront(nil)
+        }
     }
 }
 
@@ -22,12 +66,11 @@ final class CurationSession {
     weak var owner: Player?
     private let worker = DispatchQueue(label: "phonocove.curation", qos: .utility)
     private var generation = 0
-    private var grant: UUID?
-    private(set) var bridge: MusicBridge?
-    private(set) var proposals = false
     private(set) var audit: CurationAudit?
     private var cachedMemo: [String: AuditMemo]?
-    private(set) var pending = [CurationSuggestion]()
+    private(set) var pending = [CurationSuggestion]() {
+        didSet { owner?.root.needsDisplay = true }
+    }
     private(set) var busy = false
     private(set) var committing = false
     var status = ""
@@ -35,7 +78,8 @@ final class CurationSession {
     init(_ player: Player) { owner = player }
 
     func update() {
-        if owner?.curator === self { owner?.curationWindow?.render() }
+        guard owner?.curator === self else { return }
+        owner?.curationWindow?.render()
     }
     func current(_ player: Player, _ audit: CurationAudit) -> Bool {
         !player.library.scanning && player.revision == audit.index.revision &&
@@ -47,8 +91,11 @@ final class CurationSession {
         return CurationContext(audit: audit, state: state, edits: owner.prefs.shelf.edits, pending: pending)
     }
     func libraryChanged() {
-        guard !busy, let owner, audit.map({ !current(owner, $0) }) ?? true else { return }
-        refresh()
+        guard !busy, let owner else { return }
+        if let audit, current(owner, audit) {
+            if status == L("curation.wait") { status = "" }
+            owner.curationWindow?.updateScanStatus()
+        } else { refresh() }
     }
 
     func refresh() {
@@ -98,8 +145,15 @@ final class CurationSession {
 
     func saveRules(_ rules: CurationRules) {
         guard !busy, let owner, rules != state else { return }
-        status = bridge == nil ? "" : L("music.revoked")
-        stopSharing()
+        // A changed instruction may expose new information. Suspend access
+        // before saving it, without invalidating the client's configuration.
+        var next = owner.mcp.selection
+        if next.enabled && next.permissions.curation {
+            next.permissions.metadata = false
+            next.permissions.proposals = false
+            guard owner.saveSharing(next) else { status = L("sharing.saveError"); update(); return }
+            status = L("sharing.rulesPaused")
+        } else { status = "" }
         owner.prefs.curationRules = rules
         owner.save()
         refresh()
@@ -197,26 +251,17 @@ final class CurationSession {
         libraryChanged()
     }
 
-    func stopSharing() {
-        grant = nil
-        bridge?.stop()
-        bridge = nil
-        proposals = false
-    }
-
-    @discardableResult func share(proposals: Bool) -> MusicBridge? {
-        stopSharing()
-        guard context() != nil else { return nil }
-        let nonce = UUID()
-        guard let channel = MusicBridge({ [weak self] data in
-            let current = DispatchQueue.main.sync { () -> (CurationContext, Int)? in
-                guard let self, self.grant == nonce, let view = self.context() else { return nil }
-                return (view, self.generation)
-            }
-            guard let (view, generation) = current else { return nil }
-            return view.respond(data, proposals: proposals) { changes in
+    // Take the snapshot on the main thread. Validate on the bridge queue and
+    // recheck the window, permissions and audit before accepting suggestions.
+    func response(for request: MusicRPC.Request) -> (() -> Data?)? {
+        guard let owner, let view = context() else { return nil }
+        let permissions = owner.mcp.selection.permissions
+        let revision = owner.mcp.revision, generation = self.generation
+        return { [weak self] in
+            view.respond(request, permissions: permissions) { changes in
                 DispatchQueue.main.sync {
-                    guard let self, self.grant == nonce, self.generation == generation, self.proposals,
+                    guard let self, let owner = self.owner, owner.curator === self, owner.musicBridge != nil,
+                          owner.mcp.revision == revision, self.generation == generation,
                           self.context()?.audit.token == view.audit.token else { return false }
                     self.pending.append(contentsOf: changes)
                     self.generation += 1
@@ -224,28 +269,7 @@ final class CurationSession {
                     return true
                 }
             }
-        }) else { return nil }
-        bridge = channel
-        self.proposals = proposals
-        grant = nonce
-        return channel
-    }
-
-    func copyConfig(proposals: Bool) {
-        guard let path = Bundle.main.executableURL?.path, let bridge = share(proposals: proposals) else {
-            status = L("music.bridgeError"); update(); return
         }
-        let env = [MusicBridge.variable: bridge.session.uuidString,
-                   MetadataProtocol.modeKey: proposals ? MetadataProtocol.proposalMode : MetadataProtocol.readMode]
-        let config: MusicRPC.Object = ["command": path, "args": ["--music-mcp"], "env": env]
-        let root = ["mcpServers": ["phonocove-curation": config]]
-        if let data = try? JSONSerialization.data(withJSONObject: root, options: [.prettyPrinted, .withoutEscapingSlashes]),
-           let text = String(data: data, encoding: .utf8) {
-            NSPasteboard.general.clearContents()
-            NSPasteboard.general.setString(text, forType: .string)
-            status = L("curation.copied")
-        }
-        update()
     }
 }
 

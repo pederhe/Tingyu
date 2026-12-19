@@ -62,25 +62,20 @@ struct Catalog {
     var categories = [CategoryCard]()
     var categoryIndex: CategoryIndex?
     var folderTree: FolderTree?
+    var picks: MusicPlan?
+    var hasDailyPicks = false
 }
-let views = [L("library.recentlyAdded"), L("library.albums"), L("library.artists"), L("library.songs"), L("library.folders"), L("player.favorites"), L("player.recentlyPlayed"), L("player.playQueue"), L("category.title"), L("lucky.title")]
+let views = [L("library.recentlyAdded"), L("library.albums"), L("library.artists"), L("library.songs"), L("library.folders"), L("player.favorites"), L("player.recentlyPlayed"), L("player.playQueue"), L("category.title"), L("lucky.title"), L("music.title")]
 let categorySection = 8
 let luckySection = 9
+let recommendationsSection = 10
 let playlistStart = views.count
 let symbols = [
-    "clock", "square.stack", "music.mic", "music.note", "folder", "heart", "clock.arrow.circlepath", "list.bullet", "square.grid.2x2", "dice",
+    "clock", "square.stack", "music.mic", "music.note", "folder", "heart", "clock.arrow.circlepath", "list.bullet", "square.grid.2x2", "dice", "sparkles",
 ]
 let sorts = [L("library.recentlyAdded"), L("player.byName"), L("player.byArtist"), L("player.byYear")]
 func leaf(_ s: String) -> String { (s as NSString).lastPathComponent }
 func parent(_ s: String) -> String { (s as NSString).deletingLastPathComponent }
-// Older libraries contain absolute paths and CUE identifiers. Reuse them
-// in place, even when a user alternates between old and new releases.
-func playerDirectory(in parent: URL, current: String, legacy: String) -> URL {
-    let target = parent.appendingPathComponent(current, isDirectory: true)
-    let old = parent.appendingPathComponent(legacy, isDirectory: true)
-    if FileManager.default.fileExists(atPath: target.path) { return target }
-    return FileManager.default.fileExists(atPath: old.path) ? old : target
-}
 let homeDir: URL = {
     let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
     #if DEBUG
@@ -91,15 +86,15 @@ let homeDir: URL = {
         // library, network reconnect policy, output UID or listening history.
         return base.appendingPathComponent(Bundle.main.bundleIdentifier ?? "app.tingyu.privateplayer.debug")
     #else
-        return playerDirectory(in: base, current: "留声湾", legacy: "听屿")
+        return base.appendingPathComponent("留声湾", isDirectory: true)
     #endif
 }()
-private let demoDirectory = playerDirectory(in: homeDir, current: "留声湾试听", legacy: "听屿试听")
+private let demoDirectory = homeDir.appendingPathComponent("留声湾试听", isDirectory: true)
 
 extension Track {
     // Only the bundled samples have a translated credit. Preserve metadata, IDs and search aliases.
     func displayCredit(_ value: String) -> String {
-        if (value == "听屿试听" || value == "留声湾试听"), path.hasPrefix(demoDirectory.path + "/") {
+        if value == "留声湾试听", path.hasPrefix(demoDirectory.path + "/") {
             return L("library.demoArtist")
         }
         return artistDisplayName(value)
@@ -111,6 +106,7 @@ extension Track {
 
 final class Player: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSearchFieldDelegate {
     var window: NSWindow!
+    var settingsWindow: SettingsWindow?
     var outputPopover: NSPopover?
     var volumePopover: NSPopover?
     let root = Surface(), page = Surface(), bar = Surface(), side = Surface(), folders = Surface(), timeView = Surface()
@@ -136,17 +132,33 @@ final class Player: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSearchF
     var lucky = LuckySession()
     var listeningRun: ListeningRun?
     var journal: ListeningJournal?
-    var music = MusicSession()
+    var pickPage = 0
+    var stationRequest: String?
+    var music = MusicSession() {
+        didSet {
+            guard section == recommendationsSection else { return }
+            if music.task !== oldValue.task || music.loading != oldValue.loading { page.needsDisplay = true }
+        }
+    }
+    let mcp = MCPAccess(directory: homeDir)
     var musicBridge: MusicBridge?
     var curator: CurationSession?
     var curationWindow: CurationWindow?
+    enum CurationOffer { case waiting, visible }
+    var curationOffer: CurationOffer?
     #if DEBUG
         var simulatePlayback = false
     #endif
     var position = 0.0, actualRate = 0.0, starting = false, buffering = false, realHog = false
     var playing = false { didSet { analysis?.pause(playing) } }
-    var strictDevice: String?, lastAudioError: String?, diagnostics: DiagnosticPanel?
-    var analysis: AnalysisJob?, analysisErrors = [String]()
+    var strictDevice: String? {
+        didSet { if oldValue != strictDevice { settingsWindow?.reload(.playback) } }
+    }
+    var lastAudioError: String?, diagnostics: DiagnosticPanel?
+    var analysis: AnalysisJob? {
+        didSet { curationWindow?.updateAnalysisControl() }
+    }
+    var analysisErrors = [String]()
     var compareSongs = [Track]()
     var savedComparison: (queue: [Track], cursor: Int, position: Double, order: [Int]?, visited: [Int]?)?
     var matchGains = [String: Float]()
@@ -235,6 +247,7 @@ final class Player: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSearchF
         save()
     }
     func message(_ text: String, seconds: Double = 4) {
+        settingsWindow?.showMessage(text)
         banner = text
         bannerSerial += 1
         let n = bannerSerial
@@ -242,12 +255,16 @@ final class Player: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSearchF
         bar.needsDisplay = true
         DispatchQueue.main.asyncAfter(deadline: .now() + seconds) { [weak self] in
             guard let self, n == self.bannerSerial else { return }
+            self.settingsWindow?.showMessage("")
             self.banner = ""
+            self.presentCurationOffer()
             self.root.needsDisplay = true
             self.bar.needsDisplay = true
         }
     }
     func rescan() {
+        settingsWindow?.sourcesChanged()
+        if library.scanning { curationWindow?.updateScanStatus() }
         if library.scanning && library.tracks.count == oldCount {
             root.needsDisplay = true
             return
@@ -264,6 +281,8 @@ final class Player: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSearchF
             let fresh = library.tracks
             if !pendingRestore, queue.isEmpty, !fresh.isEmpty, old.count == fresh.count,
                 old.withUnsafeBufferPointer({ a in fresh.withUnsafeBufferPointer { b in a.baseAddress == b.baseAddress } }) {
+                curator?.libraryChanged()
+                if section == recommendationsSection { recompute() }
                 redraw()
                 return
             }
@@ -281,6 +300,7 @@ final class Player: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSearchF
         let focus = artistID, tab = artistTab, newest = newestFirst
         let previousDirectory = catalog.directory
         let state = prefs
+        let cache = music.cache, later = music.later, offline = library.offline
         let shelf = shelfRequest
         let folded = collapsed
         let play = queue
@@ -295,6 +315,10 @@ final class Player: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSearchF
         // Never reuse row offsets across replacement TrackLookup snapshots.
         let categoryIndex = needsIndex ? nil : catalog.categoryIndex
         let folderTree = needsIndex ? nil : catalog.folderTree
+        let reuseAlbums = mode == recommendationsSection && !needsIndex &&
+            catalog.completeAlbumRules == (state.organization ?? AlbumRules())
+        let wall = reuseAlbums ? catalog.albums : []
+        let previousPicks = index && !catalog.hasDailyPicks ? catalog.picks : nil
         let ready = !library.scanning
         filterJob?.cancel()
         let job = DispatchWorkItem { [weak self] in
@@ -306,6 +330,13 @@ final class Player: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSearchF
             if mode == 6 { list = state.history.compactMap { result.byID[$0] } }
             if mode == 7 { list = play }
             if mode == luckySection { list = [] }
+            if mode == recommendationsSection {
+                // A NAS walk may take minutes. The snapshot already used by Albums
+                // is sufficient for browsing, even while a new scan is in progress.
+                result.prepareRecommendations(state, wall: wall, cache: cache, later: later,
+                                              offline: offline, previous: previousPicks)
+                list = []
+            }
             if mode >= playlistStart && state.lists.indices.contains(mode - playlistStart) {
                 let playlist = state.lists[mode - playlistStart]
                 list = playlist.rule?.select(result.byID, liked: state.liked, state: state)
@@ -482,6 +513,10 @@ final class Player: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSearchF
             return
         }
         section = n
+        stationRequest = nil
+        pickPage = 0
+        catalog.picks = nil
+        catalog.hasDailyPicks = false
         artistID = nil
         restorePeopleScroll = false
         catalog.profile = nil
@@ -499,7 +534,7 @@ final class Player: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSearchF
         full = false
         followQueue = n == 7
         catalog.display = []
-        catalog.albums = []
+        if n != recommendationsSection { catalog.albums = [] }
         window.makeFirstResponder(nil)
         // The unfiltered overview is already in the immutable category
         // index. Reuse its card array directly, avoiding an empty layout

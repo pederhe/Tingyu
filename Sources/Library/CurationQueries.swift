@@ -1,22 +1,20 @@
 import Foundation
 
 extension CurationContext {
-    // Callers pass the capability fixed at creation of the IPC port. The
-    // client-side schema and environment are never used to grant access.
-    func respond(_ data: Data, proposals: Bool, enqueue: ([CurationSuggestion]) -> Bool) -> Data? {
-        guard data.count <= 8192, let body = (try? JSONSerialization.jsonObject(with: data)) as? Object,
-              let name = body["name"] as? String, let args = body["arguments"] as? Object else { return nil }
+    func respond(_ request: MusicRPC.Request, permissions: MCPPermissions, enqueue: ([CurationSuggestion]) -> Bool) -> Data? {
+        let name = request.name, args = request.arguments
         var result: Object
         do {
+            guard permissions.allows(name) else { throw CurationFailure("scope_denied") }
             if MetadataProtocol.reads.contains(name) {
                 result = try read(name, args)
-            } else if proposals && name == "get_change_set" {
+            } else if name == "get_change_set" {
                 result = try page(args, count: pending.count) { i in
                     let item = pending[i]
                     return ["target": item.target, "field": item.field,
                             "value": MusicCandidate.label(item.value, size: 400), "local": item.local]
                 }
-            } else if proposals && (name == "validate_changes" || MetadataProtocol.submission.contains(name)) {
+            } else if name == "validate_changes" || MetadataProtocol.submission.contains(name) {
                 let changes = try validate(name, args)
                 let submit = name != "validate_changes"
                 if submit && !enqueue(changes) { throw CurationFailure("refresh_required") }

@@ -1,8 +1,10 @@
-# Curation Center in PhonoCove 3.1.0
+# Curation Center in PhonoCove 3.2.0
 
 [简体中文](Curation.zh-CN.md) · [Getting started](Getting-Started.md) · [Privacy](../PRIVACY.md)
 
-Open **Library → Curation Center**. You can start locally without an AI account. PhonoCove checks each edition in your library index and keeps the original year separate from the edition year. Audio files, embedded tags and folders remain intact.
+In **Settings → Library & NAS**, find **Library maintenance** and click **Open** beside **Curation Center**. You can also choose **Library → Curation Center** from the menu bar. You can start locally without an AI account. PhonoCove checks each edition in your library index and keeps the original year separate from the edition year. Audio files, embedded tags and folders remain intact.
+
+Click **Organize Library** after your first music import to open Curation Center. A count beside **Settings** in the sidebar takes you straight to pending suggestions. It disappears once you finish reviewing them.
 
 ## Review one record
 
@@ -10,11 +12,17 @@ Open **Library → Curation Center**. You can start locally without an AI accoun
 2. Choose **Suggest title cleanup**. With no selection, this uses the current list. For example, `Coast [Remastered] [FLAC]` becomes `Coast [Remastered]`. If track titles for the album still disagree after cleanup, PhonoCove skips that edition. The review list holds up to 500 suggestions.
 3. In **Review**, compare the current and proposed values, affected tracks and reason. Check source links and edition evidence supplied by the client. Choose **Apply selected** or **Review local suggestions** and confirm the batch.
 4. **Reject and lock** protects a field on one edition or track. Open **Curation rules** to clear individual locks or protect fields across the library. Existing corrections and manual groups are protected by default. The artist spelling, year preference and extra instruction guide your AI client.
-5. **Undo last batch** works across launches. Only the most recent batch is available. Conflicting later changes to the affected corrections or grouping rules cancel the entire undo. Closing the window discards pending suggestions and revokes this session.
+5. **Undo last batch** works across launches. Only the most recent batch is available. Conflicting later changes to the affected corrections or grouping rules cancel the entire undo. Closing the window discards pending suggestions and pauses curation access. Review any changes you want to keep first.
 
 ## Work with an AI client
 
-Choose **Share via MCP** and copy a read-only or proposal configuration. In a trusted local MCP client, use the command, arguments and environment from the configuration for a stdio server. Keep PhonoCove and the Curation Center open. The clipboard contains the executable location and a temporary access credential. Keep them private. Stopping sharing, changing rules, closing the window or quitting invalidates the configuration. Copy a new one to start again. The independent music queries in **For You** cannot submit proposals.
+Choose **MCP Settings** in Curation Center or open **Settings → Data & Privacy**. Turn on **Enable MCP**. Changes apply immediately to all local clients using the shared configuration.
+
+- Select **Read track metadata and curation rules** for inspection. Add **Submit curation suggestions** to allow proposals. Submission alone requires known target IDs and does not allow metadata or pending suggestion queries.
+- **Read music library** independently controls music search, audio measurements and inferred preferences.
+- Choose **Copy MCP Config** once. Enter the `command` and `args` from the `phonocove` entry in your local stdio client. The command stays the same across restarts, pauses and permission changes.
+- Keep Curation Center open and wait for the library check to finish. Changing rules or locking fields during sharing clears the two curation permissions. Select them again to resume. Music search is unaffected.
+- Switch MCP off to pause all access and keep your choices. Deselect a permission to revoke it for every client under your Mac account.
 
 Try this request in the client.
 
@@ -24,13 +32,15 @@ Allowing external references in **Curation rules** enables local comparisons wit
 
 ## MCP tools
 
-| Scope | Tools | Purpose |
+| Permission | Tools | Purpose |
 | --- | --- | --- |
-| Both | `get_library_summary`, `get_metadata_rules` | Get counts, allowed fields, locks and preferences |
-| Both | `list_albums`, `find_metadata_issues` | List one row per edition with optional `query`, `changedOnly` and `offset` |
-| Both | `get_album_details`, `get_album_tracks`, `get_album_editions` | Read tags, mixed and protected fields, ordered tracks, durations and related editions |
-| Both | `find_similar_artists`, `match_release` | Search names and aliases. Compare a candidate release, including durations within two seconds |
-| Proposals | `validate_changes`, `propose_metadata_changes`, `get_change_set` | Check, queue or list pending suggestions. One conflict rejects a batch of 1–25 items |
+| Library | `search_library`, `get_audio_features`, `get_music_profile` | Search tracks and read existing measurements and inferred preferences |
+| Metadata | `get_library_summary`, `get_metadata_rules` | Get counts, allowed fields, locks and preferences |
+| Metadata | `list_albums`, `find_metadata_issues` | List one row per edition with optional `query`, `changedOnly` and `offset` |
+| Metadata | `get_album_details`, `get_album_tracks`, `get_album_editions` | Read tags, mixed and protected fields, ordered tracks, durations and related editions |
+| Metadata | `find_similar_artists`, `match_release` | Search names and aliases. Compare a candidate release, including durations within two seconds |
+| Proposals | `validate_changes`, `propose_metadata_changes` | Check or queue suggestions. One conflict rejects a batch of 1–25 items |
+| Metadata and proposals | `get_change_set` | List pending suggestions |
 | Proposals | `propose_artist_merge`, `propose_album_group`, `propose_disc_merge` | Suggest a pair with a reason. Use `keep` for the retained artist, preferred edition or first disc and `other` for the second entry |
 
 Pass the same arguments to `validate_changes` and then `propose_metadata_changes`. Replace the sample ID. Use track IDs for title, track artist, disc and track number, and edition IDs for other fields. Supply numeric values as decimal strings.

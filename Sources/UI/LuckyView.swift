@@ -35,14 +35,15 @@ extension Player {
     }
 
     var luckyExit: String {
-        lucky.original?.ids.isEmpty == false ? L("lucky.restore") : L("lucky.end")
+        if lucky.original?.ids.isEmpty == false { return L("lucky.restore") }
+        return lucky.recommendations == nil ? L("lucky.end") : L("forYou.stop")
     }
 
     func luckyMenu(scope: LuckyScope? = nil) -> NSMenu {
         let menu = NSMenu()
         for mode in LuckyMode.allCases {
             let item = menu.option(mode.label, mode == luckyMode) {
-                if scope != nil || self.lucky.original == nil {
+                if scope != nil || self.lucky.original == nil || self.lucky.recommendations != nil {
                     self.startLucky(mode, scope: scope)
                 } else {
                     self.showLucky()
@@ -91,7 +92,7 @@ extension Player {
         let step = (strip.width - 8) / CGFloat(modes.count)
         for (i, mode) in modes.enumerated() {
             let r = R(x: strip.minX + 4 + CGFloat(i) * step, y: y + 4, width: step, height: 32)
-            let selected = mode == luckyMode && lucky.recommendations == nil
+            let selected = mode == luckyMode
             if selected { box(r, 16, dark ? rgb(0x505055) : .white, shadow: 3) }
             else if c.hover == c.hits.count { box(r, 16, soft) }
             let text = mode.label, size = width(text, 13, .medium)
@@ -100,7 +101,7 @@ extension Player {
             label(text, R(x: x + 25, y: r.minY, width: size + 2, height: r.height), 13, selected ? linkBlue : ink, .medium)
             c.tap(r, mode.hint) { self.rollLucky(mode) }
         }
-        let hint = lucky.recommendations?.choices[lucky.recommendationIndex].reason ?? luckyMode.hint
+        let hint = luckyMode.hint
         label(hint, R(x: 10, y: y + 47, width: c.bounds.width - 20, height: 24), 12.5, pale, .regular, .center)
     }
 
@@ -148,7 +149,7 @@ extension Player {
         let gap: CGFloat = compact ? 13 : 21
         var y = center - floor((titleHeight + gap * 3 + 145) / 2)
         icon("sparkles", R(x: x, y: y, width: 19, height: 22), 14, linkBlue)
-        let heading = lucky.recommendations == nil ? L("lucky.todayPick") : L("music.title")
+        let heading = L("lucky.todayPick")
         label(heading, R(x: x + 24, y: y, width: space - 24, height: 22), 13, linkBlue, .semibold)
         y += 19 + gap
         let titleRect = R(x: x, y: y, width: space, height: titleHeight)

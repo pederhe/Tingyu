@@ -1,24 +1,37 @@
 import Foundation
 
-// These tools are advertised only by an explicitly granted curation session.
-// The app also checks the scope at the IPC endpoint. A client can't obtain
-// write access by changing its environment or constructing its own tool list.
+// A single set of local permissions controls both discovery and execution.
+// A client can submit suggestions for known IDs without reading the library.
+struct MCPPermissions: Codable, Equatable {
+    var music = false
+    var metadata = false
+    var proposals = false
+    var curation: Bool { metadata || proposals }
+
+    func allows(_ tool: String) -> Bool {
+        if MusicRPC.musicNames.contains(tool) { return music }
+        if MetadataProtocol.reads.contains(tool) { return metadata }
+        if tool == "get_change_set" { return metadata && proposals }
+        return proposals && (tool == "validate_changes" || MetadataProtocol.submission.contains(tool))
+    }
+
+    var tools: [MusicRPC.Object] {
+        MusicRPC.catalog.filter { ($0["name"] as? String).map(allows) ?? false }
+    }
+}
+
 enum MetadataProtocol {
     typealias Object = [String: Any]
-    static let modeKey = "PHONOCOVE_MCP_MODE"
-    static let readMode = "metadata"
-    static let proposalMode = "proposals"
     static let fields = ["album", "albumartist", "year", "edition", "genre", "country", "language",
                          "label", "catalognumber", "media", "master", "recording", "composer", "lyricist",
                          "arranger", "producer", "title", "artist", "disc", "number"]
     static let trackOnly: Set<String> = ["title", "artist", "disc", "number"]
     static let relations = ["propose_artist_merge", "propose_album_group", "propose_disc_merge"]
     static let submission: Set<String> = Set(relations + ["propose_metadata_changes"])
-    static let review: Set<String> = ["validate_changes", "get_change_set"]
     static let reads: Set<String> = ["get_library_summary", "find_metadata_issues", "list_albums", "get_album_details",
         "get_album_tracks", "get_album_editions", "find_similar_artists", "get_metadata_rules", "match_release"]
 
-    static func tools(proposals: Bool) -> [Object] {
+    static func tools() -> [Object] {
         func text(_ limit: Int) -> Object { ["type": "string", "minLength": 1, "maxLength": limit] }
         func schema(_ properties: Object, _ required: [String]) -> Object {
             ["type": "object", "properties": properties, "required": required, "additionalProperties": false]
@@ -45,7 +58,6 @@ enum MetadataProtocol {
                   "seconds": ["type":"array", "minItems":1, "maxItems":256, "items":["type":"integer", "minimum":0]]],
                  ["id", "album", "artist", "seconds"])
         ]
-        guard proposals else { return result }
         let source: Object = ["source": text(512), "reason": text(320)]
         let item = schema(source.merging(["target": text(60), "field": ["type":"string", "enum":fields],
                                          "value":text(400)], uniquingKeysWith: { a,_ in a }), ["target","field","value","reason"])

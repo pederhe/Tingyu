@@ -14,7 +14,9 @@
 
 **macOS 14 及以上** · **Apple 芯片与 Intel** · [免费开源（MIT）](LICENSE)
 
-![正在播放内置试听曲](docs/images/now-playing.png)
+![留声湾「为你推荐」首页，展示 AI 选曲、推荐理由和私人电台](docs/images/for-you.png)
+
+*「为你推荐」使用内置试听曲展示 AI 推荐示例。*
 
 [使用指南](docs/Getting-Started.zh-CN.md) · [更新记录](CHANGELOG.md) · [开发指南](docs/Development.zh-CN.md) · [隐私说明](PRIVACY.md) · [贡献指南](CONTRIBUTING.md)
 
@@ -22,11 +24,11 @@
 
 > 今晚想听钢琴三重奏。从最近没听过的唱片里挑几张，优先选我喜欢的艺人。
 
-在「曲库 → 为你推荐」选择已登录的官方 CLI，预览后生成推荐，或把一句话保存为私人电台。切换 AI 工具时，本机偏好和电台仍然保留。[推荐与电台使用指南](docs/Getting-Started.zh-CN.md#收听记录与为你推荐)
+点边栏「为你推荐」，可直接播放本地精选。要用 AI 选曲，在「推荐设置」选择已登录的官方 CLI，预览后生成推荐，或把一句话保存为私人电台。切换 AI 工具时，本机偏好和电台仍然保留。[推荐与电台使用指南](docs/Getting-Started.zh-CN.md#收听记录与为你推荐)
 
 > 找出专辑名中夹有音质标记的唱片，保留版本信息，把修改前后的差异列给我看。
 
-在「曲库 → 整理中心」检查资料，按需开放临时 MCP 会话。只读查询和整理建议分开授权。留声湾的 MCP 工具无法直接应用修改或写入 NAS。[整理中心与 MCP 工具](docs/Curation.zh-CN.md)
+在「设置 → 数据与隐私」启用 MCP，勾选读取曲库、读取曲目资料和整理规则、提交整理建议中的任意组合。当前 Mac 账户下的应用共用一套权限。在「设置 → 曲库与 NAS」打开整理中心审核建议，MCP 无法直接应用修改或写入 NAS。[整理中心与 MCP 工具](docs/Curation.zh-CN.md)
 
 [已发布的 macOS 版本](https://github.com/pederhe/phonocove/releases/latest) · [更新记录](CHANGELOG.md) · [性能实测](docs/Listening-Roadmap.zh-CN.md)
 
@@ -34,7 +36,7 @@
 
 ## 界面语言
 
-留声湾支持简体中文和英文。首次启动跟随系统的首选语言，未支持的语言默认显示英文。在「留声湾 → 语言」选择「跟随系统」、English 或简体中文，重新打开应用即可切换。切换语言不会改动曲库、原始标签或播放记录。
+留声湾支持简体中文和英文。首次启动跟随系统的首选语言，未支持的语言默认显示英文。在「设置 → 通用 → 语言」选择「跟随系统」、English 或简体中文，重新打开应用即可切换。切换语言不会改动曲库、原始标签或播放记录。
 
 ## 可以做什么
 
@@ -56,7 +58,7 @@
 
 打开 [Releases](https://github.com/pederhe/phonocove/releases)，下载文件名以 `-macOS-universal.zip` 结尾的通用包。解压后把应用拖入「应用程序」。Apple 芯片与 Intel Mac 使用同一份安装包。每个版本都附有 SHA-256 校验文件、留声湾源码和对应的 FFmpeg 源码。
 
-使用 AI 推荐和 MCP 需要 3.1.0 或更高版本。也可以[从 `main` 分支源码运行](#从源码运行)。
+使用「为你推荐」首页和 MCP 分项授权需要 3.2.0 或更高版本。也可以[从 `main` 分支源码运行](#从源码运行)。
 
 应用使用本地临时签名，未经 Apple 公证，首次打开时 macOS 可能显示验证提示。
 

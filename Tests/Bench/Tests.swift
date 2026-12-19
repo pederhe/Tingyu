@@ -5,9 +5,9 @@
     extension Player {
         private func checkSidebarMenus() {
             let screen = R(x: -1440, y: -150, width: 1440, height: 850)
-            let nas = networkMenu()
+            let nas = sourceMenu()
             nas.insertItem(withTitle: "example.local/music · 已连接", action: nil, keyEquivalent: "", at: 1)
-            for menu in [nas, settingsMenu()] {
+            for menu in [nas, libraryTools()] {
                 menu.update()
                 let size = menu.size
                 precondition(size.width > 0 && size.height > 100)
@@ -25,6 +25,147 @@
                 precondition(shifted.y <= screen.maxY && shifted.y - tall.height >= screen.minY)
                 print("Menu placement passed", menu.items[0].title, size)
             }
+        }
+
+        private func checkSettings(_ snap: (String, NSView?) -> Void) {
+            let defaults = UserDefaults.standard
+            let key = "PhonoCoveSettingsPane"
+            let old = defaults.string(forKey: key)
+            defaults.removeObject(forKey: key)
+            defer { defaults.set(old, forKey: key) }
+            prefs.style = 1
+            applyAppearance()
+            snap("before-settings", nil)
+            root.hits.first { $0.tip == L("browse.settings") }!.click()
+            let settings = settingsWindow!
+            let content = settings.window.contentView!
+            let tabs = content.subviews.compactMap { $0 as? NSButton }
+            let scroll = content.subviews.compactMap { $0 as? NSScrollView }.first!
+            let shortcut = NSApp.mainMenu!.items.first!.submenu!.items.first { $0.keyEquivalent == "," } as! MenuAction
+            precondition(shortcut.keyEquivalentModifierMask == .command && settings.pane == .general)
+            shortcut.activate()
+            precondition(settingsWindow === settings && tabs.count == SettingsPane.allCases.count)
+            func controls<T: NSControl>(_ type: T.Type) -> [T] {
+                scroll.documentView!.subviews.compactMap { $0 as? T }
+            }
+            func select(_ page: SettingsPane) {
+                tabs.first { $0.title == page.title }!.performClick(nil)
+                precondition(settings.pane == page && tabs.filter { $0.state == .on }.map(\.title) == [page.title])
+                precondition((settings.output != nil) == (page == .output))
+            }
+            func change(_ picker: NSPopUpButton, _ index: Int) {
+                picker.selectItem(at: index)
+                precondition(picker.sendAction(picker.action, to: picker.target))
+            }
+            let device = OutputDevice(uid: "test.dac", name: "USB DAC · Long device name for display testing",
+                                      rates: [44100, 176400], rate: 44100, dopFormats: [.dsd64])
+            for page in SettingsPane.allCases {
+                select(page)
+                settings.output?.loadTestDevice(device)
+                snap("settings-" + page.rawValue, content)
+                let doc = scroll.documentView!
+                for view in doc.subviews {
+                    precondition(view.frame.minX >= 0 && view.frame.maxX <= doc.bounds.maxX + 1)
+                    precondition(view.frame.minY >= doc.bounds.minY && view.frame.maxY <= doc.bounds.maxY + 1)
+                }
+            }
+            select(.output)
+            settings.output?.loadTestDevice(device)
+            let dop = controls(NSButton.self).first { $0.title.contains("DoP") }!
+            precondition(!dop.isEnabled)
+            let devicePicker = controls(NSPopUpButton.self).first!
+            change(devicePicker, 2)
+            precondition(prefs.uid == device.uid && dop.isEnabled)
+            let exclusive = controls(NSButton.self).first { $0.title == L("output.exclusiveOutput") }!
+            exclusive.performClick(nil)
+            precondition(prefs.exclusive && !prefs.dop)
+            change(devicePicker, 0)
+            precondition(!dop.isEnabled && prefs.uid.isEmpty)
+            select(.general)
+            let styles = controls(NSButton.self).filter { !($0 is NSPopUpButton) }
+            precondition(styles.count == 3)
+            styles.first { $0.title == L("menu.dark") }!.performClick(nil)
+            snap("settings-general-dark", content)
+            precondition(prefs.style == 2)
+            precondition(styles.filter { $0.state == .on }.map(\.title) == [L("menu.dark")])
+            select(.library)
+            precondition(curationOffer == nil && curationWindow == nil)
+            let openCenter = controls(NSButton.self).first { $0.title == L("action.open") }!
+            precondition(openCenter.accessibilityLabel() == L("sharing.openCuration") && openCenter.isEnabled)
+            openCenter.performClick(nil)
+            precondition(curationWindow != nil && musicBridge == nil)
+            curationWindow?.window.close()
+            let scan = controls(NSPopUpButton.self).first!
+            change(scan, 2)
+            precondition(library.network.minutes == 60)
+            precondition(!controls(NSSwitch.self).first!.isEnabled)
+            snap("settings-library-dark", content)
+            select(.recommendations)
+            change(controls(NSPopUpButton.self).first!, MusicProvider.allCases.count)
+            precondition(chosenProvider == .claude && prefs.updateDaily == false && music.task == nil)
+            select(.privacy)
+            select(.recommendations)
+            precondition(!controls(NSSwitch.self).first!.isEnabled)
+            change(controls(NSPopUpButton.self).first!, 0)
+            precondition(chosenProvider == nil)
+            select(.privacy)
+            let sharing = controls(NSSwitch.self).first { $0.accessibilityLabel() == L("sharing.enabled") }!
+            precondition(sharing.isEnabled && sharing.state == .off && controls(NSPopUpButton.self).isEmpty)
+            let permissionTitles = [L("sharing.music"), L("sharing.metadata"), L("sharing.proposals")]
+            let boxes = controls(NSButton.self).filter { permissionTitles.contains($0.title) }
+            precondition(boxes.map(\.title) == permissionTitles && boxes.allSatisfy { $0.isEnabled && $0.state == .off })
+            precondition(!controls(NSButton.self).contains { $0.title == L("sharing.reset") || $0.title == L("sharing.copy") })
+            // Editing while off is inert. Each checkbox changes only its own grant.
+            boxes[2].performClick(nil)
+            precondition(mcp.selection.permissions == MCPPermissions(proposals: true) && musicBridge == nil && MusicBridge.current(in: homeDir) == nil)
+            func switchMCP(_ enabled: Bool) {
+                sharing.state = enabled ? .on : .off
+                precondition(sharing.sendAction(sharing.action, to: sharing.target))
+                precondition(mcp.selection.enabled == enabled)
+            }
+            switchMCP(true)
+            let sharedKey = musicBridge!.session
+            boxes[1].performClick(nil)
+            boxes[0].performClick(nil)
+            let all = MCPPermissions(music: true, metadata: true, proposals: true)
+            precondition(mcp.selection.permissions == all && musicBridge?.session == sharedKey)
+            switchMCP(false)
+            restoreSharing()
+            precondition(!mcp.selection.enabled && mcp.selection.permissions == all && musicBridge == nil)
+            switchMCP(true)
+            let resumed = musicBridge!.session
+            precondition(mcp.selection.permissions == all && resumed != sharedKey)
+            select(.general)
+            select(.privacy)
+            snap("settings-permissions", content)
+            precondition(controls(NSButton.self).filter { $0.state == .on }.map(\.title) == permissionTitles)
+            controls(NSButton.self).first { $0.title == L("sharing.openCuration") }!.performClick(nil)
+            precondition(curationWindow != nil && musicBridge?.session == resumed)
+            curationWindow?.window.close()
+            precondition(saveSharing(.init()))
+            precondition(musicBridge == nil && MusicBridge.current(in: homeDir) == nil)
+            let keep = controls(NSSwitch.self).first { $0.accessibilityLabel() == L("listens.enable") }!
+            keep.state = .on
+            precondition(keep.sendAction(keep.action, to: keep.target) && prefs.keepListens == true)
+            select(.playback)
+            let selectors = controls(NSPopUpButton.self)
+            change(selectors[0], 2)
+            change(selectors[1], 1)
+            select(.privacy)
+            select(.playback)
+            let memory = controls(NSPopUpButton.self).last!
+            precondition(memory.isEnabled)
+            change(memory, 2)
+            save(true)
+            let stored = try! recordStore.read()
+            precondition(stored.style == 2 && stored.keepListens == true && stored.listening?.memory == 512)
+            precondition(stored.listening?.replay == 2 && stored.listening?.preload == 1)
+            settings.window.close()
+            precondition(settingsWindow == nil)
+            shortcut.activate()
+            precondition(settingsWindow !== settings && settingsWindow?.pane == .playback)
+            settingsWindow?.window.close()
+            print("Settings: gear, shortcut, six panes, output safety, preferences and reopening passed")
         }
 
         private func checkVolume(_ snap: (String, NSView?) -> Void) {
@@ -111,16 +252,48 @@
                 print("Verified language", expected)
             }
             checkAlbums()
-            let paths = homeDir.appendingPathComponent("directory-test-" + UUID().uuidString, isDirectory: true)
-            let old = paths.appendingPathComponent("听屿", isDirectory: true)
-            let new = paths.appendingPathComponent("留声湾", isDirectory: true)
-            func chosen() -> URL { playerDirectory(in: paths, current: "留声湾", legacy: "听屿") }
-            precondition(chosen() == new)
-            try! FileManager.default.createDirectory(at: old, withIntermediateDirectories: true)
-            precondition(chosen() == old)
-            try! FileManager.default.createDirectory(at: new, withIntermediateDirectories: true)
-            precondition(chosen() == new)
-            try! FileManager.default.removeItem(at: paths)
+            precondition(demoRoot == homeDir.appendingPathComponent("留声湾试听", isDirectory: true))
+            if env["CHECK_IMPORT_TIP"] != nil {
+                let defaults = UserDefaults.standard, key = Self.curationOfferKey
+                let old = defaults.object(forKey: key)
+                defaults.removeObject(forKey: key)
+                let empty = homeDir.appendingPathComponent("Empty")
+                let music = homeDir.appendingPathComponent("Albums")
+                try! FileManager.default.createDirectory(at: empty, withIntermediateDirectories: true)
+                try! FileManager.default.copyItem(at: Bundle.main.resourceURL!.appendingPathComponent("Demo"), to: music)
+                add([empty])
+                wait({ !self.library.scanning }) {
+                    precondition(self.curationOffer == nil && !defaults.bool(forKey: key))
+                    self.add([music])
+                    wait({ !self.library.scanning && self.catalog.display.count == 3 }) {
+                        precondition(self.curationOffer == .visible && defaults.bool(forKey: key))
+                        snap("navigation-import")
+                        precondition(self.curationWindow == nil && self.musicBridge == nil)
+                        self.root.hits.first { $0.tip == L("curation.organize") }!.click()
+                        precondition(self.curationWindow != nil && self.curationOffer == nil)
+                        self.curationWindow?.window.close()
+                        self.library.remove(music.path)
+                        wait({ !self.library.scanning && self.library.tracks.isEmpty }) {
+                            self.add([music])
+                            wait({ !self.library.scanning && self.library.tracks.count == 3 }) {
+                                precondition(self.curationOffer == nil && self.curationWindow == nil)
+                                defaults.set(old, forKey: key)
+                                print("One-time curation offer: empty folder, first import, open and reimport passed")
+                                NSApp.terminate(nil)
+                            }
+                        }
+                    }
+                }
+                return true
+            }
+            if env["CHECK_SETTINGS"] != nil {
+                demo()
+                wait({ self.catalog.display.count == 3 && !self.library.scanning }) {
+                    self.checkSettings(snap)
+                    NSApp.terminate(nil)
+                }
+                return true
+            }
             if env["CHECK_LUCKY"] != nil {
                 checkLucky(snap)
                 return true

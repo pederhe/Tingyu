@@ -100,25 +100,32 @@ final class AnalysisJob {
 }
 
 extension Player {
-    func analysisActions(_ menu: NSMenu) {
+    func setIdleAnalysis(_ enabled: Bool) {
+        if enabled && !confirm(L("analysis.allowAnalysisWhileIdle"),
+            L("analysis.phonocoveWillReadFullAudioFiles"), L("analysis.enable")) { return }
+        listening.idleAnalysis = enabled
+        if enabled { analyze(library.indexedTracks) } else { analysis?.cancel() }
+        save()
+        settingsWindow?.reload(.library)
+    }
+
+    func toggleAnalysis() {
         if let analysis {
-            menu.option(L("analysis.stop", analysis.progress, playing ? L("analysis.paused") : "")) {
-                analysis.cancel()
-                self.listening.idleAnalysis = false
-            }
-        } else {
-            menu.option(L("analysis.analyzeNewTracksForLoudnessAnd")) {
-                if self.confirm(L("analysis.analyzeTheLocalLibrary"), L("analysis.thisReadsEntireFilesAndMay"), L("analysis.analyze")) {
-                    self.analyze(self.library.indexedTracks)
-                }
-            }
+            analysis.cancel()
+            listening.idleAnalysis = false
+            save()
+            settingsWindow?.reload(.library)
+        } else if confirm(L("analysis.analyzeTheLocalLibrary"), L("analysis.thisReadsEntireFilesAndMay"), L("analysis.analyze")) {
+            analyze(library.indexedTracks)
         }
+    }
+
+    func analysisActions(_ menu: NSMenu) {
+        let title = analysis.map { L("analysis.stop", $0.progress, playing ? L("analysis.paused") : "") }
+            ?? L("analysis.analyzeNewTracksForLoudnessAnd")
+        menu.option(title) { self.toggleAnalysis() }
         menu.option(L("analysis.analyzeNewMusicWhenIdle"), listening.idleAnalysis) {
-            if !self.listening.idleAnalysis && !self.confirm(L("analysis.allowAnalysisWhileIdle"),
-                L("analysis.phonocoveWillReadFullAudioFiles"), L("analysis.enable")) { return }
-            self.listening.idleAnalysis.toggle()
-            if self.listening.idleAnalysis { self.analyze(self.library.indexedTracks) } else { self.analysis?.cancel() }
-            self.save()
+            self.setIdleAnalysis(!self.listening.idleAnalysis)
         }
         if !analysisErrors.isEmpty {
             menu.option(L("analysis.analysisFailed", analysisErrors.count)) {

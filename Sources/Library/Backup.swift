@@ -551,7 +551,9 @@ extension Player {
             var booklet = snapshot
             let picture = Booklet.store(Bundle.main.url(forResource: "Amber", withExtension: "jpg")!)!
             booklet.collection?.booklets["album"] = [picture]
-            try LibraryBackup.write(booklet, to: oldURL)
+            // Export uses the current suffix. A pre-rename v3 backup has the legacy suffix.
+            try LibraryBackup.write(booklet, to: rich)
+            try FileManager.default.moveItem(at: rich, to: oldURL)
             let (withBook, stagedFiles) = try LibraryBackup(oldURL).stage()
             let page = withBook.collection!.booklets["album"]![0]
             precondition(page != picture && stagedFiles.count == 3 && FileManager.default.fileExists(atPath: Booklet.url(page)!.path))

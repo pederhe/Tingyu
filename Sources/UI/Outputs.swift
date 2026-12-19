@@ -67,10 +67,11 @@ private final class OutputToggle: NSButton {
     }
 }
 
-private final class OutputPanel: NSViewController, NSMenuDelegate {
+final class OutputPanel: NSViewController, NSMenuDelegate {
     private weak var player: Player?
     private let preview: LiveAudio?
-    private let surface = Surface(frame: R(x: 0, y: 0, width: 420, height: 532))
+    private let surface: Surface
+    private let embedded: Bool
     private let picker = NSPopUpButton(frame: R(x: 130, y: 54, width: 272, height: 28), pullsDown: false)
     private let exclusive = OutputToggle(), match = OutputToggle(), dop = OutputToggle()
     private var timer: Timer?
@@ -78,7 +79,10 @@ private final class OutputPanel: NSViewController, NSMenuDelegate {
     private var devices = [OutputDevice]()
     private var defaultID = ""
 
-    init(player: Player, preview: LiveAudio? = nil) {
+    init(player: Player, preview: LiveAudio? = nil, settingsWidth: CGFloat? = nil) {
+        embedded = settingsWidth != nil
+        // In Settings the window supplies the heading and close control.
+        surface = Surface(frame: R(x: 0, y: 0, width: settingsWidth ?? 420, height: embedded ? 490 : 532))
         self.player = player
         self.preview = preview
         super.init(nibName: nil, bundle: nil)
@@ -99,15 +103,20 @@ private final class OutputPanel: NSViewController, NSMenuDelegate {
     override func loadView() {
         view = surface
         surface.paint = { [weak self] view in self?.draw(view) }
-        let close = NSButton(
-            image: NSImage(systemSymbolName: "xmark", accessibilityDescription: L("action.close"))!,
-            target: self, action: #selector(dismissPanel))
-        close.frame = R(x: surface.bounds.width - 43, y: 11, width: 25, height: 25)
-        close.contentTintColor = .secondaryLabelColor
-        close.isBordered = false
-        close.toolTip = L("action.close")
-        close.keyEquivalent = "\u{1b}"
-        surface.addSubview(close)
+        if embedded {
+            surface.bounds.origin.y = 43
+            picker.frame.size.width = surface.bounds.width - picker.frame.minX - 18
+        } else {
+            let close = NSButton(
+                image: NSImage(systemSymbolName: "xmark", accessibilityDescription: L("action.close"))!,
+                target: self, action: #selector(dismissPanel))
+            close.frame = R(x: surface.bounds.width - 43, y: 11, width: 25, height: 25)
+            close.contentTintColor = .secondaryLabelColor
+            close.isBordered = false
+            close.toolTip = L("action.close")
+            close.keyEquivalent = "\u{1b}"
+            surface.addSubview(close)
+        }
 
         picker.font = .systemFont(ofSize: 13, weight: .medium)
         picker.target = self
@@ -154,16 +163,32 @@ private final class OutputPanel: NSViewController, NSMenuDelegate {
 
     override func viewWillAppear() {
         super.viewWillAppear()
+        if !embedded { startMonitoring() }
+    }
+
+    func startMonitoring() {
+        guard timer == nil else { return }
         refresh()
         timer = Timer.scheduledTimer(withTimeInterval: 1.2, repeats: true) { [weak self] _ in self?.refresh() }
         timer?.tolerance = 0.2
     }
     override func viewWillDisappear() {
-        timer?.invalidate()
-        timer = nil
+        stopMonitoring()
         super.viewWillDisappear()
     }
-    @objc private func dismissPanel() { player?.outputPopover?.performClose(nil) }
+    func stopMonitoring() {
+        timer?.invalidate()
+        timer = nil
+    }
+    @objc private func dismissPanel() {
+        if !embedded { player?.outputPopover?.performClose(nil) }
+    }
+
+    func syncSettings() {
+        guard !tracking, ready, let player else { return }
+        if picker.selectedItem?.representedObject as? String != player.prefs.uid { updatePicker() }
+        updateMode()
+    }
     func menuWillOpen(_ menu: NSMenu) { tracking = true }
     func menuDidClose(_ menu: NSMenu) { tracking = false }
 
@@ -185,7 +210,7 @@ private final class OutputPanel: NSViewController, NSMenuDelegate {
                 self.defaultID = uid
                 self.ready = true
                 if changed { self.updatePicker() }
-                self.updateMode()
+                self.syncSettings()
             }
         }
     }
@@ -259,6 +284,7 @@ private final class OutputPanel: NSViewController, NSMenuDelegate {
         if !player.prefs.dop { player.dopConfirmed = false }
         player.save()
         player.redraw()
+        if !embedded { player.settingsWindow?.output?.syncSettings() }
         updateMode()
     }
     @objc private func selectDevice() {
@@ -348,12 +374,21 @@ private final class OutputPanel: NSViewController, NSMenuDelegate {
         let path = OutputPath(player, live: preview ?? player.engine.live, selected: selected, unavailable: ready && selected == nil,
                               pausedForChange: pausedForChange)
         let w = view.bounds.width
-        (dark ? rgb(0x262629, 0.86) : rgb(0xF9F9FB, 0.80)).setFill()
-        view.bounds.fill()
-        icon("waveform", R(x: 20, y: 11, width: 20, height: 25), 15, accent, .semibold)
-        label(L("output.outputSettings"), R(x: 48, y: 11, width: 122, height: 25), 15, ink, .semibold)
-        label(L("output.perDevice"), R(x: 183, y: 11, width: w - 240, height: 25), 11, pale, .regular, .right)
-        for y: CGFloat in [46, 236, 448] { box(R(x: 20, y: y, width: w - 40, height: 0.7), 0, edge) }
+        if embedded {
+            for (y, height): (CGFloat, CGFloat) in [(45, 187), (241, 289)] {
+                box(R(x: 1, y: y, width: w - 2, height: height), 11, .controlBackgroundColor, edge)
+            }
+            for y: CGFloat in [87, 135, 183, 448] {
+                box(R(x: 20, y: y, width: w - 40, height: 0.5), 0, edge)
+            }
+        } else {
+            (dark ? rgb(0x262629, 0.86) : rgb(0xF9F9FB, 0.80)).setFill()
+            view.bounds.fill()
+            icon("waveform", R(x: 20, y: 11, width: 20, height: 25), 15, accent, .semibold)
+            label(L("output.outputSettings"), R(x: 48, y: 11, width: 122, height: 25), 15, ink, .semibold)
+            label(L("output.perDevice"), R(x: 183, y: 11, width: w - 240, height: 25), 11, pale, .regular, .right)
+            for y: CGFloat in [46, 236, 448] { box(R(x: 20, y: y, width: w - 40, height: 0.7), 0, edge) }
+        }
         label(L("output.outputDevice"), R(x: 21, y: 55, width: 108, height: 26), 13, ink, .medium)
         label(L("output.signalPath"), R(x: 21, y: 244, width: 104, height: 25), 14, ink, .semibold)
         let tint = path.active ? linkBlue : pale

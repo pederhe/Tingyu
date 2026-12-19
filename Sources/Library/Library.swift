@@ -1332,7 +1332,7 @@ final class Library {
         visible()
         changed?()
     }
-    func load() {
+    func load(afterScan: (() -> Void)? = nil) {
         guard !loaded else { return }
         loaded = true
         scheduleTimer()
@@ -1352,9 +1352,9 @@ final class Library {
                 self.changed?()
             }
         }
-        if !roots.isEmpty { refresh() }
+        if !roots.isEmpty { refresh(automatic: false, afterScan: afterScan) }
     }
-    func add(_ urls: [URL]) {
+    func add(_ urls: [URL], afterScan: (() -> Void)? = nil) {
         guard !urls.isEmpty else { return }
         var unique = Set(roots)
         for url in urls where url.isFileURL {
@@ -1363,12 +1363,12 @@ final class Library {
         }
         rememberNetwork(selection: Set(urls.filter(\.isFileURL).map { $0.standardizedFileURL.path }))
         saveOptions()
-        if !loaded { load() } else { refresh() }
+        refresh(automatic: false, afterScan: afterScan)
     }
     func refresh() { refresh(automatic: false) }
-    private func refresh(automatic: Bool) {
+    private func refresh(automatic: Bool, afterScan: (() -> Void)? = nil) {
         if !loaded {
-            load()
+            load(afterScan: afterScan)
             return
         }
         active?.cancel()
@@ -1421,6 +1421,7 @@ final class Library {
                 if rows.isEmpty && !target.isEmpty && issues.isEmpty { issues.append(L("library.noSupportedMusicFilesFound")) }
                 self.status = issues.joined(separator: " · ")
                 self.changed?()
+                if !job.stopped { afterScan?() }
             }
         }
     }

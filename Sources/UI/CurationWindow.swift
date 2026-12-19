@@ -6,9 +6,13 @@ final class CurationWindow: NSObject, NSWindowDelegate {
                           styleMask: [.titled, .closable, .resizable, .miniaturizable], backing: .buffered, defer: false)
     private let summary = NSTextField(labelWithString: "")
     private let note = NSTextField(labelWithString: "")
-    private let tabs = NSSegmentedControl(labels: ["", ""], trackingMode: .selectOne, target: nil, action: nil)
+    private let tabs = NSSegmentedControl(labels: ["", "", L("tools.title")], trackingMode: .selectOne, target: nil, action: nil)
     private let recent = NSButton(checkboxWithTitle: L("curation.changed"), target: nil, action: nil)
     private let scroll = NSScrollView()
+    private let records = NSStackView()
+    private let analysisButton = NSButton()
+    private let tools = NSStackView()
+    private var showingTools: Bool { tabs.selectedSegment == 2 }
     private let details = NSTextView.scrollableTextView()
     private let empty = NSTextField(labelWithString: "")
     private let check = NSButton(), rules = NSButton(), share = NSButton(), undo = NSButton()
@@ -89,17 +93,55 @@ final class CurationWindow: NSObject, NSWindowDelegate {
             line.alignment = .centerY
             return line
         }
+        tools.orientation = .vertical
+        tools.alignment = .leading
+        tools.spacing = 8
+        tools.distribution = .fillEqually
+        tools.translatesAutoresizingMaskIntoConstraints = false
+        func tool(_ title: String, _ description: String, _ action: Selector, button: NSButton = NSButton()) {
+            let line = row([NSTextField(labelWithString: description), NSView(), button])
+            button.title = title
+            button.target = self
+            button.action = action
+            button.bezelStyle = .rounded
+            tools.addArrangedSubview(line)
+            line.widthAnchor.constraint(equalTo: tools.widthAnchor).isActive = true
+        }
+        tool(L("libraryTools.libraryHealth"), L("tools.health"), #selector(health(_:)))
+        tool(L("libraryTools.duplicatesAndEditions"), L("tools.duplicates"), #selector(duplicates(_:)))
+        tool(L("libraryTools.relinkMissingTracks"), L("tools.relink"), #selector(relink))
+        tool("", L("tools.audio"), #selector(toggleAnalysis), button: analysisButton)
+        tool(L("libraryTools.locallyEditedSongs"), L("tools.changes"), #selector(localChanges))
+        updateAnalysisControl()
+        let workspace = NSView()
+        records.addArrangedSubview(scroll)
+        records.addArrangedSubview(details)
+        records.orientation = .vertical
+        records.spacing = 12
+        records.alignment = .leading
+        records.translatesAutoresizingMaskIntoConstraints = false
+        for panel in [records, tools] {
+            workspace.addSubview(panel)
+            NSLayoutConstraint.activate([
+                panel.leadingAnchor.constraint(equalTo: workspace.leadingAnchor),
+                panel.trailingAnchor.constraint(equalTo: workspace.trailingAnchor),
+                panel.topAnchor.constraint(equalTo: workspace.topAnchor),
+                panel.bottomAnchor.constraint(equalTo: workspace.bottomAnchor)
+            ])
+        }
+        scroll.widthAnchor.constraint(equalTo: workspace.widthAnchor).isActive = true
+        details.widthAnchor.constraint(equalTo: workspace.widthAnchor).isActive = true
         let head = row([summary, NSView(), check, rules, share])
         let filters = row([tabs, recent, NSView(), empty])
         let actions = row([undo, NSView(), reject, lock, safe, apply, suggest])
-        let content = NSStackView(views: [head, filters, scroll, details, note, actions])
+        let content = NSStackView(views: [head, filters, workspace, note, actions])
         content.orientation = .vertical
         content.alignment = .leading
         content.spacing = 12
         content.translatesAutoresizingMaskIntoConstraints = false
         let root = window.contentView!
         root.addSubview(content)
-        for view in [head, filters, scroll, details, note, actions] {
+        for view in [head, filters, workspace, note, actions] {
             view.widthAnchor.constraint(equalTo: content.widthAnchor).isActive = true
         }
         NSLayoutConstraint.activate([
@@ -113,6 +155,19 @@ final class CurationWindow: NSObject, NSWindowDelegate {
         render()
     }
 
+    func updateAnalysisControl() {
+        analysisButton.title = session.owner?.analysis == nil ? L("tools.start") : L("tools.stop")
+    }
+    @objc private func health(_ sender: NSButton) {
+        session.owner?.healthMenu().show(relativeTo: sender.bounds, in: sender)
+    }
+    @objc private func duplicates(_ sender: NSButton) {
+        session.owner?.duplicateOptions().show(relativeTo: sender.bounds, in: sender)
+    }
+    @objc private func relink() { session.owner?.reviewLinks() }
+    @objc private func toggleAnalysis() { session.owner?.toggleAnalysis() }
+    @objc private func localChanges() { session.owner?.reviewLocalChanges() }
+
     func showChanges() { tabs.selectedSegment = 1 }
     @objc private func switchView() { render() }
     @objc private func checkAgain() { session.status = ""; session.refresh() }
@@ -123,25 +178,37 @@ final class CurationWindow: NSObject, NSWindowDelegate {
     @objc private func acceptLocal() { confirm(session.pending.indices.filter { session.pending[$0].local }) }
     @objc private func undoLast() { confirm([], undo: true) }
 
+    func updateScanStatus() {
+        if let library = session.owner?.library, library.scanning {
+            summary.stringValue = library.status
+        } else {
+            summary.stringValue = session.audit.map { L("curation.stats", $0.releases.count, $0.affectedCount, $0.changedCount) }
+                ?? L("curation.title")
+        }
+        let waiting = session.context() == nil && session.owner?.mcp.selection.permissions.curation == true &&
+            session.owner?.musicBridge != nil
+        share.toolTip = waiting ? L("curation.shareWait") : L("settings.sharing")
+        note.stringValue = session.busy ? L("curation.working") :
+            (waiting ? L("curation.shareWait") : (session.status.isEmpty ? L("curation.hint") : session.status))
+        note.toolTip = note.stringValue
+    }
+
     func render() {
         let audit = session.audit, count = session.pending.count
         let ready = session.context() != nil
-        summary.stringValue = audit.map { L("curation.stats", $0.releases.count, $0.affectedCount, $0.changedCount) }
-            ?? L("curation.title")
+        updateScanStatus()
         tabs.setLabel(L("curation.issues"), forSegment: 0)
         tabs.setLabel(L("curation.queue", count), forSegment: 1)
-        recent.isHidden = changes
-        suggest.isHidden = changes
+        tools.isHidden = !showingTools
+        records.isHidden = showingTools
+        recent.isHidden = changes || showingTools
+        empty.isHidden = showingTools
+        suggest.isHidden = changes || showingTools
         for button in [apply, reject, lock, safe] { button.isHidden = !changes }
-        share.title = session.bridge == nil ? L("curation.share") :
-            (session.proposals ? L("curation.writable") : L("curation.reading"))
         for button in [rules, check] { button.isEnabled = !session.busy }
         undo.isEnabled = ready && session.owner?.prefs.curationReceipt != nil
-        share.isEnabled = ready || session.bridge != nil
         safe.isEnabled = ready && session.pending.contains(where: \.local)
-        note.stringValue = session.busy ? L("curation.working") :
-            (session.status.isEmpty ? L("curation.hint") : session.status)
-        note.toolTip = note.stringValue
+        guard !showingTools else { return }
         if shownToken != audit?.token || shownRecent != (recent.state == .on) {
             issues.table.deselectAll(nil)
             proposals.table.deselectAll(nil)
@@ -163,6 +230,7 @@ final class CurationWindow: NSObject, NSWindowDelegate {
     }
 
     @objc private func selectionChanged() {
+        guard !showingTools else { return }
         let rows = list.table.selectedRowIndexes.compactMap { list.order.indices.contains($0) ? list.order[$0] : nil }
         let selected = rows.compactMap { i in changes && session.pending.indices.contains(i) ? session.pending[i] : nil }
         let active = session.context() != nil && !selected.isEmpty
@@ -222,24 +290,7 @@ final class CurationWindow: NSObject, NSWindowDelegate {
         }
     }
 
-    @objc private func sharing() {
-        if session.bridge != nil {
-            session.stopSharing()
-            session.status = L("music.revoked")
-            render()
-            return
-        }
-        let alert = NSAlert()
-        alert.messageText = L("curation.share")
-        alert.informativeText = L("curation.shareHelp")
-        alert.addButton(withTitle: L("action.cancel"))
-        alert.addButton(withTitle: L("curation.read"))
-        alert.addButton(withTitle: L("curation.submit"))
-        alert.beginSheetModal(for: window) { [weak self] response in
-            guard response == .alertSecondButtonReturn || response == .alertThirdButtonReturn else { return }
-            self?.session.copyConfig(proposals: response == .alertThirdButtonReturn)
-        }
-    }
+    @objc private func sharing() { session.owner?.showSettings(.privacy) }
 
     func windowShouldClose(_ sender: NSWindow) -> Bool {
         if session.committing { return false }
@@ -256,9 +307,9 @@ final class CurationWindow: NSObject, NSWindowDelegate {
     }
 
     func windowWillClose(_ notification: Notification) {
-        session.stopSharing()
         session.owner?.curator = nil
         session.owner?.curationWindow = nil
+        session.owner?.root.needsDisplay = true
     }
 }
 

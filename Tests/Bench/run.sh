@@ -26,6 +26,8 @@ PHONOCOVE_EXPECT_LANGUAGE=en RESTORE=1 "$app" -AppleLanguages '(fr-FR,zh-Hans)'
 PHONOCOVE_EXPECT_LANGUAGE=en CHECK_SMART=1 "$app" -AppleLanguages '(en)'
 PHONOCOVE_HOME="$tmp/en" PHONOCOVE_TEST="$tmp/screenshots/en" PHONOCOVE_EXPECT_LANGUAGE=en "$app" -AppleLanguages '(en)'
 for lang in en zh-Hans; do
+    PHONOCOVE_HOME="$tmp/import-$lang" PHONOCOVE_TEST="$tmp/screenshots/$lang" PHONOCOVE_EXPECT_LANGUAGE="$lang" CHECK_IMPORT_TIP=1 "$app" -AppleLanguages "($lang)"
+    PHONOCOVE_HOME="$tmp/settings-$lang" PHONOCOVE_TEST="$tmp/screenshots/$lang" PHONOCOVE_EXPECT_LANGUAGE="$lang" CHECK_SETTINGS=1 "$app" -AppleLanguages "($lang)"
     PHONOCOVE_HOME="$tmp/lucky-$lang" PHONOCOVE_TEST="$tmp/screenshots/$lang" PHONOCOVE_EXPECT_LANGUAGE="$lang" CHECK_LUCKY=1 "$app" -AppleLanguages "($lang)"
     PHONOCOVE_HOME="$tmp/categories-$lang" PHONOCOVE_TEST="$tmp/screenshots/$lang" PHONOCOVE_EXPECT_LANGUAGE="$lang" CHECK_CATEGORIES=1 "$app" -AppleLanguages "($lang)"
     PHONOCOVE_HOME="$tmp/dop-$lang" PHONOCOVE_TEST="$tmp/screenshots/$lang" PHONOCOVE_EXPECT_LANGUAGE="$lang" DOP_UI=1 "$app" -AppleLanguages "($lang)"

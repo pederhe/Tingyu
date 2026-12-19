@@ -83,6 +83,43 @@ extension Player {
             banner = ""
             snap("luckyEntry", nil)
             await until { thumbnails.isEmpty }
+            // Hold back the scan-complete notification so the first picks must
+            // come from the previous snapshot, just as on a slow network share.
+            let changed = library.changed
+            library.changed = nil
+            library.refresh()
+            precondition(library.scanning)
+            root.hits.first { $0.tip == L("music.title") }!.click()
+            showCuration()
+            let review = curationWindow!
+            @MainActor func hasButton(_ view: NSView, _ title: String) -> Bool {
+                if let button = view as? NSButton, button.title == title { return button.isEnabled }
+                return view.subviews.contains { hasButton($0, title) }
+            }
+            let panel = review.window.contentView!
+            precondition(hasButton(panel, L("curation.share")) && review.session.context() == nil)
+            await until { section == recommendationsSection && catalog.picks != nil && thumbnails.isEmpty }
+            let oldChoices = catalog.picks!.choices.map(\.keys)
+            await until { !library.scanning }
+            library.changed = changed
+            changed?()
+            await until { review.session.context() != nil }
+            precondition(hasButton(panel, L("curation.share")) && musicBridge == nil)
+            precondition(catalog.picks?.choices.map(\.keys) == oldChoices)
+            review.window.close()
+            print("Index refresh: local picks available, MCP settings available during and after the scan, no automatic grant")
+            precondition(!catalog.hasDailyPicks && !playing && music.task == nil && !music.loaded && journal == nil)
+            precondition(queue.map(\.id) == old.map(\.id))
+            snap("navigation-local", nil)
+            root.hits.first { $0.tip == L("settings.sharing") }!.click()
+            precondition(settingsWindow?.pane == .privacy && musicBridge == nil && curator == nil)
+            settingsWindow?.window.close()
+            root.hits.first { $0.tip == L("forYou.settings") }!.click()
+            precondition(settingsWindow?.pane == .recommendations && chosenProvider == nil)
+            settingsWindow?.window.close()
+            navigate(1)
+            await until { catalog.albums.count == 3 }
+            snap("luckyEntry", nil)
             let entry = side.hits.first { $0.tip == L("lucky.title") }!
             precondition(entry.menu != nil && luckyMenu().items.count == 4)
             entry.click()
@@ -172,9 +209,82 @@ extension Player {
             let plan = try! MusicPlan.validated(Data("{\"picks\":[{\"id\":1,\"reason\":\"\(reason)\"},{\"id\":2,\"reason\":\"\(reason)\"}]}".utf8),
                                                 keys: candidates.keys)
             let originalQueue = prefs.queue
+            navigate(5)
+            snap("navigation-favorites", nil)
+            for title in [L("booklets.favoriteAlbums"), L("libraryTools.ratedSongsLabel")] {
+                precondition(root.hits.contains { $0.tip == title })
+            }
+            navigate(6)
+            snap("navigation-recent", nil)
+            precondition(root.hits.contains { $0.tip == L("listens.stats") })
+            let radio = MusicStation(request: L("music.stationExample"), plan: plan, labels: [])
+            music.cache.stations = [radio]
+            music.cache.daily = MusicPlan(choices: plan.choices + plan.choices)
+            music.loaded = true
+            navigate(recommendationsSection)
+            await until { catalog.hasDailyPicks }
+            banner = ""
+            snap("navigation-small", nil)
+            precondition(side.hits.contains { $0.tip == L("sidebar.addPlaylist") && side.visibleRect.contains($0.r) })
+            precondition(!root.hits.contains { $0.tip == L("curation.title") })
+            precondition(rail.frame.maxY == root.bounds.height - 111)
+            let grouped = MusicPlan(choices: [MusicChoice(keys: candidates.keys[0] + candidates.keys[1], reason: reason)])
+            precondition(stationSummary(grouped).hasPrefix(L("forYou.albums", albumCountText(1)) + " · " + trackCountText(2)))
+            let before = now?.id
+            let mode = luckyMode
+            let card = page.hits.first { $0.tip == radio.request }!
+            precondition(page.visibleRect.contains(card.r))
+            let playRadio = page.hits.first { $0.tip == L("forYou.playStation") }!
+            precondition(page.hit(P(x: playRadio.r.midX, y: playRadio.r.midY)) == page.hits.firstIndex { $0.tip == playRadio.tip })
+            card.click()
+            precondition(currentStation?.id == radio.id && now?.id == before && lucky.recommendations == nil)
+            snap("station-detail", nil)
+            precondition(page.hits.contains { $0.tip == L("music.refreshStation") })
+            page.hits.first { $0.tip == L("artistEdit.playAll") }!.click()
+            precondition(currentStation?.id == radio.id && now?.id == candidates.keys[0][0])
+            precondition(activeStation?.id == radio.id && playing)
+            snap("station-playing", nil)
+            page.hits.first { $0.tip == L("menu.pause") }!.click()
+            precondition(!playing && activeStation?.id == radio.id)
+            back()
+            snap("station-paused", nil)
+            page.hits.first { $0.tip == L("forYou.resume") }!.click()
+            precondition(playing && currentStation == nil && now?.id == candidates.keys[0][0])
+            snap("station-active", nil)
+            bar.hits.first { $0.tip == L("forYou.radio", radio.request) }!.click()
+            precondition(currentStation?.id == radio.id)
+            next(auto: true)
+            precondition(activeStation?.id == radio.id)
+            precondition(now?.id == candidates.keys[1][0] && section == recommendationsSection)
+            next(auto: true)
+            precondition(!playing && luckyMode == mode && activeStation == nil)
+            back()
+            precondition(currentStation == nil && section == recommendationsSection)
+            snap("station-return", nil)
+            root.hits.first { $0.tip == L("lucky.restore") }!.click()
+            playRadio.click()
+            precondition(section == recommendationsSection && currentStation == nil && playing && activeStation?.id == radio.id)
+            startLucky(.albums)
+            await until { lucky.pending == nil && lucky.recommendations == nil }
+            precondition(section == luckySection && luckyMode == .albums && activeStation == nil)
+            restoreLucky(resume: false)
+            navigate(recommendationsSection)
+            await until { catalog.hasDailyPicks }
+            page.hover = nil
+            snap("station-home", nil)
+            page.hover = page.hits.firstIndex { $0.tip.hasSuffix(reason) }
+            snap("station-hover", nil)
+            page.hover = nil
+            page.hits.first { $0.tip == L("forYou.next") }!.click()
+            precondition(pickPage == 1)
+            music.cache = MusicCache(daily: plan)
+            refreshRecommendations()
+            await until { catalog.picks?.choices.count == 2 }
+            snap("navigation-cached", nil)
             prefs.keepListens = true
-            playMusicPlan(plan)
+            page.hits.first { $0.tip.hasSuffix(reason) }!.click()
             precondition(listeningRun?.value.source == .recommended && now?.id == candidates.keys[0][0])
+            precondition(section == recommendationsSection && luckyMode == .albums && activeStation == nil)
             snap("forYou", nil)
             rollLucky()
             precondition(now?.id == candidates.keys[1][0] && music.task == nil)
@@ -185,6 +295,26 @@ extension Player {
             await until { summary != nil }
             precondition(summary!.count == 2 && summary![0].end == .stopped && summary![1].end == .skipped)
             print("Cached picks: preview redaction, offline reroll, journal and queue restore passed")
+            // Render the README from bundled tracks and a simulated recommendation cache.
+            let english = AppLanguage.current == .english
+            let reasons = english
+                ? ["A slow start for the evening", "A brighter turn after the opener", "A quiet finish to your set"]
+                : ["从舒缓的旋律开始今晚的聆听", "换一首明亮轻盈的曲子", "用柔和的余韵为今晚收尾"]
+            let picks = MusicPlan(choices: zip(candidates.keys, reasons).map { MusicChoice(keys: $0, reason: $1) })
+            let requests = english ? ["AI picks for a quiet evening", "A morning by the sea"] : ["AI 选曲 · 安静的夜晚", "海边的清晨"]
+            let cache = music.cache
+            music.cache = MusicCache(daily: picks, stations: requests.map {
+                MusicStation(request: $0, plan: picks, labels: [])
+            })
+            window.setContentSize(NSSize(width: 1200, height: 790))
+            banner = ""
+            page.hover = nil
+            refreshRecommendations()
+            await until { catalog.hasDailyPicks && catalog.picks?.choices.count == 3 && thumbnails.isEmpty }
+            snap("for-you", nil)
+            precondition(music.task == nil && !playing)
+            music.cache = cache
+            refreshRecommendations()
             await verifyMusicSharing()
             await verifyCuration(snap)
             NSApp.terminate(nil)

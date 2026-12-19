@@ -14,7 +14,9 @@ PhonoCove is a lightweight native macOS player for music on your Mac, external d
 
 **macOS 14+** · **Apple silicon and Intel** · [Free and open source (MIT)](LICENSE)
 
-![Now Playing with a built-in demo track](docs/images/now-playing-en.png)
+![AI picks, listening notes and personal stations on the For You page](docs/images/for-you-en.png)
+
+*For You with built-in demo tracks and example AI recommendations.*
 
 [Getting started](docs/Getting-Started.md) · [Development](docs/Development.md) · [Localization](docs/Localization.md) · [Chinese user guide](docs/Getting-Started.zh-CN.md)
 
@@ -22,11 +24,11 @@ PhonoCove is a lightweight native macOS player for music on your Mac, external d
 
 > Pick a few piano trio records I haven't played lately. Start with artists I like.
 
-In **Library → For You**, select a signed-in official CLI, preview a request and generate picks. Save a prompt as a personal station. Your preferences and stations stay on this Mac when you switch providers. [Recommendations and stations](docs/Getting-Started.md#listening-journal-and-for-you)
+Open **For You** in the sidebar to play local picks. To use AI, select a signed-in official CLI in **Recommendation Settings**, preview a request and generate picks. Save a prompt as a personal station. Your preferences and stations stay on this Mac when you switch providers. [Recommendations and stations](docs/Getting-Started.md#listening-journal-and-for-you)
 
 > Find albums with audio format tags in their titles. Keep edition details and show me the changes side by side.
 
-Open **Library → Curation Center** to check your collection and optionally share a temporary MCP session. Read access and proposals have separate permissions. PhonoCove’s MCP tools cannot apply edits or write to your NAS. [Curation Center and MCP tools](docs/Curation.md)
+Enable MCP in **Settings → Data & Privacy**. Choose any combination of library search, metadata and rule access, and suggestion submission. Apps running under your Mac account share these permissions. Open **Curation Center** from **Settings → Library & NAS** to review suggestions. MCP tools cannot apply edits or write to your NAS. [Curation Center and MCP tools](docs/Curation.md)
 
 [Published macOS releases](https://github.com/pederhe/phonocove/releases/latest) · [What's new](CHANGELOG.md) · [Performance measurements](docs/Listening-Roadmap.zh-CN.md)
 
@@ -45,7 +47,7 @@ External AI tools may send authorized metadata to their providers and use plan a
 
 Open [Releases](https://github.com/pederhe/phonocove/releases) and download the file ending in `-macOS-universal.zip`. Unzip it and drag the app to Applications. The same package works on Apple silicon and Intel Macs. Each release includes SHA-256 checksums and the corresponding PhonoCove and FFmpeg sources.
 
-AI recommendations and MCP require version 3.1.0 or later. You can also [build from `main`](#build-and-run).
+Version 3.2.0 adds the **For You** page and individual MCP permissions. You can also [build from `main`](#build-and-run).
 
 The app is ad hoc signed and has not been notarized by Apple. macOS may display a verification warning on first launch.
 
@@ -74,7 +76,7 @@ PhonoCove starts with the system audio output. Choose **Library → Add Demo Tra
 
 ## Languages
 
-PhonoCove supports English and Simplified Chinese. It follows your preferred language and uses English for unsupported languages. Choose **PhonoCove → Language** to override the default, then quit and reopen the app. Your library, playlists, tags and listening history stay in place.
+PhonoCove supports English and Simplified Chinese. It follows your preferred language and uses English for unsupported languages. Choose **Settings → General → Language** to override the default, then quit and reopen the app. Your library, playlists, tags and listening history stay in place.
 
 ## Development
 

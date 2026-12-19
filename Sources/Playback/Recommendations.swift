@@ -118,7 +118,57 @@ extension MusicPlan {
     }
 }
 
+extension Catalog {
+    // Runs on the catalogue queue. Opening For You never invokes a provider,
+    // starts playback, or reads the listening journal.
+    mutating func prepareRecommendations(_ state: Settings, wall: [Album], cache: MusicCache,
+                                         later: [String: Date], offline: Set<String>, previous: MusicPlan?) {
+        guard !byID.entries.isEmpty else { return }
+        let rules = state.organization ?? AlbumRules()
+        albums = wall.isEmpty ? Album.organize(byID.entries, rules: rules) : wall
+        completeAlbumRules = rules
+        let avoid = cache.lessOften ?? []
+        func available(_ source: MusicPlan?) -> MusicPlan? {
+            guard var plan = source else { return nil }
+            plan.choices = plan.choices.indices.prefix(12).compactMap { i in
+                guard plan.resolve(i, in: byID, offline: offline, later: later, lessOften: avoid) != nil else { return nil }
+                return plan.choices[i]
+            }
+            return plan.choices.isEmpty ? nil : plan
+        }
+        if let saved = available(cache.daily) {
+            picks = saved
+            hasDailyPicks = true
+            return
+        }
+        // Keep the cards under the pointer stable as new scan snapshots arrive.
+        if let current = available(previous), current.choices.count >= min(12, albums.count) {
+            picks = current
+            return
+        }
+        guard let sample = try? MusicRequest.prepare(.codex, index: byID, wall: albums, state: state,
+                                                    listens: [], offline: offline, request: "") else { return }
+        picks = available(sample.localPlan(cache.taste ?? MusicTaste(), avoiding: avoid))
+        if picks == nil {
+            let recent = sample.keys.prefix(12).map { MusicChoice(keys: $0, reason: L("forYou.again")) }
+            picks = available(MusicPlan(choices: recent))
+        }
+    }
+}
+
 extension Player {
+    func refreshRecommendations() {
+        guard section == recommendationsSection else { return }
+        if currentStation == nil { stationRequest = nil }
+        pickPage = 0
+        recompute()
+        layout()
+    }
+
+    private var recommendationAlbums: [Album] {
+        (section < 2 || section == recommendationsSection) && query.isEmpty && quality == .any ? catalog.albums : []
+    }
+
     var chosenProvider: MusicProvider? { prefs.musicProvider.flatMap(MusicProvider.init) }
 
     func loadMusicCache() {
@@ -132,13 +182,20 @@ extension Player {
                 guard self.chosenProvider != nil || self.prefs.musicCacheSaved == true else { return }
                 self.music.cache = initial
                 self.music.loaded = true
+                self.settingsWindow?.reload(.recommendations)
+                self.refreshRecommendations()
                 self.offerDailyUpdate()
             }
         }
     }
 
-    func storeMusicCache() {
-        if prefs.musicCacheSaved != true { prefs.musicCacheSaved = true; save() }
+    func storeMusicCache(refreshPicks: Bool = true) {
+        if refreshPicks { refreshRecommendations() }
+        if prefs.musicCacheSaved != true {
+            prefs.musicCacheSaved = true
+            save()
+            settingsWindow?.reload(.recommendations)
+        }
         let snapshot = music.cache, file = music.file
         writer.async {
             do { try snapshot.write(file) }
@@ -152,6 +209,10 @@ extension Player {
         prefs.updateDaily = false
         music.later.removeAll()
         music.cache = MusicCache()
+        catalog.picks = nil
+        catalog.hasDailyPicks = false
+        settingsWindow?.reload(.recommendations)
+        refreshRecommendations()
         save()
         let file = music.file
         writer.async {
@@ -192,7 +253,7 @@ extension Player {
             let index = self.catalog.byID, state = self.prefs
             let taste = self.music.cache.taste ?? MusicTaste()
             let lessOften = self.music.cache.lessOften ?? []
-            let wall = self.section < 2 && self.query.isEmpty && self.quality == .any ? self.catalog.albums : []
+            let wall = self.recommendationAlbums
             let offline = self.library.offline
             self.music.worker.async {
                 let item = try? MusicRequest.prepare(provider, index: index, wall: wall, state: state,
@@ -222,7 +283,7 @@ extension Player {
             return
         }
         music.cache.lastAttempt = Date()
-        storeMusicCache()
+        storeMusicCache(refreshPicks: false)
         message(L("music.working"))
         music.worker.async {
             let outcome = Result {
@@ -259,12 +320,20 @@ extension Player {
         }
     }
 
-    func playMusicPlan(_ plan: MusicPlan, at requested: Int = 0, advancing: Bool = false) {
+    var activeStation: MusicStation? {
+        guard let id = lucky.stationID else { return nil }
+        return music.cache.stations?.first { $0.id == id }
+    }
+
+    func toggleStation(_ station: MusicStation) {
+        if station.id == lucky.stationID { toggle() }
+        else { playMusicPlan(station.plan, stationID: station.id) }
+    }
+
+    func playMusicPlan(_ plan: MusicPlan, at requested: Int = 0, advancing: Bool = false, stationID: UUID? = nil) {
         let count = plan.choices.count
-        guard (1...12).contains(count) else { return }
-        for offset in 0..<count {
-            let i = (requested + offset) % count
-            if advancing && i == lucky.recommendationIndex { continue }
+        guard (1...12).contains(count), (0...count).contains(requested) else { return }
+        for i in requested..<count {
             guard let songs = plan.resolve(i, in: catalog.byID, offline: library.offline,
                 later: music.later, lessOften: music.cache.lessOften ?? []), let first = songs.first else { continue }
             let album = Album(first: first, songs: songs, title: first.album, familyID: first.albumID)
@@ -272,12 +341,18 @@ extension Player {
                 recent: prefs.history.prefix(40).contains(first.id), last: prefs.shelf.events[first.id]?.last)
             let pick = LuckyPick(album: album, song: songs.count == 1 ? first : nil, history: history)
             if mini { toggleMini() }
-            if !advancing && (section != luckySection || full) { navigate(luckySection) }
+            if !advancing && section != recommendationsSection { navigate(recommendationsSection) }
             playLucky(pick, pool: nil, mode: songs.count == 1 ? .songs : .albums,
-                scope: nil, seen: [], recommendations: plan, at: i)
+                scope: nil, seen: [], recommendations: plan, at: i, stationID: stationID)
             return
         }
-        message(advancing ? L("lucky.noOther") : L("lucky.noneAvailable"))
+        if advancing {
+            lucky.stationID = nil
+            pause()
+            position = 0
+            save()
+            redraw()
+        } else { message(L("lucky.noneAvailable")) }
     }
 
     func playLocalChoices(station: MusicStation? = nil) {
@@ -289,7 +364,7 @@ extension Player {
         }
         let taste = rules, lessOften = music.cache.lessOften ?? []
         let index = catalog.byID, state = prefs, offline = library.offline
-        let wall = section < 2 && query.isEmpty && quality == .any ? catalog.albums : []
+        let wall = recommendationAlbums
         let token = UUID()
         lucky.pending = token
         builder.async {
@@ -305,7 +380,7 @@ extension Player {
             DispatchQueue.main.async {
                 guard self.lucky.pending == token else { return }
                 self.lucky.pending = nil
-                if let selection { self.playMusicPlan(selection) }
+                if let selection { self.playMusicPlan(selection, stationID: station?.id) }
                 else { self.message(L("music.noCandidates")) }
             }
         }

@@ -145,6 +145,7 @@ extension Player {
         layout()
         updateNASStatus()
         library.load()
+        restoreSharing()
         if recordStore.unavailable { message(L("menu.couldntReadTrackIDsRestoreA"), seconds: 12) }
         #if DEBUG
             if testing() { return }
@@ -157,6 +158,8 @@ extension Player {
         } else if full {
             full = false
             layout()
+        } else if section == recommendationsSection && currentStation != nil {
+            showStation(nil)
         } else if detail != nil {
             detail = nil
             layout()
@@ -180,8 +183,8 @@ extension Player {
     }
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
     func applicationWillTerminate(_ notification: Notification) {
-        curator?.stopSharing()
         musicBridge?.stop()
+        musicBridge = nil
         let inFlight = music.task != nil
         cancelMusicJob()
         samplePlayCount()
@@ -214,28 +217,8 @@ extension Player {
         NSApp.appearance = prefs.style == 0 ? nil : NSAppearance(named: prefs.style == 1 ? .aqua : .darkAqua)
         redraw()
     }
-    private func languageMenu() -> NSMenu {
-        let menu = NSMenu()
-        let defaults = UserDefaults.standard
-        let domain = Bundle.main.bundleIdentifier.flatMap { defaults.persistentDomain(forName: $0) }
-        let preferred = (domain?["AppleLanguages"] as? [String])?.first
-        let choices: [(String, String?)] = [
-            (L("language.system"), nil), ("English", "en"), ("简体中文", "zh-Hans"),
-        ]
-        for (title, code) in choices {
-            let selected = preferred.map { AppLanguage.resolve([$0]).rawValue } == code
-            menu.option(title, selected) { [weak menu, weak self] in
-                // AppleLanguages in this app's own domain also localizes AppKit on next launch.
-                if let code {
-                    defaults.set([code], forKey: "AppleLanguages")
-                } else {
-                    defaults.removeObject(forKey: "AppleLanguages")
-                }
-                for item in menu?.items ?? [] { item.state = item.title == title ? .on : .off }
-                self?.message(L("language.changed"), seconds: 7)
-            }
-        }
-        return menu
+    func windowWillClose(_ notification: Notification) {
+        if notification.object as? NSWindow === window { settingsWindow?.window.close() }
     }
 
     func makeMenu() {
@@ -256,8 +239,10 @@ extension Player {
             ])
             NSApp.orderFrontStandardAboutPanel(options: [.credits: summary])
         }
-        a.option(L("menu.audioOutput"), false, ",") { self.outputs() }
-        a.sub(L("language.title"), languageMenu())
+        a.sep()
+        a.option(L("browse.settings") + "…", false, ",") { self.showSettings() }
+        a.option(L("menu.audioOutput")) { self.showSettings(.output) }
+        a.option(L("language.title") + "…") { self.showSettings(.general) }
         a.sep()
         a.option(L("menu.hidePhonoCove"), false, "h") { NSApp.hide(nil) }
         a.option(L("menu.quitPhonoCove"), false, "q") { NSApp.terminate(nil) }
@@ -320,14 +305,14 @@ extension Player {
         ]
         NSApp.mainMenu = m
     }
-    func addFiles() {
+    func addFiles(from parent: NSWindow? = nil) {
         let panel = NSOpenPanel()
         panel.canChooseFiles = true
         panel.canChooseDirectories = true
         panel.allowsMultipleSelection = true
         panel.prompt = L("menu.addToLibrary")
         panel.message = L("menu.chooseMusicFilesOrFoldersPhonoCove")
-        panel.beginSheetModal(for: window) { [weak self] result in if result == .OK { self?.add(panel.urls) } }
+        panel.beginSheetModal(for: parent ?? window) { [weak self] result in if result == .OK { self?.add(panel.urls) } }
     }
     func add(_ urls: [URL]) {
         if mini { toggleMini() }
@@ -339,7 +324,7 @@ extension Player {
         }
         guard !sources.isEmpty else { return }
         navigate(1)
-        library.add(sources)
+        importMusic(sources)
         updateNASStatus()
     }
     func demo() {
@@ -366,7 +351,7 @@ extension Player {
         layout()
     }
     func returnFromQueue() {
-        if previous == luckySection && lucky.original == nil { previous = 1 }
+        if previous == luckySection && (lucky.original == nil || lucky.recommendations != nil) { previous = 1 }
         let scope = previous == categorySection ? shelfRequest.category : nil
         if let scope, scope.kind == .custom, !prefs.browsing.saved.contains(where: { $0.id.uuidString == scope.value }) {
             navigate(categorySection)
@@ -399,6 +384,7 @@ extension Player {
         layout()
     }
     func windowDidResize(_ notification: Notification) { layout() }
+    func windowDidBecomeKey(_ notification: Notification) { presentCurationOffer() }
     func windowDidBecomeMain(_ notification: Notification) { updateSidebarState() }
     func windowDidResignMain(_ notification: Notification) { updateSidebarState() }
     func updateSidebarState() {
@@ -431,10 +417,11 @@ extension Player {
         tree.isHidden = !normal || treeW == 0
         bar.isHidden = full && !mini
         if normal {
-            search.frame = R(x: 10, y: 52, width: 180, height: 32)
-            rail.frame = R(x: 8, y: 100, width: 184, height: max(1, h - 213))
+            presentCurationOffer()
+            search.frame = R(x: 10, y: 47, width: 180, height: 32)
+            rail.frame = R(x: 8, y: 117, width: 184, height: max(1, h - 228))
             side.frame = R(
-                x: 0, y: 0, width: 184, height: max(rail.bounds.height, playlistsTop + 29 + CGFloat(max(prefs.lists.count, 1)) * 32))
+                x: 0, y: 0, width: 184, height: max(rail.bounds.height, playlistsTop + 28 + CGFloat(max(prefs.lists.count, 1)) * sideStep))
             let sy: CGFloat = 112
             let sh = max(1, h - sy - 86)
             tree.frame = R(x: left, y: sy, width: max(1, treeW - 20), height: sh)
@@ -446,7 +433,8 @@ extension Player {
                 page.setFrameSize(NSSize(width: contentWidth, height: max(page.frame.height, sh)))
                 let lines = CGFloat((catalog.albums.count + cols - 1) / cols)
                 let ph: CGFloat
-                if showingCards { ph = categoryHeight }
+                if section == recommendationsSection { ph = recommendationHeight }
+                else if showingCards { ph = categoryHeight }
                 else if onPeople { ph = peopleHeight }
                 else if albums { ph = lines * (tile + 79) + 8 + (onProfile ? profileTop : 0) }
                 else { ph = rowTop + CGFloat(selected.count) * 52 + discHeaderHeight + 12 }
@@ -469,7 +457,7 @@ extension Player {
     _ = began
 #endif
 if CommandLine.arguments.dropFirst().first == "--music-mcp" {
-    MusicRPC.serve()
+    MusicRPC.serve(in: homeDir)
     exit(0)
 }
 let app = NSApplication.shared

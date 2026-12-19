@@ -3,12 +3,13 @@ import CoreAudio
 
 struct ListeningOptions: Codable {
     var preload = 0
+    static let memoryLimits = [128, 256, 512, 1024]
     var memory = 256
     var replay = 0
     var idleAnalysis = false
     var ceiling: UInt32 {
         let physical = Int(ProcessInfo.processInfo.physicalMemory >> 20) / 8
-        return UInt32(min(max(1, physical), [128,256,512,1024].contains(memory) ? memory : 256))
+        return UInt32(min(max(1, physical), Self.memoryLimits.contains(memory) ? memory : 256))
     }
 }
 
@@ -39,37 +40,46 @@ extension Player {
         set { prefs.listening = newValue }
     }
     var usesInteger: Bool { strictDevice != nil && now?.isDSD == false }
+    var preloadOptions: [String] {
+        [L("advanced.adaptive"), L("advanced.steady30Seconds"), L("advanced.preloadFullTrackUpToMemory")]
+    }
+    var replayOptions: [String] { [L("preferences.off"), L("advanced.byTrack"), L("advanced.byAlbum")] }
+    func setBitPerfectPCM(_ enabled: Bool) {
+        guard enabled != (strictDevice != nil) else { return }
+        if !enabled {
+            pause()
+            strictDevice = nil
+            redraw()
+            message(L("advanced.bitPerfectModeOff"))
+            return
+        }
+        let key = prefs.uid
+        guard !key.isEmpty, prefs.exclusive, prefs.match, prefs.gain > 0 else {
+            message(L("advanced.selectADeviceEnableExclusiveOutput"), seconds: 9)
+            return
+        }
+        pause()
+        guard confirm(L("advanced.isTheAmplifierAtMinimumVolume"),
+            L("audio.bitPerfectWarning"), L("advanced.volumeIsLowEnableBitPerfect")),
+            prefs.uid == key, !playing else { return }
+        endComparison()
+        strictDevice = key
+        redraw()
+        message(L("advanced.bitPerfectModeOnUseThe"))
+    }
+
     func audioMenu() -> NSMenu {
         let menu = NSMenu()
         menu.option(L("menu.playbackDiagnostics")) { self.showDiagnostics() }
         menu.option(L("advanced.bitPerfectPCMThisSession"), strictDevice != nil) {
-            if self.strictDevice != nil {
-                self.pause()
-                self.strictDevice = nil
-                self.redraw()
-                self.message(L("advanced.bitPerfectModeOff"))
-                return
-            }
-            let key = self.prefs.uid
-            guard !key.isEmpty, self.prefs.exclusive, self.prefs.match, self.prefs.gain > 0 else {
-                self.message(L("advanced.selectADeviceEnableExclusiveOutput"), seconds: 9)
-                return
-            }
-            self.pause()
-            guard self.confirm(L("advanced.isTheAmplifierAtMinimumVolume"),
-                L("audio.bitPerfectWarning"), L("advanced.volumeIsLowEnableBitPerfect")),
-                self.prefs.uid == key, !self.playing else { return }
-            self.endComparison()
-            self.strictDevice = key
-            self.redraw()
-            self.message(L("advanced.bitPerfectModeOnUseThe"))
+            self.setBitPerfectPCM(self.strictDevice == nil)
         }
         let load = NSMenu()
-        for (i, text) in [L("advanced.adaptive"), L("advanced.steady30Seconds"), L("advanced.preloadFullTrackUpToMemory")].enumerated() {
+        for (i, text) in preloadOptions.enumerated() {
             load.option(text, listening.preload == i) { self.listening.preload = i; self.updateAudioPreferences() }
         }
         load.sep()
-        for size in [128,256,512,1024] {
+        for size in ListeningOptions.memoryLimits {
             load.option(L("advanced.memoryLimit", size), listening.memory == size) {
                 self.listening.memory = size
                 self.updateAudioPreferences()
@@ -77,7 +87,7 @@ extension Player {
         }
         menu.sub(L("advanced.memoryBuffer"), load)
         let replay = NSMenu()
-        for (i, text) in [L("preferences.off"), L("advanced.byTrack"), L("advanced.byAlbum")].enumerated() {
+        for (i, text) in replayOptions.enumerated() {
             replay.option(text, listening.replay == i) {
                 self.listening.replay = i
                 self.updateAudioPreferences()
@@ -89,8 +99,9 @@ extension Player {
         menu.sub(L("advanced.replayGain"), replay)
         return menu
     }
-    private func updateAudioPreferences() {
+    func updateAudioPreferences() {
         save()
+        settingsWindow?.reload(.playback)
         message(playing ? L("advanced.savedChangesTakeEffectOnThe") : L("advanced.playbackPreferencesSaved"))
     }
     func renderOptions(_ t: Track, strict: Bool) -> RenderOptions {

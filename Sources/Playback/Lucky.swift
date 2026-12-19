@@ -168,6 +168,7 @@ struct LuckyBookmark {
 
 struct LuckySession {
     var recommendations: MusicPlan?
+    var stationID: UUID?
     var recommendationIndex = 0
     var source: LuckyScope?
     var pool: LuckyPool?
@@ -188,7 +189,7 @@ extension Player {
 
     func showLucky() {
         if mini { toggleMini() }
-        if lucky.original != nil || lucky.pending != nil {
+        if lucky.recommendations == nil && (lucky.original != nil || lucky.pending != nil) {
             navigate(luckySection)
         } else {
             startLucky()
@@ -196,6 +197,7 @@ extension Player {
     }
 
     func startLucky(_ mode: LuckyMode? = nil, scope: LuckyScope? = nil) {
+        if lucky.recommendations != nil { restoreLucky(resume: false) }
         // Take a cheap copy before navigate clears the album wall.
         let wall = (scope != nil && inShelf) || (scope == nil && section <= 1 && query.isEmpty && quality == .any)
         let albums = wall ? catalog.albums : []
@@ -206,7 +208,7 @@ extension Player {
 
     func rollLucky(_ mode: LuckyMode? = nil) {
         if mode == nil, let plan = lucky.recommendations {
-            playMusicPlan(plan, at: lucky.recommendationIndex + 1, advancing: true)
+            playMusicPlan(plan, at: lucky.recommendationIndex + 1, advancing: true, stationID: lucky.stationID)
             return
         }
         drawLucky(mode ?? luckyMode, scope: lucky.source, initial: nil)
@@ -277,11 +279,12 @@ extension Player {
     }
 
     func playLucky(_ pick: LuckyPick, pool: LuckyPool?, mode: LuckyMode, scope: LuckyScope?, seen: Set<String>,
-                   recommendations: MusicPlan? = nil, at index: Int = 0) {
+                   recommendations: MusicPlan? = nil, at index: Int = 0, stationID: UUID? = nil) {
         if savedComparison != nil { restoreComparison() }
         let wasPlaying = playing
         pause()
         if lucky.original == nil { lucky.original = LuckyBookmark(self, wasPlaying: wasPlaying) }
+        lucky.stationID = stationID
         lucky.recommendations = recommendations
         lucky.recommendationIndex = index
         lucky.problem = nil
@@ -290,7 +293,7 @@ extension Player {
         lucky.seen = seen.contains(pick.id) ? [] : seen
         lucky.seen.insert(pick.id)
         lucky.pick = pick
-        prefs.luckyMode = mode.rawValue
+        if recommendations == nil { prefs.luckyMode = mode.rawValue }
         prefs.shuffle = false
         prefs.loop = 0
         prepareQueue(pick.songs, at: 0)

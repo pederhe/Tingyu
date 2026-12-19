@@ -2,7 +2,7 @@
 
 [简体中文](#隐私说明)
 
-PhonoCove has no accounts, analytics or crash reporting service. By default, it stores library data on this Mac in `~/Library/Application Support/留声湾/`. If this folder is absent after an upgrade, the player uses your existing library in its original location. Stored data includes file paths and tags, artwork, edits, ratings, analysis, playlists, category rules, browsing positions, history, playback progress, device identifiers, output settings and network share details. macOS stores the interface language in the app’s preferences. Select **System Default** to remove that override.
+PhonoCove has no accounts, analytics or crash reporting service. By default, it stores library data on this Mac in `~/Library/Application Support/留声湾/`. Stored data includes file paths and tags, artwork, edits, ratings, analysis, playlists, category rules, browsing positions, history, playback progress, device identifiers, output settings and network share details. macOS stores the interface language in the app’s preferences. Select **System Default** to remove that override.
 
 PhonoCove contacts the servers you select to connect, scan, play or analyze music. Automatic reconnect and background analysis are off by default. macOS handles SMB sign-in. PhonoCove does not save SMB passwords. For media keys and Now Playing, it shares track and playback information with macOS.
 
@@ -17,16 +17,18 @@ For bug reports, use the demo tracks and redact personal paths, usernames, addre
 - **Listening Journal** is off by default. When enabled, the local file `Listening.sqlite` keeps up to 32,768 play summaries with a recording UUID when available, timestamps, playback source, seconds played, seek and pause counts, and how playback ended. The journal skips A/B comparisons and is separate from ordinary recent items and play counts. Clearing it discards pending entries. A crash or a busy disk can lose recent optional entries.
 - **For You** starts with no provider selected. It uses an installed CLI with its own login, service policy and usage charges. Manual requests show a preview. If you opt into automatic updates, the selected CLI can receive the same kinds of data without another preview, at most once per 24 hours. Artist, album and genre labels, plays, likes, ratings, listening summaries, inferred preferences and any notes you enter may reach the service. Do not put sensitive information in notes or requests. The app does not send audio, images, folder paths or hardware IDs as input fields. Third-party tools can keep their own logs and history.
 - **Local recommendation storage** includes identifiers that can contain paths, station prompts, reasons, inferred preferences and your corrections. The journal and recommendation cache are unencrypted, stay outside normal library backups and can be removed independently. Deleting local entries cannot erase copies held by another service.
-- **MCP** sharing is separately opt-in for one session. The copied configuration includes the executable location and temporary local access information. Paste it only into a trusted local client. While active, a client with this configuration can read paginated library metadata, existing audio metrics and inferred artist and genre preferences. The client may transmit results elsewhere. Stop sharing in For You or quit to revoke the configuration.
-
-- **Curation Center** has its own temporary MCP session. Either scope can read permitted edition and track tags, artist names, issues and curation rules, including your extra instruction. Proposal scope adds pending values and submission for local review. No tool applies changes or writes files. Closing the window, stopping sharing or changing rules revokes this grant. Only give the configuration to a trusted client. Its use of AI and external sources can send data to other services, even if source links are disabled in PhonoCove.
+- **MCP sharing** is off by default. In **Settings → Data & Privacy**, enable MCP and choose permissions. Any app running under your Mac account that can launch the local helper can use those permissions. With no permissions selected, access is off. Clients may forward results to external services.
+- **Read music library** permits track search and access to existing audio measurements and inferred artist and genre preferences. **Read track metadata and curation rules** covers edition and track tags, artists, metadata issues, rules and your instructions. **Submit curation suggestions** allows validation and submission for human review. Reading pending suggestions requires both curation permissions.
+- **Local configuration** contains only the application command and the `--music-mcp` argument. MCP uses no Keychain items. `MCPSharing.json` stores the switch and permissions. An owner-only `.mcp-session` file connects the helper to the running player. Its contents change each time sharing starts. Neither file enters library backups.
+- Turn MCP off to stop sharing and keep your choices. Deselect a permission to revoke it for every client. Quitting ends the session. When you reopen PhonoCove, the same client command reconnects using the saved permissions.
+- **Curation Center** accepts requests only while open with the library check complete. Changing rules or locking fields while sharing clears the two curation permissions. Only you can apply changes. Clients may send information to external services even if you disable source links.
 - **Curation storage** includes local rules and locks in settings, edition fingerprints and issue codes in `CurationAudit.json`, and a local undo file for the latest approved batch. The undo file may contain paths, local corrections, explanations, links and grouping rules. These files are unencrypted. Pending proposals stay in memory. Approved corrections enter normal library backups. PhonoCove does not retrieve external URLs.
 
 ## 隐私说明
 
 ## 播放器会保存什么
 
-留声湾无需账号。当前源码没有集成使用统计或崩溃上报服务。曲库数据默认保存在本机的 `~/Library/Application Support/留声湾/`。升级时，如果默认目录尚不存在，留声湾会沿用已有的曲库目录。
+留声湾无需账号。当前源码没有集成使用统计或崩溃上报服务。曲库数据默认保存在本机的 `~/Library/Application Support/留声湾/`。
 
 | 用途 | 可能保存的内容 |
 | --- | --- |
@@ -55,8 +57,11 @@ For bug reports, use the demo tracks and redact personal paths, usernames, addre
 - 「收听记录」默认关闭。开启后，`Listening.sqlite` 在本机保留最近 32,768 次播放的曲目标识（如有）、开始时间、来源、实际时长、定位与暂停次数及结束原因，跳过 A/B 对比。关闭详情不影响原有最近播放和播放计数。清除操作也会丢弃待写记录。异常退出或磁盘繁忙时可能丢失最近记录。
 - 「为你推荐」默认不选择 AI 服务。手动生成前可预览请求。单独开启自动更新后，每 24 小时最多自动请求一次，不再逐次预览。官方 CLI 使用自己的登录状态和计费规则，可能将作品、艺人、流派、收藏、评分、播放摘要、推断的偏好和你填写的要求发送给服务商。请勿在要求中输入隐私信息。留声湾不会将音频、图片、目录路径或硬件标识作为请求字段。第三方工具可保留自己的日志与会话。
 - `Recommendations.json` 在本机保存推荐理由、电台要求、偏好、用户修正和可能含路径的曲目标识。清除本机数据无法删除服务商可能保留的副本。
-- MCP 共享需在每次启动后单独授权。复制的配置含程序位置和临时访问凭据，仅粘贴给信任的本机客户端。持有配置的本机程序可以分页查询曲库元数据、现有音频测量、推断的艺人及流派偏好。客户端可能将结果发给其他服务。在「为你推荐」中停止共享或退出应用即可撤销。
-- 「整理中心」单独授权临时 MCP 会话。两种权限都可查询开放的版本和曲目标签、艺人、问题及整理规则（含补充要求）。提案权限还可查看待审核的建议值并提交建议。工具不能应用更改或写文件。停止共享、更改规则、关闭窗口均会撤销授权。第三方客户端使用 AI 和外部资料时可能把信息传给服务商。留声湾的来源开关不会限制客户端本身的联网能力。
+- MCP 默认关闭。在「设置 → 数据与隐私」启用并选择权限。当前 Mac 账户下能运行本机连接命令的应用都能使用这些权限。未勾选任何权限时，无法访问曲库。客户端可能将查询结果发送给其他服务。
+- 「读取曲库」允许搜索曲目、查询已有音频测量和推断的艺人及流派偏好。「读取曲目资料和整理规则」允许查询发行版本和曲目标签、艺人、资料问题及整理规则，包括你填写的补充要求。「提交整理建议」允许校验和提交建议。查看待审核建议需同时开启两项整理权限。
+- 「复制 MCP 配置」只复制启动命令和 `--music-mcp` 参数。MCP 不访问钥匙串。`MCPSharing.json` 保存开关和权限。本机连接使用仅当前账户可读写的临时文件 `.mcp-session`，每次开启共享都会重新生成。曲库备份不包含这两个文件。
+- 关闭 MCP 会停止共享并保留选择。取消勾选某项权限会对所有客户端生效。退出留声湾时结束本次连接，重新打开后按上次设置恢复，客户端无需重新配置。
+- 整理功能仅在打开整理中心并完成曲库检查后可用。共享期间更改规则或锁定字段会取消两项整理权限。只有你可以应用修改。即使关闭外部来源选项，客户端也可能将资料发送给其他服务。
 - 整理规则和字段锁随设置保存在本机。`CurationAudit.json` 保存版本指纹和问题类型。最近一批获准修改的撤销文件可能包含本机路径、修正内容、理由、链接及归组规则。这些文件不加密。待审核建议只存在内存中，已应用的资料修正纳入普通曲库备份。留声湾不会自行访问外部来源链接。
 
 ## 对外分享之前

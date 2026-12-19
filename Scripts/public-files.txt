@@ -34,6 +34,7 @@ text Scripts/public_source.py
 text Scripts/release.py
 exec Scripts/test.sh
 text Sources/App/Localization.swift
+text Sources/App/MCPAccess.swift
 text Sources/App/MetadataProtocol.swift
 text Sources/App/Metrics.swift
 text Sources/App/MusicBridge.swift
@@ -87,6 +88,8 @@ text Sources/UI/Menus.swift
 text Sources/UI/MusicMenu.swift
 text Sources/UI/NetworkMenu.swift
 text Sources/UI/Outputs.swift
+text Sources/UI/RecommendationsView.swift
+text Sources/UI/SettingsWindow.swift
 text Sources/UI/Transport.swift
 text Sources/UI/Volume.swift
 text Tests/Albums/main.swift
@@ -150,3 +153,5 @@ c932c38d23d7afbbf11ad02a2cb562c8d3320ea03d1a4aaa4f98b20dd9f58557 docs/images/alb
 56bd903bf14a97318f083723579a8ae409b6b95fbc04ddc27f4f3e12cde5b334 docs/images/albums.png
 439e7ae74901a828276c613304401f045164255e67eef315924e6d65e0d72c8b docs/images/now-playing-en.png
 65231a881f360c7c5bed856b0dffb85e5a8ebee7fd8a12ab56a5d5391f98bda9 docs/images/now-playing.png
+e5d7e4e17921bf289d820056cbf246474608dab7535a0b48abddc17395150f41 docs/images/for-you-en.png
+32356600baef7b78139b690ba7e5bddff55dd8da5eb1205ec4575e22c4732a9c docs/images/for-you.png
