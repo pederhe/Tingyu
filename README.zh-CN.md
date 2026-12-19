@@ -15,7 +15,7 @@
 
 ![听屿正在播放内置试听曲](docs/images/now-playing.png)
 
-[使用指南](docs/使用指南.md) · [更新记录](CHANGELOG.md) · [开发指南](docs/开发指南.md) · [隐私说明](PRIVACY.md) · [贡献指南](CONTRIBUTING.md)
+[使用指南](docs/Getting-Started.zh-CN.md) · [更新记录](CHANGELOG.md) · [开发指南](docs/Development.zh-CN.md) · [隐私说明](PRIVACY.md) · [贡献指南](CONTRIBUTING.md)
 
 ## 界面语言
 
@@ -25,7 +25,7 @@
 
 | 场景 | 功能 |
 | --- | --- |
-| 浏览收藏 | 按专辑、艺人、[分类和文件夹](docs/使用指南.md#分类与文件夹)浏览，归组多碟专辑和多个发行版本，按简繁、全拼或首字母搜索 |
+| 浏览收藏 | 按专辑、艺人、[分类和文件夹](docs/Getting-Started.zh-CN.md#分类与文件夹)浏览，归组多碟专辑和多个发行版本，按简繁、全拼或首字母搜索 |
 | 整理曲库 | 评分、收藏、封面和图册、本地资料修正、智能歌单、M3U 与 M3U8、备份与迁移 |
 | 添加音乐 | 读取本地和已挂载目录，通过 SMB 连接 NAS，保留离线索引，可选空闲重连 |
 | 播放与比较 | FLAC、ALAC、WAV、AIFF、MP3、AAC、APE、DSF、DFF 和 CUE 分轨，支持 ReplayGain、响度分析与等响对比 |
@@ -34,13 +34,13 @@
 
 首次启动使用系统默认输出。点「添加三首试听曲」即可体验 44.1、48 和 96 kHz 的合成 FLAC 样曲。按 ⌘O 选择自己的音乐目录。
 
-**原精度输出和 DoP 会绕过听屿音量。** 开启前先摘下耳机，调低小尾巴或耳放音量。DSD 默认转为 PCM。直通需要手动选定支持 DoP 的 USB 设备，并确认对应载波可用。详见[使用指南中的设备设置与限制](docs/使用指南.md)。
+**原精度输出和 DoP 会绕过听屿音量。** 开启前先摘下耳机，调低小尾巴或耳放音量。DSD 默认转为 PCM。直通需要手动选定支持 DoP 的 USB 设备，并确认对应载波可用。详见[使用指南中的设备设置与限制](docs/Getting-Started.zh-CN.md)。
 
 ## 下载与安装
 
 打开 GitHub 仓库的 **Releases**，下载文件名以 `-macOS-universal.zip` 结尾的通用包。解压后把应用拖入「应用程序」。Apple 芯片与 Intel Mac 使用同一份安装包。每个版本都附有 SHA-256 校验文件、听屿源码和对应的 FFmpeg 源码。
 
-**从 `听屿.app` 升级到 `Tingyu.app` 时**，请先退出听屿，将旧应用移出「应用程序」，再拖入新版。曲库、歌单和设置会保留。访达中两者都可能显示为「听屿」，请先[核对实际文件名](docs/使用指南.md#安装与升级)。
+**从 `听屿.app` 升级到 `Tingyu.app` 时**，请先退出听屿，将旧应用移出「应用程序」，再拖入新版。曲库、歌单和设置会保留。访达中两者都可能显示为「听屿」，请先[核对实际文件名](docs/Getting-Started.zh-CN.md#安装与升级)。
 
 应用使用本地临时签名，未经 Apple 公证，首次打开时 macOS 可能显示验证提示。
 
@@ -63,7 +63,7 @@ FFMPEG_ARCHIVE="$HOME/Downloads/ffmpeg-9.1.tar.xz" ./build.sh release
 
 ## 开发与测试
 
-源代码按应用、音频、曲库、播放队列和界面划分，见 [Sources](Sources)。[开发指南](docs/开发指南.md) 包含目录说明、构建选项、离屏测试和分发检查。
+源代码按应用、音频、曲库、播放队列和界面划分，见 [Sources](Sources)。[开发指南](docs/Development.zh-CN.md) 包含目录说明、构建选项、离屏测试和分发检查。
 
 ```bash
 ./Scripts/test.sh

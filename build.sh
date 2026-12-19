@@ -54,9 +54,9 @@ copy_demo() {
     cp "$source/$2.flac" "$source/cover.jpg" "$target/"
     cp "$source/cover.jpg" "$CONT/Resources/$3.jpg"
 }
-copy_demo '余温' '迟来的夏天' Amber
+copy_demo Afterglow 'Late Summer' Amber
 copy_demo 'Still in Bloom' Calla Blue
-copy_demo '潮汐之间' '远岸' Sunset
+copy_demo 'Between Tides' 'Distant Shore' Sunset
 for tool in ffmpeg ffprobe; do
     cp ".build/codecs/$tool" "$CONT/Helpers/"
     codesign --force --sign - "$CONT/Helpers/$tool"
@@ -86,5 +86,10 @@ if [[ "$mode" == install ]]; then
     exit 0
 fi
 mkdir -p "$APP"
+# ditto merges directories. Keep renamed samples from the previous build
+# out of the signed bundle when reusing a local build directory.
+if [[ -d "$APP/Contents/Resources/Demo" ]]; then
+    mv "$APP/Contents/Resources/Demo" "$STAGE/previous-demo"
+fi
 ditto --norsrc --noextattr "$STAGE/Contents" "$APP/Contents"
 codesign --verify --deep --strict "$APP"

@@ -43,7 +43,7 @@ The `--tracked` option compares the manifest and files with the Git index. Omit 
 ## 修改代码
 
 1. 从最新主分支创建工作分支，一次处理一个问题。较大的格式变更或音频行为调整建议先讨论。
-2. 阅读[开发指南](docs/开发指南.md)，用 `./build.sh debug` 开发。沿用所在文件的风格，参考 `.editorconfig` 和 `.swift-format`，避免无关的整文件重排。
+2. 阅读[开发指南](docs/Development.zh-CN.md)，用 `./build.sh debug` 开发。沿用所在文件的风格，参考 `.editorconfig` 和 `.swift-format`，避免无关的整文件重排。
 3. 使用合成数据补充回归测试。保持实时音频回调无阻塞，改变持久化数据时验证旧版本迁移与还原。
 4. 同步使用指南或更新记录。修改界面时按[翻译指南](docs/Localization.md)更新语言资源。PR 里写明改动原因、验证结果和未覆盖范围，明确区分模拟与实机测试。
 

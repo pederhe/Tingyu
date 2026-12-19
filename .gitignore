@@ -100,12 +100,12 @@ Artwork/
 *.tiff
 *.webp
 !/Resources/Mist.icns
+!/Resources/Demo/Afterglow/Late Summer.flac
+!/Resources/Demo/Afterglow/cover.jpg
+!/Resources/Demo/Between Tides/Distant Shore.flac
+!/Resources/Demo/Between Tides/cover.jpg
 !/Resources/Demo/Still in Bloom/Calla.flac
 !/Resources/Demo/Still in Bloom/cover.jpg
-!/Resources/Demo/余温/迟来的夏天.flac
-!/Resources/Demo/余温/cover.jpg
-!/Resources/Demo/潮汐之间/远岸.flac
-!/Resources/Demo/潮汐之间/cover.jpg
 !/docs/images/albums.png
 !/docs/images/now-playing.png
 !/docs/images/now-playing-en.png

@@ -15,7 +15,7 @@ Tingyu is a lightweight, native macOS music player with professional audio featu
 
 ![Tingyu playing a built-in demo track in the English Now Playing view](docs/images/now-playing-en.png)
 
-[Getting started](docs/Getting-Started.md) · [Development](docs/Development.md) · [Localization](docs/Localization.md) · [Chinese user guide](docs/使用指南.md)
+[Getting started](docs/Getting-Started.md) · [Development](docs/Development.md) · [Localization](docs/Localization.md) · [Chinese user guide](docs/Getting-Started.zh-CN.md)
 
 ## Explore your collection
 

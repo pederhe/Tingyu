@@ -1,6 +1,6 @@
 # Developing Tingyu
 
-[English home](../README.md) · [中文开发指南](开发指南.md) · [Localization](Localization.md)
+[English home](../README.md) · [中文开发指南](Development.zh-CN.md) · [Localization](Localization.md)
 
 ## Build
 

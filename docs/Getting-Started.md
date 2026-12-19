@@ -1,6 +1,6 @@
 # Listening with Tingyu
 
-[English home](../README.md) · [简体中文使用指南](使用指南.md)
+[English home](../README.md) · [简体中文使用指南](Getting-Started.zh-CN.md)
 
 Tingyu 2.3.0 runs on macOS 14 or later. The same universal build supports Apple silicon and Intel Macs. [Build the app](../README.md#build-and-run) and open it to get started.
 
