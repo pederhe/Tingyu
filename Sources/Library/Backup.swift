@@ -440,6 +440,7 @@ extension Player {
         guard !playing, !library.scanning else { throw BackupError.busy }
         if lucky.original != nil || lucky.pending != nil { restoreLucky(resume: false) }
         var merged = snapshot.applying(to: prefs)
+        merged.curationReceipt = nil
         _ = merged.shelf.capture(library.indexedTracks)
         try replaceStoredSettings(merged, hidden: snapshot.hidden)
         analysis?.cancel()

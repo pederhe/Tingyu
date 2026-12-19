@@ -167,6 +167,8 @@ struct LuckyBookmark {
 }
 
 struct LuckySession {
+    var recommendations: MusicPlan?
+    var recommendationIndex = 0
     var source: LuckyScope?
     var pool: LuckyPool?
     var pick: LuckyPick?
@@ -203,6 +205,10 @@ extension Player {
     }
 
     func rollLucky(_ mode: LuckyMode? = nil) {
+        if mode == nil, let plan = lucky.recommendations {
+            playMusicPlan(plan, at: lucky.recommendationIndex + 1, advancing: true)
+            return
+        }
         drawLucky(mode ?? luckyMode, scope: lucky.source, initial: nil)
     }
 
@@ -270,11 +276,15 @@ extension Player {
         }
     }
 
-    private func playLucky(_ pick: LuckyPick, pool: LuckyPool, mode: LuckyMode, scope: LuckyScope?, seen: Set<String>) {
+    func playLucky(_ pick: LuckyPick, pool: LuckyPool?, mode: LuckyMode, scope: LuckyScope?, seen: Set<String>,
+                   recommendations: MusicPlan? = nil, at index: Int = 0) {
         if savedComparison != nil { restoreComparison() }
         let wasPlaying = playing
         pause()
         if lucky.original == nil { lucky.original = LuckyBookmark(self, wasPlaying: wasPlaying) }
+        lucky.recommendations = recommendations
+        lucky.recommendationIndex = index
+        lucky.problem = nil
         lucky.source = scope
         lucky.pool = pool
         lucky.seen = seen.contains(pick.id) ? [] : seen
@@ -284,7 +294,7 @@ extension Player {
         prefs.shuffle = false
         prefs.loop = 0
         prepareQueue(pick.songs, at: 0)
-        start(queue[0])
+        start(queue[0], source: recommendations == nil ? .lucky : .recommended)
         if section == 7 { recompute() }
         redraw()
     }
@@ -306,6 +316,7 @@ extension Player {
         if let original {
             let continuePlaying = resume && playing && original.playing
             pause()
+            closeListen(.stopped)
             original.apply(to: &prefs)
             // Filter hidden or removed tracks by position, preserving duplicate IDs.
             let retained = original.ids.indices.filter { catalog.byID[original.ids[$0]] != nil }

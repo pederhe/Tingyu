@@ -12,6 +12,7 @@ struct Settings: Codable {
 }
 struct Clock { var position = 0.0 }
 final class Player {
+    var listeningRun: ListeningRun?
     var prefs = Settings()
     var engine = Clock()
     var playing = false, starting = false
@@ -143,3 +144,52 @@ invalid.start(long)
 invalid.progress(.nan); invalid.progress(.infinity)
 precondition(invalid.prefs.playCounts == nil)
 print("Play count tests passed: seek, buffer, pause, relaunch, skipped start, retries, repeats, CUE joins, short-track tail, bounds.")
+
+let measured = Player()
+measured.start(long, at: 8)
+precondition(measured.listeningRun == nil)
+let recording = UUID()
+measured.listeningRun = ListeningRun(recording, duration: 255, source: .selected, from: 8)
+measured.progress(48)
+measured.progress(47)
+measured.progress(48)
+measured.pause()
+measured.start(long, at: 198, continuing: true)
+measured.listeningRun?.reopen(at: 198)
+measured.progress(221)
+precondition(measured.listeningRun!.value.heard == 63 && measured.count(long) == 1)
+let priorSaves = measured.saves
+let startTime = DispatchTime.now().uptimeNanoseconds
+for i in 1...100_000 { measured.progress(221 + Double(i) / 10000) }
+let nanos = DispatchTime.now().uptimeNanoseconds - startTime
+precondition(measured.saves == priorSaves && abs(measured.listeningRun!.value.heard - 73) < 0.0001)
+print("100k journal samples (ns/sample)", nanos / 100_000, "no extra saves")
+
+func checkListening() throws {
+    let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    let store = ListeningDatabase(url, capacity: 40)
+    defer { try? store.clear() }
+    let empty = try store.recent(100)
+    precondition(empty.isEmpty && !FileManager.default.fileExists(atPath: url.path))
+    var entry = measured.listeningRun!.value
+    entry.end = .finished
+    precondition(entry.engaged)
+    try store.append(Array(repeating: entry, count: 32))
+    entry.end = .failed
+    precondition(!entry.engaged)
+    try store.append(Array(repeating: entry, count: 16))
+    let restored = try ListeningDatabase(url).recent(90)
+    precondition(restored.count == 40 && restored.first?.end == .failed && restored.last?.end == .finished)
+    precondition(restored.allSatisfy { $0.recording == recording && abs($0.heard - 73) < 0.0001 })
+    let raw = try Data(contentsOf: url)
+    precondition(raw.range(of: Data(long.id.utf8)) == nil)
+    try store.clear()
+    precondition(!FileManager.default.fileExists(atPath: url.path))
+    try Data("corrupt".utf8).write(to: url)
+    do { try store.append([entry]); fatalError("Corrupt journal accepted") }
+    catch ListeningDatabase.Failure.unavailable {}
+    try store.clear()
+    try store.append([entry])
+    print("Listening journal passed: lazy opening, UUID, retention, clear, corruption, recovery.")
+}
+try checkListening()

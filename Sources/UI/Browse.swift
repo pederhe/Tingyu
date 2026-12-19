@@ -382,29 +382,41 @@ extension Player {
             }
         }
     }
+    func layoutAlbumText() {
+        let hidden = mini || full || welcome || detail == nil || selected.isEmpty
+        albumTitleField.isHidden = hidden
+        albumInfoField.isHidden = hidden
+        guard !hidden, let album = detail, let track = album.songs.first else { return }
+
+        let year = track.year > 0 ? "\(track.year)    ·    " : ""
+        let edition = album.edition.map {
+            album.discCaption + "    ·    " + (albumRules.labels[$0.id] ?? $0.first.pretty)
+        } ?? ""
+        let info = track.displayAlbumArtist + "    ·    " + year + songCountText(album.songs.count) + edition
+        func place(_ field: NSTextField, _ text: String, x: CGFloat, midY: CGFloat) {
+            // Replacing the string during layout resets the field editor's selection.
+            if field.stringValue != text { field.stringValue = text }
+            let height = field.intrinsicContentSize.height
+            field.frame = R(x: x, y: floor(midY - height / 2), width: max(0, page.bounds.width - x - 5), height: height)
+        }
+        place(albumTitleField, album.title, x: 159, midY: 26)
+        place(albumInfoField, info, x: 160, midY: 63)
+    }
+
     func songRows(_ c: Surface) {
         let items = selected
         let w = c.bounds.width
         let wide = w >= 660
-        if let t = items.first, !onProfile, rowTop > 100 && c.visibleRect.minY < 180 {
-            cover(detail?.coverTrack ?? t, R(x: 5, y: 5, width: 132, height: 132), 10, 6)
-            let name = detail?.title ?? (folder.isEmpty ? L("browse.allMusic") : leaf(folder))
-            label(name, R(x: 159, y: 5, width: w - 163, height: 42), 25, ink, .bold)
-            let desc =
-                detail != nil ? t.displayAlbumArtist + "    ·    " + (t.year > 0 ? "\(t.year)    ·    " : "") : ""
-            let extra =
-                detail?.edition.map { e in
-                    (detail?.discCaption ?? "") + "    ·    " + (albumRules.labels[e.id] ?? e.first.pretty)
-                } ?? ""
-            label(desc + songCountText(items.count) + extra, R(x: 160, y: 49, width: w - 165, height: 28), 14, pale)
+        if let album = detail, !items.isEmpty, c.visibleRect.minY < 180 {
+            cover(album.coverTrack, R(x: 5, y: 5, width: 132, height: 132), 10, 6)
             c.pill(L("artistEdit.playAll"), "play.fill", R(x: 160, y: 91, width: 109, height: 34), primary: true) { self.play(items, 0) }
             c.pill(L("booklets.addToQueue"), "text.badge.plus", R(x: 279, y: 91, width: 135, height: 34)) { self.enqueue(items) }
             c.button("ellipsis", R(x: min(w - 33, 423), y: 91, width: 33, height: 33), 15, ink, L("browse.moreOptions")) {
-                self.albumMenu(self.detail ?? Album(first: t, songs: items, title: name))
+                self.albumMenu(album)
             }
-            if let a = detail, a.versions.count > 1, w >= 595 {
-                c.pill(L("browse.editionCount", a.versions.count), "square.stack", R(x: 467, y: 91, width: 128, height: 34)) {
-                    self.versionsMenu(a).show()
+            if album.versions.count > 1, w >= 595 {
+                c.pill(L("browse.editionCount", album.versions.count), "square.stack", R(x: 467, y: 91, width: 128, height: 34)) {
+                    self.versionsMenu(album).show()
                 }
             }
         }

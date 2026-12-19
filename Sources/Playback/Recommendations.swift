@@ -1,0 +1,313 @@
+import AppKit
+
+struct MusicSession {
+    var cache = MusicCache()
+    var loaded = false, loading = false, scheduled = false
+    var task: MusicCLI?
+    var later = [String: Date]()
+    var worker = DispatchQueue(label: "tingyu.recommendations", qos: .utility)
+    var file: URL { homeDir.appendingPathComponent("Recommendations.json") }
+}
+
+// Snapshot only a bounded subset of the wall. Never retain a TrackLookup or
+// Settings copy for the lifetime of an external process.
+struct MusicRequest {
+    var prompt: String
+    var keys: [[String]]
+    var revision: Int
+    var provider: MusicProvider
+    var labels: [MusicCandidate]
+    var evidence: [String]
+    var station: String
+
+    static func prepare(_ provider: MusicProvider, index: TrackLookup, wall: [Album], state: Settings,
+                        listens: [Listen], offline: Set<String>, request: String,
+                        taste: MusicTaste = MusicTaste(), lessOften: [String] = []) throws -> Self {
+        let recent = Set(state.history.prefix(40))
+        var seen = Set<String>(), candidates = [MusicCandidate](), keys = [[String]]()
+        let count = wall.isEmpty ? index.entries.count : wall.count
+        guard count > 0 else { throw MusicCLI.Failure.invalid }
+        let base = Int.random(in: 0..<count)
+        let sample = min(128, count)
+        for n in 0..<sample {
+            let offset = (base + n * count / sample) % count
+            let songs = wall.isEmpty ? [index.entries[offset]] : wall[offset].songs
+            guard let t = songs.first, songs.count <= 80,
+                  !seen.contains(t.albumID.isEmpty ? t.id : t.albumID),
+                  !songs.contains(where: { song in offline.contains { CategoryScope.includes(song.path, under: $0) } }) else { continue }
+            let name = MusicCandidate.label(wall.isEmpty ? t.title : t.album)
+            let artist = MusicCandidate.label(t.albumArtist)
+            guard !name.isEmpty || !artist.isEmpty else { continue }
+            seen.insert(t.albumID.isEmpty ? t.id : t.albumID)
+            let ids = songs.map(\.id)
+            let liked = state.shelf.favorites.contains(t.albumID) || ids.contains(where: state.liked.contains)
+            let stars = state.shelf.albumRatings[t.albumID] ?? ids.compactMap { state.shelf.ratings[$0] }.max() ?? 0
+            let plays = ids.map { state.playCounts?[$0] ?? 0 }.max() ?? 0
+            keys.append(ids)
+            candidates.append(MusicCandidate(id: keys.count, album: name, artist: artist,
+                genre: MusicCandidate.label(t.field("genre"), size: 48), year: t.year, favorite: liked,
+                stars: stars, priorPlays: plays, recent: ids.contains(where: recent.contains),
+                songs: ids.count, minutes: Int(min(100_000, max(0, songs.reduce(0) { $0 + $1.duration } / 60)))))
+            if candidates.count >= 64 { break }
+        }
+        guard !keys.isEmpty else { throw MusicCLI.Failure.invalid }
+        let artists = state.history.prefix(20).compactMap { index[$0] }.map { MusicCandidate.label($0.artist) }
+        var active = Set<UUID>(), played = Set<UUID>(), skipped = Set<UUID>()
+        for row in listens {
+            guard let id = row.recording else { continue }
+            if row.engaged && row.source == .selected { active.insert(id) }
+            if row.source == .recommended {
+                if row.engaged { played.insert(id) }
+                else if row.end == .skipped { skipped.insert(id) }
+            }
+        }
+        // Join only against the existing 300-entry history, never the registry.
+        var evidence = [String](), accepted = [String](), passed = [String]()
+        for id in state.history.prefix(300) {
+            guard let uuid = state.shelf.known[id]?.uuid, let track = index[id] else { continue }
+            if played.contains(uuid) && accepted.count < 8 { accepted.append(MusicCandidate.label(track.album)) }
+            if skipped.contains(uuid) && !played.contains(uuid) && passed.count < 8 {
+                passed.append(MusicCandidate.label(track.album))
+            }
+            guard active.contains(uuid), evidence.count < 12 else { continue }
+            let name = MusicCandidate.label(track.artist)
+            if !name.isEmpty && !evidence.contains(name) { evidence.append(name) }
+        }
+        let brief = MusicBrief(candidates: candidates, recentArtists: artists,
+            listenedMinutes: Int(min(10_000_000, max(0, listens.reduce(0) { $0 + $1.heard } / 60))),
+            finished: listens.filter { $0.end == .finished }.count, skipped: listens.filter { $0.end == .skipped }.count,
+            request: request, language: AppLanguage.current.rawValue, preference: taste.note,
+            previousTaste: taste.hypothesis, activeArtists: evidence, lessOften: lessOften,
+            recentPicksPlayed: accepted, recentPicksSkipped: passed)
+        return Self(prompt: try brief.prompt(), keys: keys, revision: index.revision, provider: provider,
+                    labels: candidates, evidence: evidence, station: request)
+    }
+
+    func localPlan(_ taste: MusicTaste, avoiding lessOften: [String]) -> MusicPlan? {
+        var familiar = [MusicChoice](), discoveries = [MusicChoice]()
+        for candidate in labels where !lessOften.contains(candidate.artist) {
+            let affinity = taste.matches(candidate) || candidate.favorite || candidate.stars >= 4
+            let choice = MusicChoice(keys: keys[candidate.id - 1],
+                reason: affinity ? L("music.similar") : L("music.explore"))
+            if affinity { familiar.append(choice) }
+            else if !candidate.recent { discoveries.append(choice) }
+        }
+        var result = [MusicChoice]()
+        while result.count < 12 && (!discoveries.isEmpty || !familiar.isEmpty) {
+            if !discoveries.isEmpty && (result.count % 3 == 2 || familiar.isEmpty) {
+                result.append(discoveries.removeLast())
+            } else { result.append(familiar.removeLast()) }
+        }
+        return result.isEmpty ? nil : MusicPlan(choices: result)
+    }
+}
+
+extension MusicPlan {
+    func resolve(_ index: Int, in lookup: TrackLookup, offline: Set<String>, later: [String: Date],
+                 lessOften: [String]) -> [Track]? {
+        guard choices.indices.contains(index) else { return nil }
+        let ids = choices[index].keys
+        guard (1...80).contains(ids.count) else { return nil }
+        let songs = ids.compactMap { lookup[$0] }
+        guard let first = songs.first, songs.count == ids.count,
+              (later[first.albumID] ?? .distantPast) <= Date(),
+              lessOften.isEmpty || !lessOften.contains(MusicCandidate.label(first.albumArtist)),
+              !songs.contains(where: { t in offline.contains { CategoryScope.includes(t.path, under: $0) } })
+        else { return nil }
+        return songs
+    }
+}
+
+extension Player {
+    var chosenProvider: MusicProvider? { prefs.musicProvider.flatMap(MusicProvider.init) }
+
+    func loadMusicCache() {
+        guard !music.loading && !music.loaded else { return }
+        music.loading = true
+        let file = music.file
+        writer.async {
+            let initial = MusicCache.read(file)
+            DispatchQueue.main.async {
+                self.music.loading = false
+                guard self.chosenProvider != nil || self.prefs.musicCacheSaved == true else { return }
+                self.music.cache = initial
+                self.music.loaded = true
+                self.offerDailyUpdate()
+            }
+        }
+    }
+
+    func storeMusicCache() {
+        if prefs.musicCacheSaved != true { prefs.musicCacheSaved = true; save() }
+        let snapshot = music.cache, file = music.file
+        writer.async {
+            do { try snapshot.write(file) }
+            catch { DispatchQueue.main.async { self.message(L("music.writeError")) } }
+        }
+    }
+
+    func resetMusicCache() {
+        cancelMusicJob()
+        prefs.musicCacheSaved = false
+        prefs.updateDaily = false
+        music.later.removeAll()
+        music.cache = MusicCache()
+        save()
+        let file = music.file
+        writer.async {
+            do {
+                if FileManager.default.fileExists(atPath: file.path) { try FileManager.default.removeItem(at: file) }
+                DispatchQueue.main.async { self.message(L("music.cleared")) }
+            } catch { DispatchQueue.main.async { self.message(L("music.writeError")) } }
+        }
+    }
+
+    func offerDailyUpdate() {
+        guard prefs.updateDaily == true, chosenProvider != nil, chosenProvider != .claude, music.loaded,
+              !music.scheduled, music.task == nil, music.cache.autoDue,
+              !library.scanning, !catalog.albums.isEmpty else { return }
+        music.scheduled = true
+        DispatchQueue.main.asyncAfter(deadline: .now() + 15) { [weak self] in
+            guard let self else { return }
+            self.music.scheduled = false
+            guard self.prefs.updateDaily == true, self.music.cache.autoDue, self.chosenProvider != .claude,
+                  self.section < 2, self.query.isEmpty, self.quality == .any, !self.library.scanning,
+                  !self.catalog.albums.isEmpty, !self.starting, !self.buffering, self.music.task == nil else { return }
+            self.requestMusic(automatic: true)
+        }
+    }
+
+    func cancelMusicJob() {
+        music.task?.cancel()
+        music.task = nil
+    }
+
+    func requestMusic(automatic: Bool = false, request: String = "") {
+        guard let provider = chosenProvider, music.loaded, music.task == nil else { return }
+        guard !catalog.byID.entries.isEmpty else { message(L("lucky.empty")); return }
+        let job = MusicCLI()
+        music.task = job
+        let prepare: ([Listen]) -> Void = { [weak self] rows in
+            guard let self, self.music.task === job else { return }
+            let index = self.catalog.byID, state = self.prefs
+            let taste = self.music.cache.taste ?? MusicTaste()
+            let lessOften = self.music.cache.lessOften ?? []
+            let wall = self.section < 2 && self.query.isEmpty && self.quality == .any ? self.catalog.albums : []
+            let offline = self.library.offline
+            self.music.worker.async {
+                let item = try? MusicRequest.prepare(provider, index: index, wall: wall, state: state,
+                                                     listens: rows, offline: offline, request: request,
+                                                     taste: taste, lessOften: lessOften)
+                DispatchQueue.main.async {
+                    guard self.music.task === job else { return }
+                    guard let item else {
+                        self.music.task = nil
+                        self.message(L("music.noCandidates"))
+                        return
+                    }
+                    if automatic { self.runMusic(item, job: job) }
+                    else { self.previewMusic(item, job: job) }
+                }
+            }
+        }
+        if prefs.keepListens == true { listeningJournal().recent(128, completion: prepare) }
+        else { prepare([]) }
+    }
+
+    func runMusic(_ item: MusicRequest, job: MusicCLI) {
+        guard music.task === job else { return }
+        guard item.revision == catalog.byID.revision, chosenProvider == item.provider else {
+            cancelMusicJob()
+            message(L("music.stale"))
+            return
+        }
+        music.cache.lastAttempt = Date()
+        storeMusicCache()
+        message(L("music.working"))
+        music.worker.async {
+            let outcome = Result {
+                try MusicPlan.validated(job.invoke(item.provider, prompt: item.prompt), keys: item.keys)
+            }
+            DispatchQueue.main.async {
+                guard self.music.task === job else { return }
+                self.music.task = nil
+                guard self.chosenProvider == item.provider, item.revision == self.catalog.byID.revision else {
+                    self.message(L("music.stale"))
+                    return
+                }
+                switch outcome {
+                case .success(let plan):
+                    if !item.station.isEmpty {
+                        let radio = MusicStation(request: item.station, plan: plan, labels: item.labels)
+                        guard self.music.cache.saveStation(radio) else { self.message(L("music.stationLimit")); return }
+                        self.storeMusicCache()
+                        self.message(L("music.stationReady"))
+                        return
+                    }
+                    var taste = self.music.cache.taste ?? MusicTaste()
+                    taste.learn(plan, from: item.labels, evidence: item.evidence)
+                    self.music.cache.taste = taste
+                    self.music.cache.daily = plan
+                    self.storeMusicCache()
+                    self.message(L("music.ready", plan.choices.count))
+                case .failure(let error):
+                    if let reason = error as? MusicCLI.Failure, reason == .missing {
+                        self.message(L("music.missing", item.provider.title))
+                    } else { self.message(L("music.failed")) }
+                }
+            }
+        }
+    }
+
+    func playMusicPlan(_ plan: MusicPlan, at requested: Int = 0, advancing: Bool = false) {
+        let count = plan.choices.count
+        guard (1...12).contains(count) else { return }
+        for offset in 0..<count {
+            let i = (requested + offset) % count
+            if advancing && i == lucky.recommendationIndex { continue }
+            guard let songs = plan.resolve(i, in: catalog.byID, offline: library.offline,
+                later: music.later, lessOften: music.cache.lessOften ?? []), let first = songs.first else { continue }
+            let album = Album(first: first, songs: songs, title: first.album, familyID: first.albumID)
+            let history = LuckyHistory(played: (prefs.playCounts?[first.id] ?? 0) > 0,
+                recent: prefs.history.prefix(40).contains(first.id), last: prefs.shelf.events[first.id]?.last)
+            let pick = LuckyPick(album: album, song: songs.count == 1 ? first : nil, history: history)
+            if mini { toggleMini() }
+            if !advancing && (section != luckySection || full) { navigate(luckySection) }
+            playLucky(pick, pool: nil, mode: songs.count == 1 ? .songs : .albums,
+                scope: nil, seen: [], recommendations: plan, at: i)
+            return
+        }
+        message(advancing ? L("lucky.noOther") : L("lucky.noneAvailable"))
+    }
+
+    func playLocalChoices(station: MusicStation? = nil) {
+        let provider = chosenProvider ?? .codex
+        var rules = music.cache.taste ?? MusicTaste()
+        if let station {
+            rules.artists = station.artists
+            rules.genres = station.genres
+        }
+        let taste = rules, lessOften = music.cache.lessOften ?? []
+        let index = catalog.byID, state = prefs, offline = library.offline
+        let wall = section < 2 && query.isEmpty && quality == .any ? catalog.albums : []
+        let token = UUID()
+        lucky.pending = token
+        builder.async {
+            let request = try? MusicRequest.prepare(provider, index: index, wall: wall, state: state,
+                listens: [], offline: offline, request: "")
+            var plan = request?.localPlan(taste, avoiding: lessOften)
+            if station != nil, let request {
+                let ids = Set(request.labels.filter(taste.matches).compactMap { request.keys[$0.id - 1].first })
+                plan?.choices.removeAll { !ids.contains($0.keys.first ?? "") }
+                if plan?.choices.isEmpty == true { plan = station?.plan }
+            }
+            let selection = plan
+            DispatchQueue.main.async {
+                guard self.lucky.pending == token else { return }
+                self.lucky.pending = nil
+                if let selection { self.playMusicPlan(selection) }
+                else { self.message(L("music.noCandidates")) }
+            }
+        }
+    }
+}

@@ -2,20 +2,35 @@
 
 **English** · [简体中文](README.zh-CN.md)
 
-**Serious about sound. Easy on your Mac.**
+**Hear your records in full detail. Let AI help you rediscover them.**
 
-Tingyu is a lightweight, native macOS music player with professional audio features. Even on older Intel Macs, you can browse albums, search your library and play music smoothly.
+Tingyu is a lightweight native macOS player for music on your Mac, external drives and NAS. Play an album right away, ask your preferred AI to pick the next one, or explore and organize your collection through an open MCP interface.
 
-- **Lightweight by design** — Built with Swift, AppKit and Core Audio to keep resource use low.
+- **AI recommendations** — Use your existing Codex, Antigravity (agy) or Claude Code setup to pick music based on your collection and listening preferences. Generate a batch in the background. Switching between cached picks requires no further AI calls.
+- **Open MCP interface** — Connect a trusted AI client through the Model Context Protocol (MCP). Explore albums and editions, inspect existing audio measurements or grant separate permission to propose metadata corrections.
+- **Lightweight by design** — Built with Swift, AppKit and Core Audio, including support for older Intel Macs.
 - **Pro audio** — Use exclusive output, automatic sample rate matching, bit-perfect integer PCM and DSD over PCM (DoP) on supported devices.
-- **Your collection** — Manage music on your Mac, external drives and NAS in one library.
-- **Just press play** — No account or sign-in required.
+- **Local first** — Playback requires no account. AI and MCP are off by default. Metadata corrections stay in Tingyu and leave your audio files intact.
 
 **macOS 14+** · **Apple silicon and Intel** · [Free and open source (MIT)](LICENSE)
 
 ![Tingyu playing a built-in demo track in the English Now Playing view](docs/images/now-playing-en.png)
 
 [Getting started](docs/Getting-Started.md) · [Development](docs/Development.md) · [Localization](docs/Localization.md) · [Chinese user guide](docs/Getting-Started.zh-CN.md)
+
+## Bring your AI to your music library
+
+> Pick a few piano trio records I haven't played lately. Start with artists I like.
+
+In **Library → For You**, select a signed-in official CLI, preview a request and generate picks. Save a prompt as a personal station. Your preferences and stations stay on this Mac when you switch providers. [Recommendations and stations](docs/Getting-Started.md#listening-journal-and-for-you)
+
+> Find albums with audio format tags in their titles. Keep edition details and show me the changes side by side.
+
+Open **Library → Curation Center** to check your collection and optionally share a temporary MCP session. Read access and proposals have separate permissions. Tingyu’s MCP tools cannot apply edits or write to your NAS. [Curation Center and MCP tools](docs/Curation.md)
+
+[Download Tingyu for macOS](https://github.com/pederhe/Tingyu/releases/latest) · [What's new](CHANGELOG.md) · [Performance measurements](docs/Listening-Roadmap.zh-CN.md)
+
+External AI tools may send authorized metadata to their providers and use plan allowances or credits. [Privacy details](PRIVACY.md)
 
 ## Explore your collection
 

@@ -4,5 +4,5 @@ cd "$(dirname "$0")/../.."
 dir="$(mktemp -d "${TMPDIR:-/tmp}/tingyu-stats.XXXXXXXX")"
 trap 'rm -rf "$dir"' EXIT
 source=Sources/Playback/PlayCounts.swift
-swiftc -swift-version 5 -O "$source" Tests/PlayCounts/main.swift -o "$dir/verify"
+swiftc -swift-version 5 -O "$source" Sources/Playback/Listening.swift Tests/PlayCounts/main.swift -o "$dir/verify"
 "$dir/verify"

@@ -164,6 +164,29 @@ extension Player {
             try! await Task.sleep(nanoseconds: 100_000_000)
             precondition(now?.id == songs[2].id && lucky.original == nil)
             print("Lucky modes, auto-advance, scoped draws, cancellation, favorites and durable queue restoration passed")
+            precondition(chosenProvider == nil && music.task == nil && journal == nil)
+            let candidates = try! MusicRequest.prepare(.codex, index: catalog.byID, wall: [], state: prefs,
+                listens: [], offline: [], request: "")
+            precondition(!candidates.prompt.contains(homeDir.path) && candidates.keys.count == 3)
+            let reason = L("music.explore")
+            let plan = try! MusicPlan.validated(Data("{\"picks\":[{\"id\":1,\"reason\":\"\(reason)\"},{\"id\":2,\"reason\":\"\(reason)\"}]}".utf8),
+                                                keys: candidates.keys)
+            let originalQueue = prefs.queue
+            prefs.keepListens = true
+            playMusicPlan(plan)
+            precondition(listeningRun?.value.source == .recommended && now?.id == candidates.keys[0][0])
+            snap("forYou", nil)
+            rollLucky()
+            precondition(now?.id == candidates.keys[1][0] && music.task == nil)
+            restoreLucky(resume: false)
+            precondition(prefs.queue == originalQueue && !playing && listeningRun == nil)
+            var summary: [Listen]?
+            listeningJournal().recent(20) { summary = $0 }
+            await until { summary != nil }
+            precondition(summary!.count == 2 && summary![0].end == .stopped && summary![1].end == .skipped)
+            print("Cached picks: preview redaction, offline reroll, journal and queue restore passed")
+            await verifyMusicSharing()
+            await verifyCuration(snap)
             NSApp.terminate(nil)
         }
     }

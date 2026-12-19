@@ -52,6 +52,10 @@ extension Player {
             item.image = NSImage(systemSymbolName: mode.symbol, accessibilityDescription: nil)
             item.toolTip = mode.hint
         }
+        if scope == nil && (chosenProvider != nil || music.loaded) {
+            menu.sep()
+            menu.sub(L("music.title"), musicMenu())
+        }
         if lucky.original != nil {
             menu.sep()
             if lucky.source != nil { menu.option(L("lucky.wholeLibrary")) { self.startLucky() } }
@@ -87,7 +91,7 @@ extension Player {
         let step = (strip.width - 8) / CGFloat(modes.count)
         for (i, mode) in modes.enumerated() {
             let r = R(x: strip.minX + 4 + CGFloat(i) * step, y: y + 4, width: step, height: 32)
-            let selected = mode == luckyMode
+            let selected = mode == luckyMode && lucky.recommendations == nil
             if selected { box(r, 16, dark ? rgb(0x505055) : .white, shadow: 3) }
             else if c.hover == c.hits.count { box(r, 16, soft) }
             let text = mode.label, size = width(text, 13, .medium)
@@ -96,7 +100,8 @@ extension Player {
             label(text, R(x: x + 25, y: r.minY, width: size + 2, height: r.height), 13, selected ? linkBlue : ink, .medium)
             c.tap(r, mode.hint) { self.rollLucky(mode) }
         }
-        label(luckyMode.hint, R(x: 0, y: y + 47, width: c.bounds.width, height: 24), 12.5, pale, .regular, .center)
+        let hint = lucky.recommendations?.choices[lucky.recommendationIndex].reason ?? luckyMode.hint
+        label(hint, R(x: 10, y: y + 47, width: c.bounds.width - 20, height: 24), 12.5, pale, .regular, .center)
     }
 
     func luckyPage(_ c: Surface) {
@@ -143,7 +148,8 @@ extension Player {
         let gap: CGFloat = compact ? 13 : 21
         var y = center - floor((titleHeight + gap * 3 + 145) / 2)
         icon("sparkles", R(x: x, y: y, width: 19, height: 22), 14, linkBlue)
-        label(L("lucky.todayPick"), R(x: x + 24, y: y, width: space - 24, height: 22), 13, linkBlue, .semibold)
+        let heading = lucky.recommendations == nil ? L("lucky.todayPick") : L("music.title")
+        label(heading, R(x: x + 24, y: y, width: space - 24, height: 22), 13, linkBlue, .semibold)
         y += 19 + gap
         let titleRect = R(x: x, y: y, width: space, height: titleHeight)
         (title as NSString).draw(with: titleRect, options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine],

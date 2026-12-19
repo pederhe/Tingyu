@@ -143,15 +143,19 @@ extension Player {
             L("collection.useTheSelectedFoldersYearsAs"), L("collection.useYears")) { correct(changes) }
     }
 
-    func editTags(_ items: [Track]) {
-        guard let first = items.first else { return }
-        let fields = [
+    static var editableFields: [(String, String)] {
+        [
             ("title", L("field.song")), ("artist", L("field.artist")), ("album", L("field.album")), ("albumartist", L("booklets.albumArtist")),
             ("year", L("collection.originalYear")), ("edition", L("collection.editionYear")), ("disc", L("collection.disc")), ("number", L("collection.track")),
             ("genre", L("collection.genre")), ("language", L("collection.language")), ("country", L("collection.region")), ("label", L("collection.label")),
             ("catalognumber", L("collection.catalogNo")), ("media", L("collection.medium")), ("master", L("collection.mastering")), ("recording", L("collection.recorded")),
             ("composer", L("collection.composer")), ("lyricist", L("collection.lyricist")), ("arranger", L("collection.arranger")), ("producer", L("collection.producer")),
             ("tags", L("collection.tags")), ("comment", L("collection.notes")), ("intro", L("collection.albumNotes"))]
+    }
+
+    func editTags(_ items: [Track]) {
+        guard let first = items.first else { return }
+        let fields = Self.editableFields
         let alert = NSAlert()
         alert.messageText = items.count == 1 ? first.title : L("collection.batchEdit", items.count)
         alert.informativeText = L("collection.editsApplyOnlyInTingyuLeave") +

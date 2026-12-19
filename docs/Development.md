@@ -35,6 +35,10 @@ Keep file access, user interface work, string lookup and network I/O outside rea
 
 ## Check a change
 
+See the [performance milestones](Listening-Roadmap.zh-CN.md) for the optional listening journal and music recommendations. The offline recommendation suite uses substitute processes and synthetic data. It does not sign in or send a prompt to a model. The off-screen suite tests cached playback and revocation through a temporary local MCP session.
+
+[Curation Center](Curation.md) has independent read and proposal scopes. The off-screen tests use disposable music tags to verify local IPC capabilities, field locks, incremental diagnostics, preview, atomic apply and persistent undo. They also measure a simulated 50,000-track library. Use the results for comparisons on the same Mac.
+
 ```bash
 ./Tests/Localization/run.sh
 ./Scripts/test.sh

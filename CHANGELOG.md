@@ -1,5 +1,23 @@
 # Changelog · 更新记录
 
+## 3.1.0 — AI Recommendations and Open MCP
+
+- **AI recommendations**. Pick albums and tracks with Codex, Antigravity (agy) or Claude Code. Generate a batch in the background and switch between cached picks without another AI call. Save personal stations and optionally record listening history.
+- **Open MCP tools**. Give a trusted client temporary read access or let it propose metadata corrections, artist merges, edition groups and multi-disc sets for review.
+- **Curation Center**. Check new or changed editions, preview local title cleanup, protect fields and undo the last batch. Only your approval applies corrections in Tingyu. Original files stay intact.
+- Select and copy album titles and details from the album page.
+
+AI and MCP are off by default. External clients may transmit metadata and use your plan allowance. See [For You](https://github.com/pederhe/Tingyu/blob/v3.1.0/docs/Getting-Started.md#listening-journal-and-for-you), [Curation Center](https://github.com/pederhe/Tingyu/blob/v3.1.0/docs/Curation.md) and [privacy](https://github.com/pederhe/Tingyu/blob/v3.1.0/PRIVACY.md).
+
+### 简体中文
+
+- **AI 推荐**。使用已登录的 Codex、Antigravity（agy）或 Claude Code 在后台选曲，切换缓存推荐无需再次调用 AI。支持私人电台和可选的收听记录。
+- **开放 MCP 接口**。临时授权你信任的客户端只读查询曲库，或允许它提交资料修正、艺人合并、版本归组和多碟整理建议。
+- **整理中心**。按版本检查新增或变动的专辑资料，预览标题清理，锁定字段或整批撤销。修改由你确认后在听屿中生效，原始文件保持不变。
+- 支持在专辑详情页选中并复制标题和专辑信息。
+
+AI 和 MCP 默认关闭。外部工具可能将资料发送给服务商并消耗额度。详见[为你推荐](https://github.com/pederhe/Tingyu/blob/v3.1.0/docs/Getting-Started.zh-CN.md#收听记录与为你推荐)、[整理中心](https://github.com/pederhe/Tingyu/blob/v3.1.0/docs/Curation.zh-CN.md)和[隐私说明](https://github.com/pederhe/Tingyu/blob/v3.1.0/PRIVACY.md#隐私说明)。
+
 ## 2.4.0 — Surprise Me
 
 - Start an album or a song from your library, category or folder. Rediscover older plays and try unplayed albums. Skip offline sources and return to your previous queue and position.

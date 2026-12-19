@@ -103,6 +103,7 @@ final class ReviewTable: NSObject, NSTableViewDataSource, NSTableViewDelegate {
 extension Player {
     func libraryTools() -> NSMenu {
         let menu = NSMenu()
+        menu.option(L("curation.title")) { self.showCuration() }
         menu.option(L("libraryTools.favoriteAlbums")) { self.favoriteRecords() }
         menu.option(L("libraryTools.ratedSongs")) { self.review(L("libraryTools.ratedSongsLabel"), self.catalog.byID.entries.filter { self.prefs.shelf.ratings[$0.id] != nil }) }
         menu.sep()

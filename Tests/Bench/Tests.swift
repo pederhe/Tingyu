@@ -428,6 +428,8 @@
                     precondition(pool.draw(.albums, state: self.prefs, seen: [], avoiding: nil, offline: [])?.songs.count == 10)
                     precondition(pool.draw(.songs, state: self.prefs, seen: [], avoiding: nil, offline: [])?.song != nil)
                     print("50k album and song draws", ProcessInfo.processInfo.systemUptime - drawStart)
+                    self.measureRecommendations()
+                    self.measureCuration()
                     delay(0.35) {
                         let s = ProcessInfo.processInfo.systemUptime
                         self.search.stringValue = "远岸"
@@ -459,6 +461,11 @@
                                     wait({ self.shelfReady && self.selected.count == cards[0].tracks }) {
                                         let warm = ProcessInfo.processInfo.systemUptime
                                         self.back()
+                                            precondition(self.shelfReady && self.catalog.categories.count == 771)
+                                            print("50k cached category data ready", ProcessInfo.processInfo.systemUptime - warm)
+                                            // Match the asynchronous checks by allowing AppKit
+                                            // to display the restored cards before the next view.
+                                            self.window.displayIfNeeded()
                                         wait({ self.shelfReady && self.catalog.categories.count == 771 }) {
                                             print("50k return to categories", ProcessInfo.processInfo.systemUptime - warm)
                                             self.setGrouping(.decade)
@@ -556,6 +563,18 @@
                         self.position = 3.2
                         self.like(t)
                         self.viewAlbum(self.catalog.albums.first { $0.first.id == t.id }!)
+                        let title = self.albumTitleField
+                        let info = self.albumInfoField
+                        precondition(!title.isHidden && title.isSelectable && !title.isEditable)
+                        precondition(!info.isHidden && info.isSelectable && !info.isEditable)
+                        precondition(title.stringValue == self.detail?.title && info.stringValue.contains(t.displayAlbumArtist))
+                        title.selectText(nil)
+                        let editor = title.currentEditor()!
+                        precondition(editor.selectedRange == NSRange(location: 0, length: title.stringValue.utf16.count))
+                        editor.selectedRange = NSRange(location: 0, length: 1)
+                        self.layout()
+                        precondition(title.currentEditor()?.selectedRange == NSRange(location: 0, length: 1))
+                        self.window.makeFirstResponder(nil)
                         let previousExclusive = self.prefs.exclusive
                         self.prefs.exclusive = true
                         self.redraw()
@@ -566,6 +585,7 @@
                         snap("detail")
                         self.side.hits.first { $0.tip == L("library.folders") }!.click()
                         wait({ self.catalog.tree.count >= 4 }) {
+                            precondition(title.isHidden && info.isHidden)
                             snap("folder")
                             let folderButton = self.folders.hits.first { $0.tip == parent(t.path) }!
                             folderButton.click()

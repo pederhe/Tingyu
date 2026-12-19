@@ -7,6 +7,7 @@ extension Player {
             prefs = state
         }
         prefs.gain = max(0, min(1, prefs.gain))
+        if prefs.musicProvider != nil || prefs.musicCacheSaved == true { loadMusicCache() }
         if prefs.uid.isEmpty || !prefs.exclusive { prefs.dop = false }
         prefs.loop = max(0, min(2, prefs.loop))
         prefs.sort = max(0, min(sorts.count - 1, prefs.sort))
@@ -45,6 +46,15 @@ extension Player {
         root.paint = { [weak self] c in self?.background(c) }
         side.paint = { [weak self] c in self?.paintSide(c) }
         page.paint = { [weak self] c in self?.paintPage(c) }
+        for field in [albumTitleField, albumInfoField] {
+            field.isSelectable = true
+            field.usesSingleLineMode = true
+            field.lineBreakMode = .byTruncatingTail
+            page.addSubview(field)
+        }
+        albumTitleField.font = .systemFont(ofSize: 25, weight: .bold)
+        albumInfoField.font = .systemFont(ofSize: 14)
+        albumInfoField.textColor = .secondaryLabelColor
         folders.paint = { [weak self] c in self?.paintFolders(c) }
         bar.paint = { [weak self] c in self?.transport(c) }
         search.placeholderString = L("menu.search")
@@ -59,6 +69,8 @@ extension Player {
         engine.onTransition = { [weak self] t in
             guard let s = self else { return }
             s.joinPlayCount(t)
+            s.listeningRun?.join()
+            s.closeListen(.finished)
             if s.prefs.loop != 2 || s.now?.id != t.id {
                 s.consumePriority()
                 s.rememberCurrent()
@@ -76,6 +88,7 @@ extension Player {
             }
             s.preview = nil
             s.position = 0
+            s.beginListen(t, from: 0, continuing: false, source: s.prefs.loop == 2 ? .repeated : .queue)
             s.started(t)
         }
         engine.onBuffering = { [weak self] waiting in
@@ -167,12 +180,31 @@ extension Player {
     }
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
     func applicationWillTerminate(_ notification: Notification) {
+        curator?.stopSharing()
+        musicBridge?.stop()
+        let inFlight = music.task != nil
+        cancelMusicJob()
         samplePlayCount()
+        closeListen(.quit)
+        // Start the last batch alongside the existing state save. Quit may
+        // be called inside a main-queue job, so neither worker needs a reply
+        // from the main queue, even when AppKit is running a modal loop.
+        let deadline = DispatchTime.now() + 0.45
+        let remaining = DispatchGroup()
+        if let journal {
+            remaining.enter()
+            journal.finish { remaining.leave() }
+        }
+        if inFlight {
+            remaining.enter()
+            music.worker.async { remaining.leave() }
+        }
         rememberShelfPosition()
         save(true)
         library.cancel()
         analysis?.cancel()
         engine.shutdown()
+        _ = remaining.wait(timeout: deadline)
     }
     func application(_ sender: NSApplication, openFiles filenames: [String]) {
         add(filenames.map { URL(fileURLWithPath: $0) })
@@ -215,7 +247,15 @@ extension Player {
             return sub
         }
         let a = group(L("app.name"))
-        a.option(L("menu.aboutTingyu")) { NSApp.orderFrontStandardAboutPanel(nil) }
+        a.option(L("menu.aboutTingyu")) {
+            let style = NSMutableParagraphStyle()
+            style.alignment = .center
+            let summary = NSAttributedString(string: L("app.intro"), attributes: [
+                .font: NSFont.systemFont(ofSize: NSFont.smallSystemFontSize),
+                .foregroundColor: NSColor.secondaryLabelColor, .paragraphStyle: style
+            ])
+            NSApp.orderFrontStandardAboutPanel(options: [.credits: summary])
+        }
         a.option(L("menu.audioOutput"), false, ",") { self.outputs() }
         a.sub(L("language.title"), languageMenu())
         a.sep()
@@ -232,10 +272,13 @@ extension Player {
         f.option(L("menu.newSmartPlaylist")) { self.smartEditor() }
         f.sep()
         f.option(L("menu.libraryTools")) { self.libraryTools().show() }
+        f.option(L("curation.title")) { self.showCuration() }
+        f.option(L("listens.title")) { self.listeningMenu().show() }
+        f.option(L("music.title")) { self.musicMenu().show() }
         f.option(L("menu.backUpLibrary")) { self.exportLibraryBackup() }
         f.option(L("menu.restoreLibrary")) { self.restoreLibraryBackup() }
         f.sep()
-        f.option(L("menu.closeWindow"), false, "w") { self.window.performClose(nil) }
+        f.option(L("menu.closeWindow"), false, "w") { (NSApp.keyWindow ?? self.window).performClose(nil) }
         let e = group(L("menu.edit"))
         for (name, key, sel) in [
             (L("menu.undo"), "z", "undo:"), (L("menu.cut"), "x", "cut:"), (L("menu.copy"), "c", "copy:"), (L("menu.paste"), "v", "paste:"),
@@ -411,6 +454,7 @@ extension Player {
                 if scroll.contentSize.width == contentWidth { break }
             }
         }
+        layoutAlbumText()
         if mini {
             bar.frame = root.bounds
         } else {
@@ -424,6 +468,10 @@ extension Player {
 #if DEBUG
     _ = began
 #endif
+if CommandLine.arguments.dropFirst().first == "--music-mcp" {
+    MusicRPC.serve()
+    exit(0)
+}
 let app = NSApplication.shared
 let player = Player()
 app.setActivationPolicy(.regular)

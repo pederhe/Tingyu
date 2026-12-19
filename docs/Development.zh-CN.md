@@ -1,5 +1,9 @@
 # 开发指南
 
+[收听记录与智能推荐里程碑](Listening-Roadmap.zh-CN.md)
+
+[整理中心](Curation.zh-CN.md)使用独立的只读和提案授权。离屏测试用临时曲库验证本机通信权限、字段锁、增量检查、预览、批量应用和跨启动撤销记录，并对 5 万首模拟歌曲计时。性能结果用于同机对比。
+
 [English](Development.md) · [简体中文主页](../README.zh-CN.md) · [翻译指南（英文）](Localization.md)
 
 ## 构建环境
@@ -73,12 +77,13 @@ python3 Tests/Privacy/test.py
 ./Tests/Bench/run.sh
 ```
 
-第一条命令依次运行九组离线测试。安装测试可用 `python3 Tests/Install/test.py` 单独运行，其余各组可运行对应目录下的 `run.sh`。
+第一条命令依次运行十组离线测试。安装测试可用 `python3 Tests/Install/test.py` 单独运行，其余各组可运行对应目录下的 `run.sh`。
 
 | 测试 | 覆盖范围 |
 | --- | --- |
 | Albums · Network | 合成专辑封面、旧索引、模拟挂载、身份冲突、迁移、重连与退避 |
 | PlayCounts · Search | 进度、暂停、定位、恢复、无缝切歌、艺人别名和多字段搜索 |
+| Recommendations | 模拟慢速 CLI、取消、超时、输出限制、缓存、偏好、电台和只读 MCP 消息 |
 | DoP · DoPHAL · DoPPlayback | 文件解析、标记、整数载波、连续播放和失败恢复，使用模拟设备 |
 | Precision | 合成整数 WAV、FLAC 和 ALAC 的逐样本检查与定位 |
 | Install | 在临时目录验证旧版改名、重复安装、版本冲突、符号链接和安装失败保护，不写入「应用程序」 |

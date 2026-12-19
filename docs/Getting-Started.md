@@ -2,7 +2,7 @@
 
 [English home](../README.md) · [简体中文使用指南](Getting-Started.zh-CN.md)
 
-Tingyu 2.4.0 runs on macOS 14 or later. The same universal build supports Apple silicon and Intel Macs. [Build the app](../README.md#build-and-run) and open it to get started.
+Tingyu runs on macOS 14 or later. The same universal build supports Apple silicon and Intel Macs. [Build the app](../README.md#build-and-run) and open it to get started.
 
 ## Install or update
 
@@ -37,6 +37,22 @@ Use the mode selector or right-click the sidebar entry. Tingyu remembers the las
 - **Track Radio** picks individual songs. The heart saves the current song.
 
 In a category or folder, click the dice beside Play All to draw from the current results, including search and quality filters. Browse freely and click **Surprise Me** again to return to the current pick. Click **Restore Queue** or press Esc on that page to return to your earlier queue and position. Quitting the app preserves that queue too. Starting a different selection or clearing the queue ends the session and replaces the queue.
+
+## Curation Center
+
+Open **Library → Curation Center** to check edition and track metadata and preview local title cleanup. Optionally grant temporary MCP access to read data or propose edits. See [Curation Center and tools](Curation.md).
+
+## Listening Journal and For You
+
+Under **Library → Listening Journal**, optionally enable detailed history. The summary covers the last 1,024 ended plays. Clearing the journal leaves favorites, recent items and standard counts intact.
+
+In **Library → For You**, select an installed official CLI and sign in using that tool. The selection alone sends nothing. Choose **Preview and generate** on the unfiltered album wall for full albums or from another page to sample individual tracks across the library. Check the request and usage settings before sending. A background task can be cancelled and will never start playback. Play the cached results when ready. Switch picks or restore your queue without calling AI. Edit your own preferences separately from inferred suggestions.
+
+**Personal stations** stores up to eight requests and their latest selections. Play a saved station offline or ask for similar artists or genres locally. Refreshing a station requires confirmation. Automatic updates are separately opt-in for Codex and agy, at most once in 24 hours while viewing an unfiltered album wall. Claude Code is manual only.
+
+**Clear recommendations and stations** also removes saved notes and inferred preferences and stops automatic updates. Turning the provider off keeps cached selections available. Clearing saved data preserves current playback.
+
+**Share read-only via MCP** copies a session-specific server configuration. Use its command, arguments and environment only with a trusted local client. A search inspects up to 1,024 tracks and returns up to 20 matches. Use nextOffset to continue, even after an empty page. The client can also see existing audio measurements and inferred artist and genre preferences. Stop sharing or quit Tingyu to revoke access. Read the [privacy notes](../PRIVACY.md) before enabling either integration.
 
 ## Browse categories and folders
 

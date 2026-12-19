@@ -9,6 +9,7 @@ final class RecordStore {
         var measurements: [String: Measurement]
     }
     private var installed: UUID?
+    private var installedReceipt: UUID?
     private(set) var unavailable = false
     private var generation: UInt64?
     private let settings: URL
@@ -22,6 +23,7 @@ final class RecordStore {
     // Called once at launch, then access is serialized on Player.writer.
     func read() throws -> Settings {
         var state = try JSONDecoder().decode(Settings.self, from: Data(contentsOf: settings))
+        installedReceipt = state.curationReceipt
         if let id = state.registryFile {
             guard let data = try? Data(contentsOf: file(id)),
                   let registry = try? JSONDecoder().decode(Registry.self, from: data) else {
@@ -62,6 +64,10 @@ final class RecordStore {
         }
         installed = id
         generation = revision
+        if let old = installedReceipt, old != state.curationReceipt {
+            try? FileManager.default.removeItem(at: CurationReceipt.url(old))
+        }
+        installedReceipt = state.curationReceipt
         if let previous, previous != installed { try? FileManager.default.removeItem(at: file(previous)) }
     }
 }

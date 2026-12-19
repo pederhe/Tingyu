@@ -63,8 +63,12 @@ extension Player {
 
     /// Called by the existing playback timer, also when the window is hidden.
     func samplePlayCount() {
-        guard playing, !starting, let track = now, prefs.playProgress?.counted == false else { return }
-        recordListening(track, until: engine.position)
+        guard playing, !starting, let track = now else { return }
+        let counting = prefs.playProgress?.counted == false
+        guard counting || listeningRun != nil else { return }
+        let seconds = engine.position
+        listeningRun?.observe(seconds)
+        if counting { recordListening(track, until: seconds) }
     }
 
     /// On a gapless join the engine has already rebased its clock to the new

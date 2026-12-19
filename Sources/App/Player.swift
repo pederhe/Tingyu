@@ -25,6 +25,12 @@ struct Settings: Codable {
     var recentGrid: Bool?
     var categoryOptions: CategoryOptions?
     var luckyMode: String?
+    var keepListens: Bool?
+    var musicProvider: String?
+    var updateDaily: Bool?
+    var musicCacheSaved: Bool?
+    var curationRules: CurationRules?
+    var curationReceipt: UUID?
     var gain: Float = 0.25
     var gainBeforeMute: Float?
     var outputProfiles: [String: OutputProfile]?
@@ -47,6 +53,7 @@ func trackOrder(_ a: Track, _ b: Track) -> Bool {
 struct Catalog {
     var byID = TrackLookup()
     var albums = [Album]()
+    var completeAlbumRules: AlbumRules?
     var directory = [ArtistCard](), people = [ArtistCard]()
     var profile: ArtistCard?
     var artistTab: ArtistTab = .records
@@ -99,6 +106,8 @@ final class Player: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSearchF
     var outputPopover: NSPopover?
     var volumePopover: NSPopover?
     let root = Surface(), page = Surface(), bar = Surface(), side = Surface(), folders = Surface(), timeView = Surface()
+    let albumTitleField = NSTextField(labelWithString: "")
+    let albumInfoField = NSTextField(labelWithString: "")
     lazy var scroll = scrollArea(page)
     lazy var tree = scrollArea(folders)
     lazy var rail = scrollArea(side)
@@ -117,6 +126,12 @@ final class Player: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSearchF
     var registryRevision: UInt64 = 0
     var prefs = Settings(), catalog = Catalog()
     var lucky = LuckySession()
+    var listeningRun: ListeningRun?
+    var journal: ListeningJournal?
+    var music = MusicSession()
+    var musicBridge: MusicBridge?
+    var curator: CurationSession?
+    var curationWindow: CurationWindow?
     #if DEBUG
         var simulatePlayback = false
     #endif
@@ -176,7 +191,7 @@ final class Player: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSearchF
     var outText: String { playing && !starting ? (realHog ? L("player.exclusive") : L("player.shared")) : (prefs.exclusive ? L("player.exclusiveStandby") : L("player.shared")) }
     var selected: [Track] { detail?.songs ?? catalog.display }
     var demoRoot: URL { demoDirectory }
-    func save(_ immediate: Bool = false) {
+    func save(_ immediate: Bool = false, enqueueNow: Bool = false) {
         saveJob?.cancel()
         let task = DispatchWorkItem { [weak self] in
             guard let s = self else { return }
@@ -196,9 +211,9 @@ final class Player: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSearchF
             }
         }
         saveJob = task
-        if immediate {
+        if immediate || enqueueNow {
             task.perform()
-            writer.sync {}
+            if immediate { writer.sync {} }
         } else {
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.4, execute: task)
         }
@@ -302,6 +317,7 @@ final class Player: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSearchF
                 list = result.display
             } else if mode < 2 {
                 result.albums = Album.organize(list, rules: state.organization ?? AlbumRules())
+                if q.isEmpty && filter == .any { result.completeAlbumRules = state.organization ?? AlbumRules() }
                 if mode == 1 && state.sort > 0 {
                     result.albums.sort { a, b in
                         if mode == 1 && state.sort == 3 && a.first.year != b.first.year {
@@ -326,6 +342,10 @@ final class Player: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSearchF
                 s.selectedRows.removeAll()
                 s.selectionOrigin = 0
                 s.catalog = result
+                if ready { s.curator?.libraryChanged() }
+                if ready && mode < 2 && q.isEmpty && filter == .any && !result.albums.isEmpty {
+                    s.offerDailyUpdate()
+                }
                 if mode == 2 && focus != nil && result.profile == nil {
                     s.artistID = nil
                     s.quality = .any
@@ -473,6 +493,22 @@ final class Player: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSearchF
         catalog.display = []
         catalog.albums = []
         window.makeFirstResponder(nil)
+        // The unfiltered overview is already in the immutable category
+        // index. Reuse its card array directly, avoiding an empty layout
+        // followed by a second layout behind search and thumbnail work.
+        if categoryHome, prefs.browsing.group != .custom, !library.scanning,
+           !pendingRestore, pendingPlaylists.isEmpty, catalog.byID.revision == revision,
+           let cached = catalog.categoryIndex, cached.kind == prefs.browsing.group,
+           library.roots.count <= 128, cached.rules == albumRules, cached.roots == Set(library.roots) {
+            version += 1
+            filterJob?.cancel()
+            filterJob = nil
+            page.hover = nil
+            catalog.categories = cached.cards
+            layout()
+            restoreShelfPosition()
+            return
+        }
         recompute(top: true)
         layout()
     }
@@ -509,7 +545,7 @@ final class Player: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSearchF
     }
     func toggle() {
         if playing {
-            pause()
+            pause(userInitiated: true)
             return
         }
         if let t = now {
@@ -528,10 +564,11 @@ final class Player: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSearchF
         start(list[at])
         if section == 7 { recompute() }
     }
-    func start(_ t: Track, _ from: Double = 0, continuing: Bool = false) {
+    func start(_ t: Track, _ from: Double = 0, continuing: Bool = false, source: Listen.Source = .selected) {
         guard !confirmingDoP else { return }
         lucky.pending = nil
         preparePlayCount(t, continuing: continuing)
+        if !continuing || now?.id != t.id { closeListen(.skipped) }
         guard library.canAccess(t.path) else {
             pause()
             now = t
@@ -584,6 +621,7 @@ final class Player: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSearchF
             if simulatePlayback {
                 starting = false
                 beginPlayCount(t, from: from)
+                beginListen(t, from: from, continuing: continuing, source: source)
                 started(t)
                 return
             }
@@ -599,12 +637,14 @@ final class Player: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSearchF
                 s.deviceName = dev
                 s.realHog = hog
                 s.beginPlayCount(t, from: from)
+                s.beginListen(t, from: from, continuing: continuing, source: source)
                 s.started(t)
             },
             onEnd: { [weak self] err in
                 guard let s = self else { return }
                 s.position = s.starting ? s.position : s.engine.position
                 s.endPlayCount(failed: err != nil)
+                s.closeListen(err == nil ? .finished : .failed)
                 s.stopped()
                 if let err {
                     if direct { s.dopConfirmed = false }
@@ -657,10 +697,11 @@ final class Player: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSearchF
         mediaInfo()
         redraw()
     }
-    func pause() {
+    func pause(userInitiated: Bool = false) {
         lucky.pending = nil
         guard playing else { return }
         samplePlayCount()
+        if userInitiated { listeningRun?.value.pauses += 1 }
         position = elapsed
         engine.stop()
         stopped()
@@ -670,7 +711,7 @@ final class Player: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSearchF
         guard !queue.isEmpty else { return }
         if auto && lucky.pending != nil { return }
         if prefs.loop == 2 && auto {
-            start(queue[cursor])
+            start(queue[cursor], source: .repeated)
             return
         }
         if cursor + 1 < queue.count {
@@ -693,7 +734,7 @@ final class Player: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSearchF
             redraw()
             return
         }
-        start(queue[cursor])
+        start(queue[cursor], source: auto ? .queue : .selected)
     }
     func prev() {
         guard !queue.isEmpty else { return }
@@ -732,6 +773,7 @@ final class Player: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSearchF
     }
     func seek(_ p: Double) {
         guard let t = now else { return }
+        listeningRun?.value.seeks += 1
         position = min(max(0, t.duration - 0.07), max(0, p))
         preview = nil
         if playing {
@@ -782,7 +824,7 @@ final class Player: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSearchF
         bind(c.nextTrackCommand) { self.next() }
         bind(c.previousTrackCommand) { self.prev() }
         bind(c.playCommand) { if !self.playing && self.now != nil { self.toggle() } }
-        bind(c.pauseCommand) { self.pause() }
+        bind(c.pauseCommand) { self.pause(userInitiated: true) }
         c.changePlaybackPositionCommand.addTarget { e in
             guard let e = e as? MPChangePlaybackPositionCommandEvent else { return .commandFailed }
             DispatchQueue.main.async { self.seek(e.positionTime) }

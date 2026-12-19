@@ -139,6 +139,7 @@ extension Player {
     func clearQueue() {
         guard !queue.isEmpty, confirm(L("queue.clearThePlayQueue"), L("queue.thisStopsPlaybackYourPlaylistsAnd"), L("queue.clear")) else { return }
         pause()
+        closeListen(.stopped)
         endLucky()
         now = nil
         cursor = 0

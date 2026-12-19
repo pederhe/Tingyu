@@ -66,6 +66,9 @@ extension Player {
         menu.option(L("menu.audioOutput")) { self.outputs() }
         menu.sub(L("browse.libraryAndSources"), sourceMenu())
         menu.sub(L("menu.libraryToolsLabel"), libraryTools())
+        menu.option(L("curation.title")) { self.showCuration() }
+        menu.sub(L("listens.title"), listeningMenu())
+        menu.sub(L("music.title"), musicMenu())
         menu.sub(L("menu.nasAndAutoRefresh"), networkMenu())
         menu.sep()
         menu.option(L("menu.newSmartPlaylist")) { self.smartEditor() }
@@ -153,6 +156,10 @@ extension Player {
         menu.option(L("artistEdit.addToPlayQueue")) { self.enqueue(songs) }
         menu.sep()
         menu.sub(L("artistEdit.addToPlaylist"), playlistMenu(songs))
+        menu.option(L("menu.copyAlbumTitle")) {
+            NSPasteboard.general.clearContents()
+            NSPasteboard.general.setString(a.title, forType: .string)
+        }
         menu.option(L("libraryTools.showInFinder")) { self.revealSong(a.first) }
         if a.edition != nil || songs.allSatisfy({ $0.albumID == a.first.albumID }) { albumCollection(a, menu) }
         menu.option(L("albums.analyzeAndCompareEditions")) { self.measurements(a.versions.isEmpty ? songs : a.versions.flatMap(\.songs)) }
