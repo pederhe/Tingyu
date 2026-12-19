@@ -221,7 +221,7 @@ private final class OutputPanel: NSViewController, NSMenuDelegate {
     private func updateMode() {
         guard let prefs = player?.prefs else { return }
         exclusive.state = prefs.exclusive ? .on : .off
-        exclusive.detail = prefs.dop ? L("output.disablingExclusiveOutputAlsoDisablesDoP") : L("output.onlyTingyuUsesThisDeviceDuring")
+        exclusive.detail = prefs.dop ? L("output.disablingExclusiveOutputAlsoDisablesDoP") : L("output.onlyPhonoCoveUsesThisDeviceDuring")
         match.isEnabled = prefs.exclusive
         match.state = prefs.exclusive && prefs.match ? .on : .off
         if prefs.dop {
@@ -239,7 +239,7 @@ private final class OutputPanel: NSViewController, NSMenuDelegate {
             dop.detail = L("output.selectUSBAbove")
         } else if let candidate {
             if prefs.gain == 0 {
-                dop.detail = L("output.pausePlaybackAndUnmuteTingyuBefore")
+                dop.detail = L("output.pausePlaybackAndUnmutePhonoCoveBefore")
             } else {
                 dop.detail = (prefs.dop ? L("output.volumeBypassed") : L("dop.availableCarriers")) + candidate.dopLevels
             }
@@ -280,7 +280,7 @@ private final class OutputPanel: NSViewController, NSMenuDelegate {
             let alert = NSAlert()
             alert.alertStyle = .warning
             alert.messageText = L("output.volumePrompt", name)
-            alert.informativeText = L("output.tingyusSavedVolumeForThisDevice")
+            alert.informativeText = L("output.phonocovesSavedVolumeForThisDevice")
             alert.addButton(withTitle: L("output.keepCurrentVolume", OutputPath.percent(gain))).keyEquivalent = "\r"
             alert.addButton(withTitle: L("output.restore", OutputPath.percent(saved)))
             louder = alert.runModal() == .alertSecondButtonReturn
@@ -311,7 +311,7 @@ private final class OutputPanel: NSViewController, NSMenuDelegate {
                     return
                 }
                 guard player.prefs.gain > 0 else {
-                    player.message(L("output.tingyuIsMutedDoPRemainsOff"))
+                    player.message(L("output.phonocoveIsMutedDoPRemainsOff"))
                     return
                 }
                 player.dopConfirmed = true

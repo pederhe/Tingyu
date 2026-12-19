@@ -14,18 +14,18 @@
 
 | 命令 | 结果 |
 | --- | --- |
-| `./build.sh release` | 生成通用应用 `build/.release.noindex/Tingyu.app` |
-| `./build.sh debug` | 当前架构、关闭 Swift 优化，生成 `build/.debug.noindex/Tingyu.app` |
-| `./build.sh test` | 当前架构、打开优化和测试入口，生成 `build/.test.noindex/Tingyu.app` |
-| `./build.sh install` | 安装或更新 `/Applications/Tingyu.app` |
+| `./build.sh release` | 生成通用应用 `build/.release.noindex/PhonoCove.app` |
+| `./build.sh debug` | 当前架构、关闭 Swift 优化，生成 `build/.debug.noindex/PhonoCove.app` |
+| `./build.sh test` | 当前架构、打开优化和测试入口，生成 `build/.test.noindex/PhonoCove.app` |
+| `./build.sh install` | 安装或更新 `/Applications/PhonoCove.app` |
 
 可以用 `BUILD_DIR` 覆盖构建目录。显式指定 `release` 可避免安装。在保留了本地 `build/.install-to-applications` 标记且未设置 `BUILD_DIR` 的环境中，无参数运行脚本会进入安装模式。
 
 各构建模式将应用副本和中间文件放在独立的 `.noindex` 隐藏目录中，指定 `BUILD_DIR` 时也沿用此规则。Spotlight 仍可搜索「应用程序」里的正式版。离屏测试退出时会从 Launch Services 注销临时测试应用。
 
-运行 `./build.sh install` 前先退出听屿。安装工具会检查应用标识、版本号、构建号和运行状态。如果只有旧版 `/Applications/听屿.app`，工具会在校验新版副本后将其升级为 `/Applications/Tingyu.app`。如果两个名称同时存在，工具会停止并保留两份应用。请核对版本，将其中一份移出「应用程序」后重试。正式版的应用标识 `app.tingyu.privateplayer` 和曲库目录 `~/Library/Application Support/听屿` 保持不变。
+运行 `./build.sh install` 前先退出播放器。安装工具会检查应用标识、可执行文件、版本号、构建号和运行状态。校验新版副本后，它会把旧版 `Tingyu.app` 或 `听屿.app` 升级为 `PhonoCove.app`。发现多个副本时会停止安装并保留现状。正式版沿用 `app.tingyu.privateplayer` 和已有的 `~/Library/Application Support/听屿/`。新用户的曲库保存在 `~/Library/Application Support/留声湾/`。
 
-正式版使用本机听屿数据。调试版、测试版按各自的应用标识使用独立数据目录。只有启用 DEBUG 的程序会读取 `TINGYU_HOME`，用于把测试数据放进临时目录。
+正式版使用本机留声湾数据。调试版、测试版按各自的应用标识使用独立数据目录。只有启用 DEBUG 的程序会读取 `PHONOCOVE_HOME`，用于把测试数据放进临时目录。
 
 ### FFmpeg
 
@@ -89,7 +89,7 @@ python3 Tests/Privacy/test.py
 | Install | 在临时目录验证旧版改名、重复安装、版本冲突、符号链接和安装失败保护，不写入「应用程序」 |
 | Localization | 单独检查各语言的界面、权限文案和格式参数，验证未支持的首选语言回退到英文 |
 
-`TINGYU_STRESS_HOURS=24 ./Tests/DoPHAL/run.sh` 可加速模拟 24 小时的样本流。隐私测试使用临时目录和模拟数据，检查公开清单、暂存内容、路径、敏感文本及素材变更。
+`PHONOCOVE_STRESS_HOURS=24 ./Tests/DoPHAL/run.sh` 可加速模拟 24 小时的样本流。隐私测试使用临时目录和模拟数据，检查公开清单、暂存内容、路径、敏感文本及素材变更。
 
 `Tests/Bench/run.sh` 需要图形会话并会构建优化测试版。默认不播放音频，覆盖离屏界面、试听曲导入、收藏、智能歌单、分类规则、目录导航、备份恢复和升级。五万首模拟曲库用于测试搜索与滚动、核对分类数量，并分别记录首次分组和返回总览的耗时。截图与测试索引保留在 `.build/tests/`，请勿整批提交。
 
@@ -104,14 +104,14 @@ python3 Tests/Privacy/test.py
 在干净的公开源码仓库中复核暂存内容，选择一个尚不存在的压缩包名称，再运行以下命令。
 
 ```bash
-python3 Scripts/public_source.py --tracked --zip dist/source.noindex/Tingyu-source.zip
+python3 Scripts/public_source.py --tracked --zip dist/source.noindex/phonocove-source.zip
 ```
 
 解压的源码目录没有 Git 元数据，可省略 `--tracked`。工具只将清单内已检查的文件写入 ZIP，保留脚本执行权限，排除旧提交、扩展属性和本地时间戳。它不会改动仓库历史。更新清单的方法见[贡献指南](../CONTRIBUTING.md)。
 
 对外分发应用前，确认 [Info.plist](../Resources/Info.plist) 与[更新记录](../CHANGELOG.md)一致，在空目录重新构建，校验应用签名和三个可执行文件的两种架构。运行构建脚本得到的是本地临时签名版本。请明确标明实际签名和公证状态。
 
-分发含 ffmpeg 与 ffprobe 的应用时，请在同一下载位置提供对应的听屿源码、构建脚本和本次构建所用的原版 FFmpeg 源码包，保留许可和声明。详见[第三方声明](../ThirdParty/NOTICE.txt)及 [FFmpeg 的许可指南](https://ffmpeg.org/legal.html)。
+分发含 ffmpeg 与 ffprobe 的应用时，请在同一下载位置提供对应的留声湾源码、构建脚本和本次构建所用的原版 FFmpeg 源码包，保留许可和声明。详见[第三方声明](../ThirdParty/NOTICE.txt)及 [FFmpeg 的许可指南](https://ffmpeg.org/legal.html)。
 
 ## 自动发布
 
@@ -122,9 +122,9 @@ git tag v2.3.0
 git push origin refs/tags/v2.3.0
 ```
 
-[macOS 工作流](../.github/workflows/ci.yml)会运行检查，重新构建通用应用，解压验证签名和架构，再创建 GitHub Release。普通分支提交、PR、手动运行和预发布标签均不会发布。标签决定应用显示的版本号，内部构建号沿用 Info.plist。用对应版本执行 `TINGYU_RELEASE_VERSION=2.3.0 ./build.sh release` 可复现该版本的构建。
+[macOS 工作流](../.github/workflows/ci.yml)会运行检查，重新构建通用应用，解压验证签名和架构，再创建 GitHub Release。普通分支提交、PR、手动运行和预发布标签均不会发布。标签决定应用显示的版本号，内部构建号沿用 Info.plist。用对应版本执行 `PHONOCOVE_RELEASE_VERSION=2.3.0 ./build.sh release` 可复现该版本的构建。
 
-可在[更新记录](../CHANGELOG.md)中添加以 `## 2.3.0` 或 `## 2.3.0 — 标题` 开头的双语说明。没有对应章节时，发布页只使用通用安装与校验说明。将应用、听屿源码、FFmpeg 源码和 `SHA256SUMS.txt` 四个附件下载到同一目录，运行 `shasum -a 256 -c SHA256SUMS.txt` 即可校验。
+可在[更新记录](../CHANGELOG.md)中添加以 `## 2.3.0` 或 `## 2.3.0 — 标题` 开头的双语说明。没有对应章节时，发布页只使用通用安装与校验说明。将应用、留声湾源码、FFmpeg 源码和 `SHA256SUMS.txt` 四个附件下载到同一目录，运行 `shasum -a 256 -c SHA256SUMS.txt` 即可校验。
 
 在干净的仓库中运行 `python3 Scripts/release.py` 可在本地试打包。压缩包默认输出至 `dist/release.noindex/`，GitHub Actions 沿用 `dist/release/`。解压校验在临时 `.noindex` 目录内完成。自定义输出时可指定以 `.noindex` 结尾的新目录，例如 `--output dist/check-2.3.0.noindex`，避免压缩包进入 Spotlight。脚本不会上传文件。
 

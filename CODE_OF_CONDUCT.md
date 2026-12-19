@@ -12,7 +12,7 @@ Report misconduct through GitHub or a private channel provided by the maintainer
 
 ## 社区行为准则
 
-本准则适用于听屿的 Issue、Pull Request、代码评审与其他项目讨论。
+本准则适用于留声湾的 Issue、Pull Request、代码评审与其他项目讨论。
 
 - 尊重不同的经验、语言、设备与使用习惯。针对具体行为或技术方案提出意见，给出可以核实的理由。
 - 尊重隐私和作品授权。未经同意，不公开他人的个人信息、对话、音频、截图或设备记录。

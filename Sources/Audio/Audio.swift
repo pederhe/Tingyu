@@ -102,11 +102,11 @@ struct LiveAudio {
     var gain: Float
 }
 final class AudioEngine {
-    fileprivate let control = DispatchQueue(label: "com.tingyu.audio.device", qos: .userInitiated)
+    fileprivate let control = DispatchQueue(label: "com.phonocove.audio.device", qos: .userInitiated)
     fileprivate let readers: OperationQueue = {
         let q = OperationQueue()
         q.maxConcurrentOperationCount = 3  // bound outstanding reads from a sleeping network file server
-        q.name = "com.tingyu.audio.read"
+        q.name = "com.phonocove.audio.read"
         q.qualityOfService = .userInitiated
         return q
     }()
@@ -816,7 +816,7 @@ extension PlaySession {
                 } catch {
                     guard remote, !owner.producerStopped,
                         error is SourceFailure || DoPReader.interrupted(error)
-                        || (error as NSError).domain == "Tingyu.ExtraDecoder"
+                        || (error as NSError).domain == "PhonoCove.ExtraDecoder"
                     else { throw error }
                     close()
                     guard retries < 3, budget > 0 else { throw NetworkFailure.disconnected }

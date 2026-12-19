@@ -19,7 +19,7 @@ class SourceExportTests(unittest.TestCase):
         self.listing.parent.mkdir()
         self.listing.write_text(f"text {export.MANIFEST}\ntext README.md\n")
         self.readme = self.root / "README.md"
-        self.readme.write_text("听屿\n")
+        self.readme.write_text("留声湾\n")
 
     def test_unlisted_files_and_git_history_never_exported(self):
         (self.root / "Settings.json").write_text("{}")
@@ -29,9 +29,9 @@ class SourceExportTests(unittest.TestCase):
         dest = self.root / "test.zip"
         export.archive(dest, files)
         with ZipFile(dest) as archive:
-            self.assertEqual(set(archive.namelist()), {"Tingyu/" + export.MANIFEST, "Tingyu/README.md"})
+            self.assertEqual(set(archive.namelist()), {"phonocove/" + export.MANIFEST, "phonocove/README.md"})
             self.assertFalse(archive.comment)
-            self.assertEqual(archive.read("Tingyu/README.md"), self.readme.read_bytes())
+            self.assertEqual(archive.read("phonocove/README.md"), self.readme.read_bytes())
 
     def test_export_keeps_script_mode_and_omits_local_metadata(self):
         script = self.root / "build.sh"
@@ -47,7 +47,7 @@ class SourceExportTests(unittest.TestCase):
         with self.assertRaises(FileExistsError):
             export.archive(first, files)
         with ZipFile(first) as archive:
-            self.assertEqual(archive.getinfo("Tingyu/build.sh").external_attr >> 16 & 0o777, 0o755)
+            self.assertEqual(archive.getinfo("phonocove/build.sh").external_attr >> 16 & 0o777, 0o755)
             for info in archive.infolist():
                 self.assertFalse(info.extra or info.comment)
                 self.assertEqual(info.date_time, (1980, 1, 1, 0, 0, 0))

@@ -1139,8 +1139,8 @@ final class Library {
     private let directory: URL
     private var options: LibraryOptions
     private let thumbs: LibraryArtwork
-    private let queue = DispatchQueue(label: "Tingyu.localIndex", qos: .utility)
-    private let storage = DispatchQueue(label: "Tingyu.preferences", qos: .utility)
+    private let queue = DispatchQueue(label: "PhonoCove.localIndex", qos: .utility)
+    private let storage = DispatchQueue(label: "PhonoCove.preferences", qos: .utility)
     private let index = LibraryIndex()
     private var active: ScanJob?
     private var source: [Track] = []
@@ -1281,7 +1281,7 @@ final class Library {
             let busy = playing || scanning
             maintenance.connected(volume)
             checkMaintenance()
-            result?(busy ? L("library.connectedTingyuWillRefreshTheLibrary") : L("library.connectedTo") + share.label)
+            result?(busy ? L("library.connectedPhonoCoveWillRefreshTheLibrary") : L("library.connectedTo") + share.label)
             return
         case .conflict, .unknown:
             result?(L("library.theMountPointIsUnavailableOr"))

@@ -20,7 +20,7 @@ extension Player {
 // file operations are done on immutable snapshots on a serial utility queue.
 final class CurationSession {
     weak var owner: Player?
-    private let worker = DispatchQueue(label: "tingyu.curation", qos: .utility)
+    private let worker = DispatchQueue(label: "phonocove.curation", qos: .utility)
     private var generation = 0
     private var grant: UUID?
     private(set) var bridge: MusicBridge?
@@ -238,7 +238,7 @@ final class CurationSession {
         let env = [MusicBridge.variable: bridge.session.uuidString,
                    MetadataProtocol.modeKey: proposals ? MetadataProtocol.proposalMode : MetadataProtocol.readMode]
         let config: MusicRPC.Object = ["command": path, "args": ["--music-mcp"], "env": env]
-        let root = ["mcpServers": ["tingyu-curation": config]]
+        let root = ["mcpServers": ["phonocove-curation": config]]
         if let data = try? JSONSerialization.data(withJSONObject: root, options: [.prettyPrinted, .withoutEscapingSlashes]),
            let text = String(data: data, encoding: .utf8) {
             NSPasteboard.general.clearContents()

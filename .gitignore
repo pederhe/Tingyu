@@ -26,6 +26,7 @@ __pycache__/
 /ffbuild/
 /.sign.*/
 /Tests/DoPHAL/offline.*/
+/phonocove-network.*/
 /tingyu-network.*/
 *.log
 *.zip
@@ -62,6 +63,7 @@ private/
 *.sqlite*
 *.db
 *.db-*
+*.phonocovebackup
 *.tingyubackup
 *.m3u*
 *.M3U*
@@ -72,6 +74,7 @@ Backups/
 Booklets/
 CustomArtwork/
 Artwork/
+留声湾试听/
 听屿试听/
 
 # Media are private by default. Only the reviewed project assets belong in Git.

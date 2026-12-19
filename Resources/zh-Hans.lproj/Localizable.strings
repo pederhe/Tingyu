@@ -34,7 +34,7 @@
 "advanced.source" = "音源规格  ";
 "advanced.steady30Seconds" = "稳定 · 30 秒";
 "advanced.thunderbolt" = "雷雳";
-"advanced.tingyuPlaybackDiagnostics" = "听屿 · 实时播放诊断";
+"advanced.phonocovePlaybackDiagnostics" = "留声湾 · 实时播放诊断";
 "advanced.virtual" = "虚拟";
 "advanced.volumeIsLowEnableBitPerfect" = "已调低，启用原精度";
 "diagnostics.path" = "信号路径  %1$@";
@@ -62,14 +62,14 @@
 "albums.organizeAlbum" = "整理专辑";
 "albums.recombineDiscs" = "重新合为多碟专辑";
 "albums.renameEdition" = "编辑版本名称…";
-"albums.replaceCover" = "只在听屿中更换「%1$@」的封面，原文件保持不变。";
+"albums.replaceCover" = "只在留声湾中更换「%1$@」的封面，原文件保持不变。";
 "albums.restoreAutomaticEditionGroups" = "恢复自动版本分组";
 "albums.restoreOriginalArtwork" = "恢复原封面";
 "albums.setAsTheDefaultEditionIn" = "已设为专辑墙的默认版本";
 "albums.showDiscsSeparately" = "按碟拆开显示";
 "albums.showThisEditionSeparately" = "单独显示当前版本";
 "albums.switchEdition" = "切换版本";
-"albums.theCurrentAlbumComesFirstThen" = "当前专辑排在前面，所选专辑排在后面。仅影响听屿的展示。";
+"albums.theCurrentAlbumComesFirstThen" = "当前专辑排在前面，所选专辑排在后面。仅影响留声湾的展示。";
 "albums.undoDiscMerge" = "撤销多碟合并";
 "albums.useArtwork" = "使用封面";
 
@@ -108,11 +108,11 @@
 "analysis.stop" = "%1$@ · %2$@停止分析";
 "analysis.summary" = "分析完成 %1$@ 首 · 失败 %2$@ 首";
 "analysis.thisReadsEntireFilesAndMay" = "需要完整读取文件，NAS 可能产生较大流量。播放时暂停，可随时停止。不写入原文件。";
-"analysis.tingyuWillReadFullAudioFiles" = "将完整读取已连接来源的音频，包括 NAS。只在听屿运行且没有播放时分析。";
+"analysis.phonocoveWillReadFullAudioFiles" = "将完整读取已连接来源的音频，包括 NAS。只在留声湾运行且没有播放时分析。";
 "analysis.weakHighsPossibleUpsampling" = "高频弱 · 疑似升频";
 
 /* app */
-"app.name" = "听屿";
+"app.name" = "留声湾";
 
 /* artist */
 "artist.albumAndSongCount" = "%1$@ 张专辑    ·    %2$@ 首歌曲";
@@ -134,9 +134,9 @@
 "artistEdit.merged" = "已将「%1$@」合并到「%2$@」";
 "artistEdit.nameLength" = "请填写 1 到 80 个字的名称。";
 "artistEdit.nameTheSeparateArtist" = "为拆出的艺人命名";
-"artistEdit.onlyTheNameShownInTingyu" = "只更改听屿内的显示名称，原署名仍可搜索。";
+"artistEdit.onlyTheNameShownInPhonoCove" = "只更改留声湾内的显示名称，原署名仍可搜索。";
 "artistEdit.otherArtist" = "（另一位）";
-"artistEdit.pickPhoto" = "选取「%1$@」的照片。听屿会在本机保存缩略图。";
+"artistEdit.pickPhoto" = "选取「%1$@」的照片。留声湾会在本机保存缩略图。";
 "artistEdit.playAll" = "播放全部";
 "artistEdit.renameArtist" = "更改艺人名称";
 "artistEdit.restoreAutomaticGrouping" = "恢复自动归类";
@@ -183,7 +183,7 @@
 "audio.bitPerfectModeRequiresASpecific" = "原精度模式需要指定设备、独占、跟随采样率和双声道整数无损音源。";
 "audio.bitPerfectPlaybackInterrupted" = "原精度传输中断。";
 "audio.bitPerfectPlaybackStoppedCheckExclusive" = "设备未通过原精度检查，请检查独占、整数格式、静音和系统音量。已停止。";
-"audio.bitPerfectWarning" = "PCM 将绕过听屿音量和响度调整，按原始数字电平输出，音量可能突然变大。请摘下耳机，先将外置耳放调至最低。仅支持可验证的双声道整数无损格式，检查失败将停止播放。";
+"audio.bitPerfectWarning" = "PCM 将绕过留声湾音量和响度调整，按原始数字电平输出，音量可能突然变大。请摘下耳机，先将外置耳放调至最低。仅支持可验证的双声道整数无损格式，检查失败将停止播放。";
 "audio.cantOpenTheTrackCheckThe" = "无法打开歌曲。请检查文件、声道格式或 NAS 连接。";
 "audio.cantReadTheAudioCheckThe" = "音频读取失败，请检查文件和网络连接。";
 "audio.cantReadTheTrackCheckThe" = "暂时无法读取歌曲。请检查文件或 NAS 连接，恢复后可继续播放。";
@@ -212,14 +212,14 @@
 /* backup */
 "backup.aCoverBookletOrArtistPhoto" = "专辑封面、图册或艺人照片缺失、已损坏或无法保存，请检查图片后重试。";
 "backup.allTracksMatched" = "歌曲引用均已匹配。";
-"backup.archiveName" = "听屿曲库-%1$@.%2$@";
+"backup.archiveName" = "留声湾曲库-%1$@.%2$@";
 "backup.artistGroupsPhotosAndPlayCounts" = "同时替换本机艺人分组、照片和播放次数。备份含 %1$@ 张艺人照片、%2$@ 首曲目的播放次数。";
 "backup.backUp" = "备份";
 "backup.backUpAndRestore" = "备份当前资料并还原";
 "backup.backingUpLibrary" = "正在备份曲库…";
 "backup.cantReadTheFileChooseAn" = "无法读取文件，请选择可用的本地备份文件。";
 "backup.checkBackup" = "检查备份";
-"backup.chooseATingyuBackupReviewIts" = "选择听屿曲库备份。核对内容并确认后才会还原。";
+"backup.chooseAPhonoCoveBackupReviewIts" = "选择留声湾曲库备份。核对内容并确认后才会还原。";
 "backup.couldntRestoreAllPreviousSettingsCheck" = "未能完整写回原设置。请检查磁盘空间或权限，再使用还原前的回滚副本。";
 "backup.done" = "完成";
 "backup.libraryOperationIncomplete" = "曲库操作未完成";
@@ -230,15 +230,15 @@
 "backup.restoreSummary" = "备份含 %1$@ 个歌单、%2$@ 首喜欢、%3$@ 首隐藏曲目和 %4$@ 张自选封面。\n\n将先创建回滚副本，再替换歌单、喜欢、历史、隐藏项、专辑整理与封面。%5$@\n\n保留本机来源和输出设置，不会连接备份中的路径。%6$@";
 "backup.restoreTheLibraryFrom" = "还原 %1$@ 的曲库？";
 "backup.rollbackName" = "还原前-%1$@.%2$@";
-"backup.savePlaylistsFavoritesHistoryPlayCounts" = "保存歌单、收藏、历史、播放次数、隐藏项、专辑与艺人分组、图片、修正、评分、图册和分析结果。备份含歌曲与来源路径，请妥善保管。还原需听屿 2.1 或更高版本。不含音乐和音频设备设置。";
+"backup.savePlaylistsFavoritesHistoryPlayCounts" = "保存歌单、收藏、历史、播放次数、隐藏项、专辑与艺人分组、图片、修正、评分、图册和分析结果。备份含歌曲与来源路径，请妥善保管。不含音乐和音频设备设置。";
 "backup.saved" = "曲库备份已保存 · %1$@ 个歌单 · %2$@ 首喜欢";
 "backup.savingRollbackCopyAndImages" = "正在保存回滚副本和图片…";
 "backup.showCopyInFinder" = "在访达中显示副本";
 "backup.sourcesInTheBackupForReference" = "备份中的来源（仅供参考）\n";
 "backup.theBackupExceedsALimitMaximum" = "备份超过上限。单份最多 128 MiB，曲库资料最多 96 MiB，封面最多 4 MiB，单份图册资料最多 32 MiB。";
-"backup.thePreviousLibraryWasSavedIn" = "\n\n原有曲库资料已备份到听屿的 Backups 文件夹。";
-"backup.theRollbackCopyIsInTingyus" = "还原前的副本保存在本机听屿的 Backups 文件夹，可通过「还原曲库」重新载入。";
-"backup.thisTingyu16BackupWill" = "这是听屿 1.6 备份。本机的艺人分组、照片和播放次数将保留。";
+"backup.thePreviousLibraryWasSavedIn" = "\n\n原有曲库资料已备份到留声湾的 Backups 文件夹。";
+"backup.theRollbackCopyIsInPhonoCoves" = "还原前的副本保存在本机留声湾的 Backups 文件夹，可通过「还原曲库」重新载入。";
+"backup.thisPhonoCove16BackupWill" = "这是听屿 1.6 备份。本机的艺人分组、照片和播放次数将保留。";
 "backup.unmatchedTracksPressOTo" = "%1$@ 首曲目待匹配，按 ⌘O 重新添加原路径即可。";
 "backup.unmatchedTracksPressOToLabel" = "%1$@ 首曲目暂未匹配。请按 ⌘O 添加原音乐目录。\n\n";
 "backup.unsupportedDamagedOrInvalidBackup" = "备份格式不兼容、内容损坏或校验失败。";
@@ -263,7 +263,7 @@
 "booklets.released" = "原发行";
 "booklets.removeAlbumFromFavorites" = "取消收藏此专辑";
 "booklets.removeFromThisAlbum" = "从此专辑移除";
-"booklets.upTo32MiBPerFile" = "每个文件最多 32 MiB。听屿会保存独立副本，图片最长边为 4096 像素。";
+"booklets.upTo32MiBPerFile" = "每个文件最多 32 MiB。留声湾会保存独立副本，图片最长边为 4096 像素。";
 "booklets.useTheAlbumMenuToFavorite" = "在专辑菜单中收藏或评分，右键歌曲也可以单独评分。";
 "booklets.viewAlbum" = "查看专辑";
 
@@ -359,7 +359,7 @@
 "collection.composer" = "作曲";
 "collection.disc" = "碟号";
 "collection.editionYear" = "版本年份";
-"collection.editsApplyOnlyInTingyuLeave" = "仅修改听屿资料。混合值留空保持原样，个人标签用逗号分隔。";
+"collection.editsApplyOnlyInPhonoCoveLeave" = "仅修改留声湾资料。混合值留空保持原样，个人标签用逗号分隔。";
 "collection.genre" = "流派";
 "collection.label" = "厂牌";
 "collection.language" = "语言";
@@ -414,7 +414,7 @@
 "dop.missingCarrier" = "“%1$@”未提供所需的 USB 整数载波。";
 "dop.noCarriers" = "未检测到可用的 USB 双声道整数载波。";
 "dop.silentCheck" = "\n\n检查过程不播放声音。实际识别结果请以设备显示的输入格式为准。";
-"dop.volumeWarning" = "请确认设备支持 DoP。Mac 只能检查载波格式。如果设备把 DoP 当作 PCM 播放，可能产生噪声。\n\n先摘下耳机，将小尾巴或耳放的音量调到最低。直通时听屿的音量和静音都不起作用。%1$@\n\n确认设备识别到 DSD 输入后再逐渐调高音量。如果持续显示 PCM 或听到杂音，请立即暂停。";
+"dop.volumeWarning" = "请确认设备支持 DoP。Mac 只能检查载波格式。如果设备把 DoP 当作 PCM 播放，可能产生噪声。\n\n先摘下耳机，将小尾巴或耳放的音量调到最低。直通时留声湾的音量和静音都不起作用。%1$@\n\n确认设备识别到 DSD 输入后再逐渐调高音量。如果持续显示 PCM 或听到杂音，请立即暂停。";
 
 /* field */
 "field.album" = "专辑";
@@ -422,7 +422,7 @@
 "field.song" = "歌曲";
 
 /* language */
-"language.changed" = "语言已保存，重新打开听屿后生效。";
+"language.changed" = "语言已保存，重新打开留声湾后生效。";
 "language.system" = "跟随系统";
 "language.title" = "语言";
 
@@ -433,11 +433,11 @@
 "library.artists" = "艺人";
 "library.checkingMusicSources" = "正在检查音乐来源…";
 "library.connectInFinderFirst" = "请先在访达连接 ";
-"library.connectedTingyuWillRefreshTheLibrary" = "已连接，空闲时刷新曲库。";
+"library.connectedPhonoCoveWillRefreshTheLibrary" = "已连接，空闲时刷新曲库。";
 "library.connectedTo" = "已连接 ";
 "library.couldntSaveLibrarySettings" = "无法保存曲库设置";
 "library.couldntSaveTheEntireLocalIndex" = "本地索引无法完整保存";
-"library.demoArtist" = "听屿试听";
+"library.demoArtist" = "留声湾试听";
 "library.filesChecked" = "正在检查 · %1$@ 个文件";
 "library.folders" = "文件夹";
 "library.libraryWillRefreshAfterPlayback" = "播放结束后刷新曲库";
@@ -510,7 +510,7 @@
 "lucky.days" = "已经 %1$@ 天没听了";
 "lucky.empty" = "添加音乐后，就可以随便听听了。";
 "lucky.end" = "结束随便听听";
-"lucky.first" = "第一次在听屿听到";
+"lucky.first" = "第一次在留声湾听到";
 "lucky.forgotten" = "遗忘的唱片";
 "lucky.forgottenHint" = "从听过的专辑里抽，越久没听越容易遇见。";
 "lucky.inScope" = "在当前范围随便听听";
@@ -533,7 +533,7 @@
 "lucky.wholeLibrary" = "从全库抽取";
 "lucky.yesterday" = "昨天听过";
 "lucky.noOther" = "这里没有其他可抽取的音乐了，试试切换模式或扩大范围。";
-"menu.aboutTingyu" = "关于听屿";
+"menu.aboutPhonoCove" = "关于留声湾";
 "menu.addDemoTracks" = "添加三首试听曲";
 "menu.addDemoTracksLabel" = "添加试听曲";
 "menu.addMusic" = "添加音乐…";
@@ -548,7 +548,7 @@
 "menu.audioOutput" = "音频输出…";
 "menu.backUpLibrary" = "备份曲库…";
 "menu.checkDSDPassthrough" = "检查 DSD 直通条件…";
-"menu.chooseMusicFilesOrFoldersTingyu" = "选择音乐文件或文件夹。听屿只读取原文件，封面与索引保存在这台 Mac 上。";
+"menu.chooseMusicFilesOrFoldersPhonoCove" = "选择音乐文件或文件夹。留声湾只读取原文件，封面与索引保存在这台 Mac 上。";
 "menu.clearQueue" = "清空队列…";
 "menu.closeWindow" = "关闭窗口";
 "menu.connectingToNAS" = "正在连接 NAS…";
@@ -578,7 +578,7 @@
 "menu.favorite" = "喜欢";
 "menu.hiddenSongsRestored" = "已恢复隐藏的歌曲";
 "menu.hideInLibrary" = "在曲库中隐藏";
-"menu.hideTingyu" = "隐藏听屿";
+"menu.hidePhonoCove" = "隐藏留声湾";
 "menu.importM3UM3U8" = "导入 M3U / M3U8…";
 "menu.library" = "曲库";
 "menu.libraryTools" = "曲库工具…";
@@ -604,7 +604,7 @@
 "menu.playbackDiagnostics" = "实时播放诊断…";
 "menu.previousTrack" = "上一首";
 "menu.queueChangedSelectTheSongAgain" = "播放队列已更新，请重新选择歌曲";
-"menu.quitTingyu" = "退出听屿";
+"menu.quitPhonoCove" = "退出留声湾";
 "menu.refreshLibrary" = "刷新曲库";
 "menu.removeFromQueue" = "从播放队列移除";
 "menu.removeFromThisPlaylist" = "从此歌单移除";
@@ -668,8 +668,8 @@
 "network.rescanLibrary" = "重新扫描曲库";
 "network.retryConnectionNow" = "立即重试连接";
 "network.scheduledRefreshDisabled" = "定时刷新已关闭。";
-"network.silentReconnectEnabledTingyuWaits10" = "静默重连已开启，卸载后等待 10 分钟。";
-"network.tingyuWillCheckForNewMusic" = "将在空闲时检查新歌，播放中暂缓扫描。";
+"network.silentReconnectEnabledPhonoCoveWaits10" = "静默重连已开启，卸载后等待 10 分钟。";
+"network.phonocoveWillCheckForNewMusic" = "将在空闲时检查新歌，播放中暂缓扫描。";
 "network.unavailable" = "暂不可用";
 
 /* output */
@@ -719,10 +719,10 @@
 "output.keepCurrentVolume" = "保持当前音量 %1$@";
 "output.loudnessGainApplied" = "已应用响度增益 %+.2f dB。";
 "output.matchSampleRate" = "跟随歌曲采样率";
-"output.muted" = "听屿已静音。";
+"output.muted" = "留声湾已静音。";
 "output.noOutputYet" = "尚未输出";
 "output.noTrackSelected" = "未选择歌曲";
-"output.onlyTingyuUsesThisDeviceDuring" = "播放时仅听屿可使用此设备，暂停后释放。";
+"output.onlyPhonoCoveUsesThisDeviceDuring" = "播放时仅留声湾可使用此设备，暂停后释放。";
 "output.originalRate" = "原始采样率输出";
 "output.outputChangedCheckTheVolumeBefore" = "输出已更改，请检查音量后再播放。";
 "output.outputDevice" = "输出设备";
@@ -732,7 +732,7 @@
 "output.passthroughIsOffDSDWillPlay" = "直通已关闭。即使独占输出，DSD 也将解码为 PCM。";
 "output.passthroughIsOffPlaybackWillConvert" = "当前直通关闭，播放时将转换为 PCM。";
 "output.passthroughUnconfirmed" = "尚未确认直通所需的整数格式和增益。";
-"output.pausePlaybackAndUnmuteTingyuBefore" = "请先暂停播放并取消听屿静音，再使用直通。";
+"output.pausePlaybackAndUnmutePhonoCoveBefore" = "请先暂停播放并取消留声湾静音，再使用直通。";
 "output.paused" = "已暂停";
 "output.pcmOnlyDoPSelectsItsCarrier" = "只影响 PCM，直通时自动选择载波采样率。";
 "output.perDevice" = "按设备记忆";
@@ -764,9 +764,9 @@
 "output.sharedOutput" = "共享输出";
 "output.sharedOutputMayIncludeSystemMixing" = "共享输出可能经过系统混音或音量处理。";
 "output.signalPath" = "信号路径";
-"output.signalPathHelp" = "「主机端已校验」表示听屿已核对独占权、采样率、物理和虚拟整数格式以及增益。听屿无法逐位回读 DAC 收到的样本，因此这些检查只覆盖 Mac 端。\n\n「原始采样率输出」表示独占浮点 PCM 使用音源采样率，软件增益为 0 dB。「音频已处理」表示发生了重采样、音量或响度调整，或 DSD 转 PCM。共享输出还可能经过系统混音。\n\n在「播放 → 实时播放诊断」查看 Core Audio 的虚拟格式和设备的物理格式。两者可以不同，例如 32 位浮点和 32 位整数。\n\n切换设备后需重新确认 DoP 支持。载波采样率本身不能证明直通。请核对 DAC 的输入格式，若持续显示 PCM 或有杂音，请立即暂停。";
+"output.signalPathHelp" = "「主机端已校验」表示留声湾已核对独占权、采样率、物理和虚拟整数格式以及增益。留声湾无法逐位回读 DAC 收到的样本，因此这些检查只覆盖 Mac 端。\n\n「原始采样率输出」表示独占浮点 PCM 使用音源采样率，软件增益为 0 dB。「音频已处理」表示发生了重采样、音量或响度调整，或 DSD 转 PCM。共享输出还可能经过系统混音。\n\n在「播放 → 实时播放诊断」查看 Core Audio 的虚拟格式和设备的物理格式。两者可以不同，例如 32 位浮点和 32 位整数。\n\n切换设备后需重新确认 DoP 支持。载波采样率本身不能证明直通。请核对 DAC 的输入格式，若持续显示 PCM 或有杂音，请立即暂停。";
 "output.source" = "源文件";
-"output.sourceChanged" = "已切换到%1$@ · 听屿音量 %2$@";
+"output.sourceChanged" = "已切换到%1$@ · 留声湾音量 %2$@";
 "output.startPlaybackToSeeTheActual" = "播放后可查看实际传输格式和采样率。";
 "output.stopped" = "未播放";
 "output.stream" = "实际传输";
@@ -774,8 +774,8 @@
 "output.switchesWhenSupportedRestoresTheRate" = "设备支持时自动切换，停止后恢复。";
 "output.theFileChangedRefreshYourLibrary" = "文件信息已变化，请刷新曲库。";
 "output.theSelectedDeviceIsDisconnected" = "所选设备未连接。";
-"output.tingyuIsMutedDoPRemainsOff" = "听屿已静音，未开启 DoP。";
-"output.tingyusSavedVolumeForThisDevice" = "这台设备上次的听屿音量更高。若要恢复，请先摘下耳机并调低耳放音量。切换后保持暂停。";
+"output.phonocoveIsMutedDoPRemainsOff" = "留声湾已静音，未开启 DoP。";
+"output.phonocovesSavedVolumeForThisDevice" = "这台设备上次的留声湾音量更高。若要恢复，请先摘下耳机并调低耳放音量。切换后保持暂停。";
 "output.turnOffPassthroughToPlayAs" = "可关闭直通后转为 PCM 播放。";
 "output.unknownSourceRate" = "源采样率未知";
 "output.unmuteBeforeEnablingPassthrough" = "已静音，暂不可直通。";
@@ -785,7 +785,7 @@
 "output.volumeIsLowEnable" = "已确认并调低音量，开启";
 "output.volumeIsLowPlay" = "已确认并调低音量，播放";
 "output.volumePrompt" = "切换到“%1$@”时使用哪个音量？";
-"output.volumeReduced" = "听屿已调低软件音量。";
+"output.volumeReduced" = "留声湾已调低软件音量。";
 
 /* player */
 "player.byArtist" = "按艺人";
@@ -802,7 +802,7 @@
 "player.shared" = "共享";
 "player.systemDefault" = "系统默认";
 "player.theDeviceVolumeOrExclusiveMode" = "设备、音量或独占状态已变化，请重新确认原精度输出。";
-"player.tingyuIsMutedTurnDownYour" = "听屿已静音。请先调低小尾巴或耳放的音量，再取消静音并确认直通。";
+"player.phonocoveIsMutedTurnDownYour" = "留声湾已静音。请先调低小尾巴或耳放的音量，再取消静音并确认直通。";
 "player.useYourHeadphoneAmpToAdjust" = "旁路时请用耳放调节音量，按空格可暂停。";
 
 /* preferences */
@@ -979,7 +979,7 @@
 
 /* welcome */
 "welcome.hint" = "拖入音乐文件或文件夹，或选择 NAS 上的音乐目录。";
-"welcome.title" = "把喜欢的音乐带到听屿";
+"welcome.title" = "把喜欢的音乐带到留声湾";
 
 "listens.title" = "收听记录";
 "listens.enable" = "在本机记录收听详情";
@@ -1040,9 +1040,9 @@
 
 "music.share" = "通过 MCP 只读共享…";
 "music.stopSharing" = "停止 MCP 共享";
-"music.shareHelp" = "复制一份临时配置给你信任的本机 AI 客户端。持有配置的本机程序可查询曲目元数据、已有音频测量结果和推断的艺人及流派偏好。客户端可能将结果发往其服务商。可在此停止共享，或退出听屿撤销授权。";
+"music.shareHelp" = "复制一份临时配置给你信任的本机 AI 客户端。持有配置的本机程序可查询曲目元数据、已有音频测量结果和推断的艺人及流派偏好。客户端可能将结果发往其服务商。可在此停止共享，或退出留声湾撤销授权。";
 "music.shareConfirm" = "共享并复制配置";
-"music.shared" = "已复制 MCP 配置，退出听屿时共享失效。";
+"music.shared" = "已复制 MCP 配置，退出留声湾时共享失效。";
 "music.revoked" = "已停止 MCP 共享。";
 "music.bridgeError" = "无法启动本机共享。";
 
@@ -1066,8 +1066,8 @@
 "curation.stale" = "已移除 %@ 条过期或受保护的建议。请核对当前资料后再提交。";
 "curation.cacheFailed" = "检查缓存未能保存，下次会重新比对所有版本。";
 "curation.generated" = "新增 %@ 条本机建议，待审核列表最多保留 500 条。";
-"curation.undone" = "已在听屿中恢复上一批修改前的资料。";
-"curation.applied" = "已在听屿中应用 %@ 条建议。";
+"curation.undone" = "已在留声湾中恢复上一批修改前的资料。";
+"curation.applied" = "已在留声湾中应用 %@ 条建议。";
 "curation.conflict" = "曲库存在冲突，本批次未作任何更改。";
 "curation.writeFailed" = "无法读取或保存撤销记录，未应用更改。";
 "curation.copied" = "临时配置已复制，请粘贴到你信任的 MCP 客户端。关闭此窗口即停止共享。";
@@ -1094,7 +1094,7 @@
 "curation.writable" = "停止 MCP 提案共享";
 "curation.reading" = "停止 MCP 只读共享";
 "curation.working" = "正在后台处理…";
-"curation.hint" = "资料修正仅保存在听屿中，原始音乐文件和 NAS 目录保持不变。";
+"curation.hint" = "资料修正仅保存在留声湾中，原始音乐文件和 NAS 目录保持不变。";
 "curation.noQueue" = "没有待审核的建议";
 "curation.clean" = "当前范围未发现问题";
 "curation.reviewHint" = "选中建议可查看理由和来源。锁定只保护对应版本或曲目的这个字段。";
@@ -1109,7 +1109,7 @@
 "curation.submit" = "复制提案配置";
 "curation.discard" = "放弃 %@ 条待审核建议？";
 "curation.closeHelp" = "关闭后将结束本次 MCP 会话，未应用的建议只保留在内存中。";
-"curation.rulesHelp" = "艺人写法与年份偏好供 AI 参考，字段锁由听屿执行。更改规则会停止共享，并重新检查待审核建议。";
+"curation.rulesHelp" = "艺人写法与年份偏好供 AI 参考，字段锁由留声湾执行。更改规则会停止共享，并重新检查待审核建议。";
 "curation.credited" = "保留原署名";
 "curation.original" = "优先原文";
 "curation.chinese" = "优先简体中文";

@@ -11,8 +11,8 @@ final class MusicBridge {
     }
     let session = UUID()
     private var port: CFMessagePort?
-    private let queue = DispatchQueue(label: "tingyu.music.read", qos: .utility)
-    static let variable = "TINGYU_MUSIC_SESSION"
+    private let queue = DispatchQueue(label: "phonocove.music.read", qos: .utility)
+    static let variable = "PHONOCOVE_MUSIC_SESSION"
 
     init?(_ action: @escaping Handler) {
         let receiver = Receiver(action)
@@ -23,7 +23,7 @@ final class MusicBridge {
             }, release: { p in
                 if let p { Unmanaged<Receiver>.fromOpaque(p).release() }
             }, copyDescription: nil)
-        let name = "app.tingyu.music." + session.uuidString
+        let name = "app.phonocove.music." + session.uuidString
         let created = withExtendedLifetime(receiver) {
             CFMessagePortCreateLocal(nil, name as CFString, { _, _, body, pointer in
                 guard let pointer, let body, CFDataGetLength(body) <= 8192 else { return nil }
@@ -44,7 +44,7 @@ final class MusicBridge {
     deinit { stop() }
 
     static func query(_ session: UUID, _ body: Data) -> Data? {
-        let name = "app.tingyu.music." + session.uuidString
+        let name = "app.phonocove.music." + session.uuidString
         guard let remote = CFMessagePortCreateRemote(nil, name as CFString) else { return nil }
         var result: Unmanaged<CFData>?
         let code = CFMessagePortSendRequest(remote, 1, body as CFData, 1, 3, CFRunLoopMode.defaultMode.rawValue, &result)
@@ -83,7 +83,7 @@ enum MusicRPC {
         let meta = params["_meta"] as? Object
         let version = meta?["io.modelcontextprotocol/protocolVersion"] as? String
         let modern = version != nil || method == "server/discover"
-        let info = ["name": "tingyu", "version": Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "dev"]
+        let info = ["name": "phonocove", "version": Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "dev"]
         var result = Object()
         if let version, version != versions[0] {
             return response(["code": -32022, "message": "Unsupported protocol version",

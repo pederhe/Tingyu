@@ -73,25 +73,33 @@ let symbols = [
 let sorts = [L("library.recentlyAdded"), L("player.byName"), L("player.byArtist"), L("player.byYear")]
 func leaf(_ s: String) -> String { (s as NSString).lastPathComponent }
 func parent(_ s: String) -> String { (s as NSString).deletingLastPathComponent }
+// Older libraries contain absolute paths and CUE identifiers. Reuse them
+// in place, even when a user alternates between old and new releases.
+func playerDirectory(in parent: URL, current: String, legacy: String) -> URL {
+    let target = parent.appendingPathComponent(current, isDirectory: true)
+    let old = parent.appendingPathComponent(legacy, isDirectory: true)
+    if FileManager.default.fileExists(atPath: target.path) { return target }
+    return FileManager.default.fileExists(atPath: old.path) ? old : target
+}
 let homeDir: URL = {
     let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
     #if DEBUG
-        if let root = ProcessInfo.processInfo.environment["TINGYU_HOME"], !root.isEmpty {
+        if let root = ProcessInfo.processInfo.environment["PHONOCOVE_HOME"], !root.isEmpty {
             return URL(fileURLWithPath: root, isDirectory: true)
         }
         // A developer launching the debug app must never inherit a real
         // library, network reconnect policy, output UID or listening history.
         return base.appendingPathComponent(Bundle.main.bundleIdentifier ?? "app.tingyu.privateplayer.debug")
     #else
-        return base.appendingPathComponent("听屿")
+        return playerDirectory(in: base, current: "留声湾", legacy: "听屿")
     #endif
 }()
-private let demoDirectory = homeDir.appendingPathComponent("听屿试听", isDirectory: true)
+private let demoDirectory = playerDirectory(in: homeDir, current: "留声湾试听", legacy: "听屿试听")
 
 extension Track {
     // Only the bundled samples have a translated credit. Preserve metadata, IDs and search aliases.
     func displayCredit(_ value: String) -> String {
-        if value == "听屿试听", path.hasPrefix(demoDirectory.path + "/") {
+        if (value == "听屿试听" || value == "留声湾试听"), path.hasPrefix(demoDirectory.path + "/") {
             return L("library.demoArtist")
         }
         return artistDisplayName(value)
@@ -119,8 +127,8 @@ final class Player: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSearchF
         return NSImage(contentsOf: url) ?? NSApp.applicationIconImage
     }()
     let engine = AudioEngine(), library = Library(directory: homeDir)
-    let writer = DispatchQueue(label: "tingyu.state", qos: .utility)
-    let builder = DispatchQueue(label: "tingyu.search", qos: .userInitiated)
+    let writer = DispatchQueue(label: "phonocove.state", qos: .utility)
+    let builder = DispatchQueue(label: "phonocove.search", qos: .userInitiated)
     let settingsURL = homeDir.appendingPathComponent("Settings.json")
     lazy var recordStore = RecordStore(settingsURL)
     var registryRevision: UInt64 = 0
@@ -595,7 +603,7 @@ final class Player: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSearchF
             preview = nil
             redraw()
             guard prefs.gain > 0 else {
-                message(L("player.tingyuIsMutedTurnDownYour"))
+                message(L("player.phonocoveIsMutedTurnDownYour"))
                 return
             }
             let uid = prefs.uid

@@ -109,7 +109,7 @@ def archive(path, entries):
     path.parent.mkdir(parents=True, exist_ok=True)
     with ZipFile(path, "x") as target:
         for name, (data, mode) in sorted(entries.items()):
-            info = ZipInfo("Tingyu/" + name)
+            info = ZipInfo("phonocove/" + name)
             info.create_system = 3
             info.external_attr = (stat.S_IFREG | mode) << 16
             target.writestr(info, data, compress_type=ZIP_DEFLATED)

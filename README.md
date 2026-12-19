@@ -1,20 +1,22 @@
-# Tingyu 听屿
+# phonocove · 留声湾
 
 **English** · [简体中文](README.zh-CN.md)
 
-**Hear your records in full detail. Let AI help you rediscover them.**
+**A quiet cove for your music.**
 
-Tingyu is a lightweight native macOS player for music on your Mac, external drives and NAS. Play an album right away, ask your preferred AI to pick the next one, or explore and organize your collection through an open MCP interface.
+PhonoCove is a lightweight native macOS player for music on your Mac, external drives and NAS. Play an album right away, ask your preferred AI to pick the next one, or explore and organize your collection through an open MCP interface.
 
 - **AI recommendations** — Use your existing Codex, Antigravity (agy) or Claude Code setup to pick music based on your collection and listening preferences. Generate a batch in the background. Switching between cached picks requires no further AI calls.
 - **Open MCP interface** — Connect a trusted AI client through the Model Context Protocol (MCP). Explore albums and editions, inspect existing audio measurements or grant separate permission to propose metadata corrections.
 - **Lightweight by design** — Built with Swift, AppKit and Core Audio, including support for older Intel Macs.
 - **Pro audio** — Use exclusive output, automatic sample rate matching, bit-perfect integer PCM and DSD over PCM (DoP) on supported devices.
-- **Local first** — Playback requires no account. AI and MCP are off by default. Metadata corrections stay in Tingyu and leave your audio files intact.
+- **Local first** — Playback requires no account. AI and MCP are off by default. Metadata corrections stay in PhonoCove and leave your audio files intact.
 
 **macOS 14+** · **Apple silicon and Intel** · [Free and open source (MIT)](LICENSE)
 
-![Tingyu playing a built-in demo track in the English Now Playing view](docs/images/now-playing-en.png)
+> PhonoCove was previously called Tingyu. The [2.4.0 download](https://github.com/pederhe/phonocove/releases/tag/v2.4.0) and screenshots use the old name. AI recommendations, MCP and the new name are in the source on `main`.
+
+![Now Playing with a built-in demo track](docs/images/now-playing-en.png)
 
 [Getting started](docs/Getting-Started.md) · [Development](docs/Development.md) · [Localization](docs/Localization.md) · [Chinese user guide](docs/Getting-Started.zh-CN.md)
 
@@ -26,9 +28,9 @@ In **Library → For You**, select a signed-in official CLI, preview a request a
 
 > Find albums with audio format tags in their titles. Keep edition details and show me the changes side by side.
 
-Open **Library → Curation Center** to check your collection and optionally share a temporary MCP session. Read access and proposals have separate permissions. Tingyu’s MCP tools cannot apply edits or write to your NAS. [Curation Center and MCP tools](docs/Curation.md)
+Open **Library → Curation Center** to check your collection and optionally share a temporary MCP session. Read access and proposals have separate permissions. PhonoCove’s MCP tools cannot apply edits or write to your NAS. [Curation Center and MCP tools](docs/Curation.md)
 
-[Download Tingyu for macOS](https://github.com/pederhe/Tingyu/releases/latest) · [What's new](CHANGELOG.md) · [Performance measurements](docs/Listening-Roadmap.zh-CN.md)
+[Published macOS releases](https://github.com/pederhe/phonocove/releases/latest) · [What's new](CHANGELOG.md) · [Performance measurements](docs/Listening-Roadmap.zh-CN.md)
 
 External AI tools may send authorized metadata to their providers and use plan allowances or credits. [Privacy details](PRIVACY.md)
 
@@ -43,9 +45,9 @@ External AI tools may send authorized metadata to their providers and use plan a
 
 ## Download
 
-Open **Releases** on GitHub and download the file ending in `-macOS-universal.zip`. Unzip it and drag the app to Applications. The same package works on Apple silicon and Intel Macs. Each release includes SHA-256 checksums and the corresponding Tingyu and FFmpeg sources.
+Open **Releases** on GitHub and download the file ending in `-macOS-universal.zip`. Unzip it and drag the app to Applications. The same package works on Apple silicon and Intel Macs. Each release includes SHA-256 checksums and the corresponding PhonoCove and FFmpeg sources.
 
-**Upgrading from `听屿.app` to `Tingyu.app`?** Quit Tingyu and move the old app out of Applications before copying in the new one. Your library, playlists and settings stay in place. Finder may display either app as “听屿”. See [how to check the filename](docs/Getting-Started.md#install-or-update).
+**Upgrading from Tingyu?** Quit the player and move `Tingyu.app` or `听屿.app` out of Applications before copying in `PhonoCove.app`. PhonoCove reuses your library and settings. [Upgrade instructions](docs/Getting-Started.md#install-or-update)
 
 The app is ad hoc signed and has not been notarized by Apple. macOS may display a verification warning on first launch.
 
@@ -55,7 +57,7 @@ Install Xcode or the Xcode Command Line Tools with the macOS SDK. From the root 
 
 ```bash
 ./build.sh release
-open build/.release.noindex/Tingyu.app
+open build/.release.noindex/PhonoCove.app
 ```
 
 The first build downloads [FFmpeg 9.1 source](https://ffmpeg.org/releases/ffmpeg-9.1.tar.xz), verifies its SHA-256 checksum and builds the two helper programs. To build offline, supply a local copy of the same archive.
@@ -64,17 +66,17 @@ The first build downloads [FFmpeg 9.1 source](https://ffmpeg.org/releases/ffmpeg
 FFMPEG_ARCHIVE="$HOME/Downloads/ffmpeg-9.1.tar.xz" ./build.sh release
 ```
 
-The build folder keeps the local copy out of Spotlight. To install the searchable copy in Applications, quit Tingyu and run `./build.sh install`. Both release copies use your existing library. For an isolated development library, run `./build.sh debug`.
+The build folder keeps the local copy out of Spotlight. To install the searchable copy in Applications, quit PhonoCove and run `./build.sh install`. Both release copies use your existing library. For an isolated development library, run `./build.sh debug`.
 
 ## First listen
 
-Tingyu starts with the system audio output. Choose **Library → Add Demo Tracks** to try three synthetic FLAC samples at 44.1, 48 and 96 kHz. Press **⌘O** to add your own files or folders.
+PhonoCove starts with the system audio output. Choose **Library → Add Demo Tracks** to try three synthetic FLAC samples at 44.1, 48 and 96 kHz. Press **⌘O** to add your own files or folders.
 
-**Bit-perfect PCM and DoP bypass Tingyu’s software volume.** Remove your headphones and lower the hardware volume before enabling either mode. DSD plays as PCM by default. For DoP, select a compatible USB device and verify that it recognizes DSD input. See the [playback guide](docs/Getting-Started.md#usb-audio-and-dsd).
+**Bit-perfect PCM and DoP bypass PhonoCove’s software volume.** Remove your headphones and lower the hardware volume before enabling either mode. DSD plays as PCM by default. For DoP, select a compatible USB device and verify that it recognizes DSD input. See the [playback guide](docs/Getting-Started.md#usb-audio-and-dsd).
 
 ## Languages
 
-Tingyu supports English and Simplified Chinese. It follows your preferred language and uses English for unsupported languages. Choose **Tingyu → Language** to override the default, then quit and reopen the app. Your library, playlists, tags and listening history stay in place.
+PhonoCove supports English and Simplified Chinese. It follows your preferred language and uses English for unsupported languages. Choose **PhonoCove → Language** to override the default, then quit and reopen the app. Your library, playlists, tags and listening history stay in place.
 
 ## Development
 

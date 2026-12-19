@@ -1,5 +1,5 @@
-#ifndef TINGYU_AUDIO_H
-#define TINGYU_AUDIO_H
+#ifndef PHONOCOVE_AUDIO_H
+#define PHONOCOVE_AUDIO_H
 #include <stdint.h>
 #include <stdbool.h>
 

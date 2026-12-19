@@ -115,7 +115,7 @@ extension Player {
         }
         menu.option(L("analysis.analyzeNewMusicWhenIdle"), listening.idleAnalysis) {
             if !self.listening.idleAnalysis && !self.confirm(L("analysis.allowAnalysisWhileIdle"),
-                L("analysis.tingyuWillReadFullAudioFiles"), L("analysis.enable")) { return }
+                L("analysis.phonocoveWillReadFullAudioFiles"), L("analysis.enable")) { return }
             self.listening.idleAnalysis.toggle()
             if self.listening.idleAnalysis { self.analyze(self.library.indexedTracks) } else { self.analysis?.cancel() }
             self.save()

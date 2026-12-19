@@ -34,7 +34,7 @@
 "advanced.source" = "Source    ";
 "advanced.steady30Seconds" = "Steady · 30 seconds";
 "advanced.thunderbolt" = "Thunderbolt";
-"advanced.tingyuPlaybackDiagnostics" = "Tingyu · Playback Diagnostics";
+"advanced.phonocovePlaybackDiagnostics" = "PhonoCove · Playback Diagnostics";
 "advanced.virtual" = "Virtual";
 "advanced.volumeIsLowEnableBitPerfect" = "Volume Is Low, Enable Bit-Perfect";
 "diagnostics.path" = "Signal path    %1$@";
@@ -62,14 +62,14 @@
 "albums.organizeAlbum" = "Organize Album";
 "albums.recombineDiscs" = "Recombine Discs";
 "albums.renameEdition" = "Rename Edition…";
-"albums.replaceCover" = "Replace the cover of “%1$@” in Tingyu only. The original file stays unchanged.";
+"albums.replaceCover" = "Replace the cover of “%1$@” in PhonoCove only. The original file stays unchanged.";
 "albums.restoreAutomaticEditionGroups" = "Restore Automatic Edition Groups";
 "albums.restoreOriginalArtwork" = "Restore Original Artwork";
 "albums.setAsTheDefaultEditionIn" = "Set as the default edition in Albums";
 "albums.showDiscsSeparately" = "Show Discs Separately";
 "albums.showThisEditionSeparately" = "Show This Edition Separately";
 "albums.switchEdition" = "Switch Edition";
-"albums.theCurrentAlbumComesFirstThen" = "The current album comes first, then the selected album. This only changes the display in Tingyu.";
+"albums.theCurrentAlbumComesFirstThen" = "The current album comes first, then the selected album. This only changes the display in PhonoCove.";
 "albums.undoDiscMerge" = "Undo Disc Merge";
 "albums.useArtwork" = "Use Artwork";
 
@@ -108,11 +108,11 @@
 "analysis.stop" = "%1$@ · %2$@Stop Analysis";
 "analysis.summary" = "Analyzed %1$@ · Failed %2$@";
 "analysis.thisReadsEntireFilesAndMay" = "This reads entire files and may cause heavy NAS traffic. Analysis pauses during playback. You can stop at any time. Original files stay unchanged.";
-"analysis.tingyuWillReadFullAudioFiles" = "Tingyu will read full audio files from connected sources, including your NAS, only while the app is open and playback is idle.";
+"analysis.phonocoveWillReadFullAudioFiles" = "PhonoCove will read full audio files from connected sources, including your NAS, only while the app is open and playback is idle.";
 "analysis.weakHighsPossibleUpsampling" = "Weak highs · Possible upsampling";
 
 /* app */
-"app.name" = "Tingyu";
+"app.name" = "PhonoCove";
 
 /* artist */
 "artist.albumAndSongCount" = "Albums · %1$@    Songs · %2$@";
@@ -134,9 +134,9 @@
 "artistEdit.merged" = "Merged “%1$@” into “%2$@”";
 "artistEdit.nameLength" = "Enter a name between 1 and 80 characters.";
 "artistEdit.nameTheSeparateArtist" = "Name the Separate Artist";
-"artistEdit.onlyTheNameShownInTingyu" = "Only the name shown in Tingyu changes. You can still search by the original credit.";
+"artistEdit.onlyTheNameShownInPhonoCove" = "Only the name shown in PhonoCove changes. You can still search by the original credit.";
 "artistEdit.otherArtist" = " (other artist)";
-"artistEdit.pickPhoto" = "Choose a photo for “%1$@”. Tingyu stores a thumbnail on this Mac.";
+"artistEdit.pickPhoto" = "Choose a photo for “%1$@”. PhonoCove stores a thumbnail on this Mac.";
 "artistEdit.playAll" = "Play All";
 "artistEdit.renameArtist" = "Rename Artist";
 "artistEdit.restoreAutomaticGrouping" = "Restore Automatic Grouping";
@@ -183,7 +183,7 @@
 "audio.bitPerfectModeRequiresASpecific" = "Bit-perfect mode requires a specific device, exclusive output, sample rate matching and lossless stereo integer PCM.";
 "audio.bitPerfectPlaybackInterrupted" = "Bit-perfect playback interrupted.";
 "audio.bitPerfectPlaybackStoppedCheckExclusive" = "Bit-perfect playback stopped. Check exclusive access, integer format, mute and system volume.";
-"audio.bitPerfectWarning" = "PCM will bypass Tingyu’s volume and loudness controls and play at full digital level. Volume may jump suddenly. Remove your headphones and turn the external amp down to minimum first. Playback stops if lossless stereo integer output can’t be verified.";
+"audio.bitPerfectWarning" = "PCM will bypass PhonoCove’s volume and loudness controls and play at full digital level. Volume may jump suddenly. Remove your headphones and turn the external amp down to minimum first. Playback stops if lossless stereo integer output can’t be verified.";
 "audio.cantOpenTheTrackCheckThe" = "Can’t open the track. Check the file, channel layout or NAS connection.";
 "audio.cantReadTheAudioCheckThe" = "Can’t read the audio. Check the file and network connection.";
 "audio.cantReadTheTrackCheckThe" = "Can’t read the track. Check the file or NAS connection, then resume playback.";
@@ -212,14 +212,14 @@
 /* backup */
 "backup.aCoverBookletOrArtistPhoto" = "A cover, booklet or artist photo is missing, damaged or couldn’t be saved. Check the files and try again.";
 "backup.allTracksMatched" = "All tracks matched.";
-"backup.archiveName" = "Tingyu Library-%1$@.%2$@";
+"backup.archiveName" = "PhonoCove Library-%1$@.%2$@";
 "backup.artistGroupsPhotosAndPlayCounts" = "Artist groups, photos and play counts will also be replaced. Artist photos in backup · %1$@. Tracks with play counts · %2$@.";
 "backup.backUp" = "Back Up";
 "backup.backUpAndRestore" = "Back Up and Restore";
 "backup.backingUpLibrary" = "Backing up library…";
 "backup.cantReadTheFileChooseAn" = "Can’t read the file. Choose an available local backup.";
 "backup.checkBackup" = "Check Backup";
-"backup.chooseATingyuBackupReviewIts" = "Choose a Tingyu backup. Review its contents before confirming the restore.";
+"backup.chooseAPhonoCoveBackupReviewIts" = "Choose a PhonoCove backup. Review its contents before confirming the restore.";
 "backup.couldntRestoreAllPreviousSettingsCheck" = "Couldn’t restore all previous settings. Check free space and permissions, then use the rollback copy.";
 "backup.done" = "Done";
 "backup.libraryOperationIncomplete" = "Library operation incomplete";
@@ -227,18 +227,18 @@
 "backup.missingArt" = "\n\nMissing or damaged artwork, photos or booklet items on this Mac · %1$@. The rollback copy will skip these items.";
 "backup.restoreDetails" = "\n\nThis also replaces local edits, ratings, favorites, listening dates, analysis and booklets. Edited tracks · %1$@. Booklets · %2$@.";
 "backup.restoreIncomplete" = "Restore incomplete";
-"backup.restoreSummary" = "Playlists · %1$@    Favorites · %2$@    Hidden tracks · %3$@    Custom covers · %4$@\n\nTingyu will save a rollback copy before replacing playlists, favorites, history, hidden items, album groups and covers. %5$@\n\nYour sources and output settings will stay intact. Tingyu won’t connect to paths in the backup. %6$@";
+"backup.restoreSummary" = "Playlists · %1$@    Favorites · %2$@    Hidden tracks · %3$@    Custom covers · %4$@\n\nPhonoCove will save a rollback copy before replacing playlists, favorites, history, hidden items, album groups and covers. %5$@\n\nYour sources and output settings will stay intact. PhonoCove won’t connect to paths in the backup. %6$@";
 "backup.restoreTheLibraryFrom" = "Restore the library from %1$@?";
 "backup.rollbackName" = "Before Restore-%1$@.%2$@";
-"backup.savePlaylistsFavoritesHistoryPlayCounts" = "Save playlists, favorites, history, play counts, hidden items, groups, images, edits, ratings, booklets and analysis. This backup includes track and source paths. Keep it private. Restore with Tingyu 2.1 or later. Music files and device settings are excluded.";
+"backup.savePlaylistsFavoritesHistoryPlayCounts" = "Save playlists, favorites, history, play counts, hidden items, groups, images, edits, ratings, booklets and analysis. This backup includes track and source paths. Keep it private. Restore with PhonoCove. Music files and device settings are excluded.";
 "backup.saved" = "Backup saved · Playlists %1$@ · Favorites %2$@";
 "backup.savingRollbackCopyAndImages" = "Saving rollback copy and images…";
 "backup.showCopyInFinder" = "Show Copy in Finder";
 "backup.sourcesInTheBackupForReference" = "Sources in the backup (for reference only)\n";
 "backup.theBackupExceedsALimitMaximum" = "The backup exceeds a limit. Maximum sizes are 128 MiB per backup, 96 MiB for library data, 4 MiB per cover and 32 MiB per booklet item.";
-"backup.thePreviousLibraryWasSavedIn" = "\n\nThe previous library was saved in Tingyu’s Backups folder.";
-"backup.theRollbackCopyIsInTingyus" = "The rollback copy is in Tingyu’s local Backups folder. Use Restore Library to load it.";
-"backup.thisTingyu16BackupWill" = "This Tingyu 1.6 backup will leave your artist groups, photos and play counts unchanged.";
+"backup.thePreviousLibraryWasSavedIn" = "\n\nThe previous library was saved in PhonoCove’s Backups folder.";
+"backup.theRollbackCopyIsInPhonoCoves" = "The rollback copy is in PhonoCove’s local Backups folder. Use Restore Library to load it.";
+"backup.thisPhonoCove16BackupWill" = "This Tingyu 1.6 backup will leave your artist groups, photos and play counts unchanged.";
 "backup.unmatchedTracksPressOTo" = "Unmatched tracks · %1$@. Press ⌘O to add the original folders again.";
 "backup.unmatchedTracksPressOToLabel" = "Unmatched tracks · %1$@. Press ⌘O to add the original music folders.\n\n";
 "backup.unsupportedDamagedOrInvalidBackup" = "Unsupported, damaged or invalid backup.";
@@ -263,7 +263,7 @@
 "booklets.released" = "Released";
 "booklets.removeAlbumFromFavorites" = "Remove Album from Favorites";
 "booklets.removeFromThisAlbum" = "Remove from This Album";
-"booklets.upTo32MiBPerFile" = "Up to 32 MiB per file. Tingyu saves a separate copy with a maximum image dimension of 4,096 pixels.";
+"booklets.upTo32MiBPerFile" = "Up to 32 MiB per file. PhonoCove saves a separate copy with a maximum image dimension of 4,096 pixels.";
 "booklets.useTheAlbumMenuToFavorite" = "Use the album menu to favorite or rate an album. Right-click a song to rate it separately.";
 "booklets.viewAlbum" = "View Album";
 
@@ -359,7 +359,7 @@
 "collection.composer" = "Composer";
 "collection.disc" = "Disc";
 "collection.editionYear" = "Edition year";
-"collection.editsApplyOnlyInTingyuLeave" = "Edits apply only in Tingyu. Leave mixed values blank to keep them. Separate tags with commas.";
+"collection.editsApplyOnlyInPhonoCoveLeave" = "Edits apply only in PhonoCove. Leave mixed values blank to keep them. Separate tags with commas.";
 "collection.genre" = "Genre";
 "collection.label" = "Label";
 "collection.language" = "Language";
@@ -414,7 +414,7 @@
 "dop.missingCarrier" = "“%1$@” doesn’t offer the required USB integer carrier.";
 "dop.noCarriers" = "No compatible stereo USB integer carrier found.";
 "dop.silentCheck" = "\n\nThis check is silent. Verify the actual input format on your device.";
-"dop.volumeWarning" = "Confirm your device supports DoP. Your Mac can only verify the carrier format. A device that treats DoP as PCM may produce loud noise.\n\nRemove your headphones and turn your DAC or amp down to minimum first. Tingyu’s volume and mute controls have no effect during passthrough.%1$@\n\nCheck that the device shows DSD input before slowly raising the volume. Pause immediately if it continues to show PCM or you hear noise.";
+"dop.volumeWarning" = "Confirm your device supports DoP. Your Mac can only verify the carrier format. A device that treats DoP as PCM may produce loud noise.\n\nRemove your headphones and turn your DAC or amp down to minimum first. PhonoCove’s volume and mute controls have no effect during passthrough.%1$@\n\nCheck that the device shows DSD input before slowly raising the volume. Pause immediately if it continues to show PCM or you hear noise.";
 
 /* field */
 "field.album" = "Album";
@@ -422,7 +422,7 @@
 "field.song" = "Song";
 
 /* language */
-"language.changed" = "Language saved. Reopen Tingyu to apply it.";
+"language.changed" = "Language saved. Reopen PhonoCove to apply it.";
 "language.system" = "System Default";
 "language.title" = "Language";
 
@@ -433,11 +433,11 @@
 "library.artists" = "Artists";
 "library.checkingMusicSources" = "Checking music sources…";
 "library.connectInFinderFirst" = "Connect in Finder first · ";
-"library.connectedTingyuWillRefreshTheLibrary" = "Connected. Tingyu will refresh the library when idle.";
+"library.connectedPhonoCoveWillRefreshTheLibrary" = "Connected. PhonoCove will refresh the library when idle.";
 "library.connectedTo" = "Connected to ";
 "library.couldntSaveLibrarySettings" = "Couldn’t save library settings.";
 "library.couldntSaveTheEntireLocalIndex" = "Couldn’t save the entire local index.";
-"library.demoArtist" = "Tingyu Demos";
+"library.demoArtist" = "PhonoCove Demos";
 "library.filesChecked" = "Files checked · %1$@";
 "library.folders" = "Folders";
 "library.libraryWillRefreshAfterPlayback" = "Library will refresh after playback";
@@ -466,7 +466,7 @@
 "libraryTools.checkAlbumArtwork" = "Check Album Artwork…";
 "libraryTools.chooseArtwork" = "Choose Artwork";
 "libraryTools.differentFilesWithIdenticalAudio" = "Different Files with Identical Audio";
-"libraryTools.dragOneOrMoreTracksInto" = "Drag one or more tracks into place. Tingyu will save local track numbers starting at 1 in this order.";
+"libraryTools.dragOneOrMoreTracksInto" = "Drag one or more tracks into place. PhonoCove will save local track numbers starting at 1 in this order.";
 "libraryTools.duplicateTrackNumbersOnDisc" = "Duplicate Track Numbers on Disc";
 "libraryTools.duplicatesAndEditions" = "Duplicates and Editions";
 "libraryTools.editionsWithMatchingTitles" = "Editions with Matching Titles";
@@ -510,7 +510,7 @@
 "lucky.days" = "Last played %1$@ days ago";
 "lucky.empty" = "Add some music to get started.";
 "lucky.end" = "End Session";
-"lucky.first" = "First listen in Tingyu";
+"lucky.first" = "First listen in PhonoCove";
 "lucky.forgotten" = "Rediscover";
 "lucky.forgottenHint" = "Revisit albums you’ve played, favoring those you haven’t heard in a while.";
 "lucky.inScope" = "Surprise me within these results";
@@ -533,7 +533,7 @@
 "lucky.wholeLibrary" = "Pick from Library";
 "lucky.yesterday" = "Last played yesterday";
 "lucky.noOther" = "No other picks available here. Try another mode or a wider selection.";
-"menu.aboutTingyu" = "About Tingyu";
+"menu.aboutPhonoCove" = "About PhonoCove";
 "menu.addDemoTracks" = "Add Demo Tracks";
 "menu.addDemoTracksLabel" = "Add Demo Tracks";
 "menu.addMusic" = "Add Music…";
@@ -548,7 +548,7 @@
 "menu.audioOutput" = "Audio Output…";
 "menu.backUpLibrary" = "Back Up Library…";
 "menu.checkDSDPassthrough" = "Check DSD Passthrough…";
-"menu.chooseMusicFilesOrFoldersTingyu" = "Choose music files or folders. Tingyu reads the originals and stores cover art and the index on this Mac.";
+"menu.chooseMusicFilesOrFoldersPhonoCove" = "Choose music files or folders. PhonoCove reads the originals and stores cover art and the index on this Mac.";
 "menu.clearQueue" = "Clear Queue…";
 "menu.closeWindow" = "Close Window";
 "menu.connectingToNAS" = "Connecting to NAS…";
@@ -578,7 +578,7 @@
 "menu.favorite" = "Favorite";
 "menu.hiddenSongsRestored" = "Hidden songs restored";
 "menu.hideInLibrary" = "Hide in Library";
-"menu.hideTingyu" = "Hide Tingyu";
+"menu.hidePhonoCove" = "Hide PhonoCove";
 "menu.importM3UM3U8" = "Import M3U / M3U8…";
 "menu.library" = "Library";
 "menu.libraryTools" = "Library Tools…";
@@ -604,7 +604,7 @@
 "menu.playbackDiagnostics" = "Playback Diagnostics…";
 "menu.previousTrack" = "Previous Track";
 "menu.queueChangedSelectTheSongAgain" = "Queue changed. Select the song again.";
-"menu.quitTingyu" = "Quit Tingyu";
+"menu.quitPhonoCove" = "Quit PhonoCove";
 "menu.refreshLibrary" = "Refresh Library";
 "menu.removeFromQueue" = "Remove from Queue";
 "menu.removeFromThisPlaylist" = "Remove from This Playlist";
@@ -645,7 +645,7 @@
 "network.alreadyConnectedInFinderChooseA" = "Already connected in Finder? Choose a folder. You can also enter an SMB address, then select a folder to add. Enter your credentials in the system sign-in dialog.";
 "network.anotherShareIsUsingThisMount" = "Another share is using this mount point. Check the original music source.";
 "network.automaticReconnectDisabled" = "Automatic reconnect disabled.";
-"network.chooseANetworkShareOrFolder" = "Choose a network share or folder. Tingyu scans only the selected folder and its subfolders.";
+"network.chooseANetworkShareOrFolder" = "Choose a network share or folder. PhonoCove scans only the selected folder and its subfolders.";
 "network.chooseFolder" = "Choose Folder…";
 "network.chooseFolderAgain" = "Choose Folder Again… · ";
 "network.chooseTheFolderAgain" = "Choose the folder again";
@@ -668,8 +668,8 @@
 "network.rescanLibrary" = "Rescan Library";
 "network.retryConnectionNow" = "Retry Connection Now";
 "network.scheduledRefreshDisabled" = "Scheduled refresh disabled.";
-"network.silentReconnectEnabledTingyuWaits10" = "Silent reconnect enabled. Tingyu waits 10 minutes after unmounting.";
-"network.tingyuWillCheckForNewMusic" = "Tingyu will check for new music while idle and pause scans during playback.";
+"network.silentReconnectEnabledPhonoCoveWaits10" = "Silent reconnect enabled. PhonoCove waits 10 minutes after unmounting.";
+"network.phonocoveWillCheckForNewMusic" = "PhonoCove will check for new music while idle and pause scans during playback.";
 "network.unavailable" = "Unavailable";
 
 /* output */
@@ -719,10 +719,10 @@
 "output.keepCurrentVolume" = "Keep Current Volume %1$@";
 "output.loudnessGainApplied" = "Loudness gain of %+.2f dB applied.";
 "output.matchSampleRate" = "Match Sample Rate";
-"output.muted" = "Tingyu is muted.";
+"output.muted" = "PhonoCove is muted.";
 "output.noOutputYet" = "No output yet";
 "output.noTrackSelected" = "No track selected";
-"output.onlyTingyuUsesThisDeviceDuring" = "Playback reserves this device. Pause to release it.";
+"output.onlyPhonoCoveUsesThisDeviceDuring" = "Playback reserves this device. Pause to release it.";
 "output.originalRate" = "Original sample rate";
 "output.outputChangedCheckTheVolumeBefore" = "Output changed. Check the volume before playing.";
 "output.outputDevice" = "Output Device";
@@ -732,7 +732,7 @@
 "output.passthroughIsOffDSDWillPlay" = "Passthrough is off. DSD will play as PCM even in exclusive mode.";
 "output.passthroughIsOffPlaybackWillConvert" = "Passthrough is off. Playback will convert to PCM.";
 "output.passthroughUnconfirmed" = "Couldn’t verify the integer formats and gain for passthrough.";
-"output.pausePlaybackAndUnmuteTingyuBefore" = "Pause playback and unmute Tingyu before using DoP.";
+"output.pausePlaybackAndUnmutePhonoCoveBefore" = "Pause playback and unmute PhonoCove before using DoP.";
 "output.paused" = "Paused";
 "output.pcmOnlyDoPSelectsItsCarrier" = "PCM only. DoP selects its carrier rate automatically.";
 "output.perDevice" = "Per device";
@@ -764,9 +764,9 @@
 "output.sharedOutput" = "Shared output";
 "output.sharedOutputMayIncludeSystemMixing" = "Shared output may include system mixing or volume changes.";
 "output.signalPath" = "Signal Path";
-"output.signalPathHelp" = "“Verified on this Mac” means Tingyu checked exclusive access, sample rate, physical and virtual integer formats, and gain. Tingyu cannot compare the samples received by the DAC bit for bit.\n\n“Original sample rate” means exclusive floating-point PCM at the source rate with 0 dB software gain. “Audio processed” indicates resampling, volume or loudness adjustment, or DSD conversion to PCM. Shared output may include system mixing.\n\nOpen Playback → Playback Diagnostics to compare virtual and physical formats. They can differ, for example 32-bit float and 32-bit integer.\n\nConfirm DoP support again after changing devices. A carrier rate alone cannot confirm DSD playback. Check the input format on the DAC. Pause immediately if it keeps displaying PCM or you hear noise.";
+"output.signalPathHelp" = "“Verified on this Mac” means PhonoCove checked exclusive access, sample rate, physical and virtual integer formats, and gain. PhonoCove cannot compare the samples received by the DAC bit for bit.\n\n“Original sample rate” means exclusive floating-point PCM at the source rate with 0 dB software gain. “Audio processed” indicates resampling, volume or loudness adjustment, or DSD conversion to PCM. Shared output may include system mixing.\n\nOpen Playback → Playback Diagnostics to compare virtual and physical formats. They can differ, for example 32-bit float and 32-bit integer.\n\nConfirm DoP support again after changing devices. A carrier rate alone cannot confirm DSD playback. Check the input format on the DAC. Pause immediately if it keeps displaying PCM or you hear noise.";
 "output.source" = "Source";
-"output.sourceChanged" = "Switched to %1$@ · Tingyu volume %2$@";
+"output.sourceChanged" = "Switched to %1$@ · PhonoCove volume %2$@";
 "output.startPlaybackToSeeTheActual" = "Start playback to see the actual format and sample rate.";
 "output.stopped" = "Stopped";
 "output.stream" = "Stream";
@@ -774,8 +774,8 @@
 "output.switchesWhenSupportedRestoresTheRate" = "Switches when supported. Restores the rate on stop.";
 "output.theFileChangedRefreshYourLibrary" = "The file changed. Refresh your library.";
 "output.theSelectedDeviceIsDisconnected" = "The selected device is disconnected.";
-"output.tingyuIsMutedDoPRemainsOff" = "Tingyu is muted. DoP remains off.";
-"output.tingyusSavedVolumeForThisDevice" = "Tingyu’s saved volume for this device is higher. Remove your headphones and turn down the amp before restoring it. Playback will stay paused.";
+"output.phonocoveIsMutedDoPRemainsOff" = "PhonoCove is muted. DoP remains off.";
+"output.phonocovesSavedVolumeForThisDevice" = "PhonoCove’s saved volume for this device is higher. Remove your headphones and turn down the amp before restoring it. Playback will stay paused.";
 "output.turnOffPassthroughToPlayAs" = "Turn off passthrough to play as PCM.";
 "output.unknownSourceRate" = "Unknown source rate";
 "output.unmuteBeforeEnablingPassthrough" = "Unmute before enabling passthrough.";
@@ -785,7 +785,7 @@
 "output.volumeIsLowEnable" = "Volume Is Low, Enable";
 "output.volumeIsLowPlay" = "Volume Is Low, Play";
 "output.volumePrompt" = "Which volume should “%1$@” use?";
-"output.volumeReduced" = "Tingyu has reduced the software volume.";
+"output.volumeReduced" = "PhonoCove has reduced the software volume.";
 
 /* player */
 "player.byArtist" = "By Artist";
@@ -802,7 +802,7 @@
 "player.shared" = "Shared";
 "player.systemDefault" = "System Default";
 "player.theDeviceVolumeOrExclusiveMode" = "The device, volume or exclusive mode changed. Confirm bit-perfect output again.";
-"player.tingyuIsMutedTurnDownYour" = "Tingyu is muted. Turn down your DAC or headphone amp before unmuting and confirming passthrough.";
+"player.phonocoveIsMutedTurnDownYour" = "PhonoCove is muted. Turn down your DAC or headphone amp before unmuting and confirming passthrough.";
 "player.useYourHeadphoneAmpToAdjust" = "Use your headphone amp to adjust volume during bypass. Press Space to pause.";
 
 /* preferences */
@@ -979,7 +979,7 @@
 
 /* welcome */
 "welcome.hint" = "Drop music files or folders here, or choose a folder on your NAS.";
-"welcome.title" = "Bring your music to Tingyu";
+"welcome.title" = "Bring your music to PhonoCove";
 
 "listens.title" = "Listening Journal";
 "listens.enable" = "Keep a local listening journal";
@@ -1040,9 +1040,9 @@
 
 "music.share" = "Share read-only via MCP…";
 "music.stopSharing" = "Stop MCP sharing";
-"music.shareHelp" = "Copy a temporary configuration for a trusted local AI client. Anyone using it on this Mac can query track metadata, existing audio measurements and inferred artist and genre preferences. The client may send results to its service. Stop sharing here or quit Tingyu to revoke access.";
+"music.shareHelp" = "Copy a temporary configuration for a trusted local AI client. Anyone using it on this Mac can query track metadata, existing audio measurements and inferred artist and genre preferences. The client may send results to its service. Stop sharing here or quit PhonoCove to revoke access.";
 "music.shareConfirm" = "Share and copy configuration";
-"music.shared" = "MCP configuration copied. Sharing ends when Tingyu quits.";
+"music.shared" = "MCP configuration copied. Sharing ends when PhonoCove quits.";
 "music.revoked" = "MCP sharing stopped.";
 "music.bridgeError" = "Could not start local sharing.";
 
@@ -1066,8 +1066,8 @@
 "curation.stale" = "Discarded %@ outdated or protected suggestions. Check the current values before resubmitting.";
 "curation.cacheFailed" = "Could not save the audit. The next check will compare all editions again.";
 "curation.generated" = "Added %@ local suggestions. Review holds up to 500 at once.";
-"curation.undone" = "Restored the previous values in Tingyu.";
-"curation.applied" = "Applied %@ suggestions in Tingyu.";
+"curation.undone" = "Restored the previous values in PhonoCove.";
+"curation.applied" = "Applied %@ suggestions in PhonoCove.";
 "curation.conflict" = "The library has changed. The entire batch was left untouched.";
 "curation.writeFailed" = "Cannot read or save undo data. No changes were applied.";
 "curation.copied" = "Session configuration copied. Paste it into your trusted MCP client. Closing this window ends sharing.";

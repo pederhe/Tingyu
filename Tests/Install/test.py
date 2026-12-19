@@ -23,17 +23,20 @@ class InstallTests(unittest.TestCase):
         self.source = Path(tmp.name) / "product"
         self.apps = Path(tmp.name) / "Test Applications"
         self.apps.mkdir()
-        self.current = self.apps / "Tingyu.app"
+        self.current = self.apps / "PhonoCove.app"
         self.legacy = self.apps / "听屿.app"
+        self.previous = self.apps / "Tingyu.app"
         self.bundle(self.source, "2.2.1", "19")
 
-    def bundle(self, path, version="2.1", build="15", identifier="app.tingyu.privateplayer"):
+    def bundle(self, path, version="2.1", build="15", identifier="app.tingyu.privateplayer", program=None):
+        if program is None:
+            program = "Tingyu" if path in (self.legacy, self.previous) else "phonocove"
         contents = path / "Contents"
         (contents / "MacOS").mkdir(parents=True)
         info = dict(CFBundleIdentifier=identifier, CFBundleShortVersionString=version,
-                    CFBundleVersion=build, CFBundleExecutable="Tingyu")
+                    CFBundleVersion=build, CFBundleExecutable=program)
         (contents / "Info.plist").write_bytes(plistlib.dumps(info))
-        executable = contents / "MacOS/Tingyu"
+        executable = contents / "MacOS" / program
         executable.write_text(version)
         executable.chmod(0o755)
 
@@ -42,7 +45,7 @@ class InstallTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0 if success else 1, result.stderr)
         if success:
             self.assertEqual(list(self.apps.iterdir()), [self.current])
-            for name in ("Contents/Info.plist", "Contents/MacOS/Tingyu"):
+            for name in ("Contents/Info.plist", "Contents/MacOS/phonocove"):
                 self.assertEqual((self.current / name).read_bytes(), (self.source / name).read_bytes())
 
     def test_new_install_and_repeat(self):
@@ -51,8 +54,8 @@ class InstallTests(unittest.TestCase):
         self.install()
         self.assertEqual(self.current.stat().st_ino, inode)
 
-    def test_update_either_filename(self):
-        for path in (self.legacy, self.current):
+    def test_update_all_filenames(self):
+        for path in (self.legacy, self.previous, self.current):
             with self.subTest(path=path.name):
                 self.bundle(path)
                 self.install()
@@ -63,16 +66,20 @@ class InstallTests(unittest.TestCase):
         self.install()
 
     def test_keep_both_copies_on_conflict(self):
-        self.bundle(self.current)
-        self.bundle(self.legacy)
-        self.install(success=False)
-        self.assertEqual(set(self.apps.iterdir()), {self.current, self.legacy})
-        for path in (self.legacy, self.current):
-            self.assertEqual((path / "Contents/MacOS/Tingyu").read_text(), "2.1")
+        for pair in [(self.legacy, self.previous), (self.previous, self.current), (self.legacy, self.current)]:
+            with self.subTest(pair=pair):
+                for path in pair:
+                    self.bundle(path)
+                self.install(success=False)
+                self.assertEqual(set(self.apps.iterdir()), set(pair))
+                for path in pair:
+                    name = "phonocove" if path == self.current else "Tingyu"
+                    self.assertEqual((path / "Contents/MacOS" / name).read_text(), "2.1")
+                    shutil.rmtree(path)
 
     def test_preserve_unrelated_apps_and_prevent_downgrades(self):
-        for path in (self.legacy, self.current):
-            for change in (dict(identifier="other.app"), dict(version="2.10.0"), dict(build="20")):
+        for path in (self.legacy, self.previous, self.current):
+            for change in (dict(identifier="other.app"), dict(program="other"), dict(version="2.10.0"), dict(build="20")):
                 with self.subTest(path=path.name, change=change):
                     self.bundle(path, **change)
                     info = path / "Contents/Info.plist"
@@ -83,7 +90,7 @@ class InstallTests(unittest.TestCase):
                     shutil.rmtree(path)
 
     def test_reject_live_and_dangling_links(self):
-        for path in (self.legacy, self.current):
+        for path in (self.legacy, self.previous, self.current):
             for target in (self.source, self.source.parent / "absent"):
                 with self.subTest(path=path.name, target=target.name):
                     path.symlink_to(target)

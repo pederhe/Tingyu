@@ -1,20 +1,22 @@
-# 听屿 Tingyu
+# 留声湾 · phonocove
 
 [English](README.md) · **简体中文**
 
-**听好每一张唱片，也让 AI 帮你重新发现自己的收藏。**
+**给你的音乐，一个安静的港湾。**
 
-听屿是一款轻量的 macOS 原生音乐播放器，统一管理本机、外接硬盘和 NAS 中的音乐。打开就能听，也可以用已有的 AI 工具挑选下一张专辑，通过开放的 MCP 接口查询和整理曲库。
+留声湾是一款轻量的 macOS 原生音乐播放器，统一管理本机、外接硬盘和 NAS 中的音乐。打开就能听，也可以用已有的 AI 工具挑选下一张专辑，通过开放的 MCP 接口查询和整理曲库。
 
 - **AI 推荐** — 用已登录的 Codex、Antigravity（agy）或 Claude Code 根据你的收藏和收听偏好选曲。后台生成一批推荐，换一张直接读本地缓存，无需再次调用 AI。
 - **开放 MCP 接口** — 通过模型上下文协议（MCP）授权你信任的 AI 客户端查询专辑、版本和已有音频测量。单独开启整理提案后，AI 可以提交修改建议，由你预览和确认。
 - **轻量高效** — 采用 Swift、AppKit 和 Core Audio 原生开发，兼顾老款 Intel Mac。
 - **专业音频** — 支持独占输出、采样率自动跟随、整数 PCM 原精度输出和 DSD 直通（DoP）。
-- **本地优先** — 播放无需账号。AI 和 MCP 默认关闭，资料修正保存在听屿中，原始音乐文件保持不变。
+- **本地优先** — 播放无需账号。AI 和 MCP 默认关闭，资料修正保存在留声湾中，原始音乐文件保持不变。
 
 **macOS 14 及以上** · **Apple 芯片与 Intel** · [免费开源（MIT）](LICENSE)
 
-![听屿正在播放内置试听曲](docs/images/now-playing.png)
+> 留声湾原名听屿。[2.4.0 下载包](https://github.com/pederhe/phonocove/releases/tag/v2.4.0)和截图仍沿用旧名称。新名称、AI 推荐和 MCP 已在 `main` 分支源码中提供。
+
+![正在播放内置试听曲](docs/images/now-playing.png)
 
 [使用指南](docs/Getting-Started.zh-CN.md) · [更新记录](CHANGELOG.md) · [开发指南](docs/Development.zh-CN.md) · [隐私说明](PRIVACY.md) · [贡献指南](CONTRIBUTING.md)
 
@@ -26,15 +28,15 @@
 
 > 找出专辑名中夹有音质标记的唱片，保留版本信息，把修改前后的差异列给我看。
 
-在「曲库 → 整理中心」检查资料，按需开放临时 MCP 会话。只读查询和整理建议分开授权。听屿的 MCP 工具无法直接应用修改或写入 NAS。[整理中心与 MCP 工具](docs/Curation.zh-CN.md)
+在「曲库 → 整理中心」检查资料，按需开放临时 MCP 会话。只读查询和整理建议分开授权。留声湾的 MCP 工具无法直接应用修改或写入 NAS。[整理中心与 MCP 工具](docs/Curation.zh-CN.md)
 
-[下载听屿 macOS 版](https://github.com/pederhe/Tingyu/releases/latest) · [更新记录](CHANGELOG.md) · [性能实测](docs/Listening-Roadmap.zh-CN.md)
+[已发布的 macOS 版本](https://github.com/pederhe/phonocove/releases/latest) · [更新记录](CHANGELOG.md) · [性能实测](docs/Listening-Roadmap.zh-CN.md)
 
 第三方 AI 工具可能把已授权的资料发送给服务商并消耗额度。详见[隐私说明](PRIVACY.md#隐私说明)。
 
 ## 界面语言
 
-听屿支持简体中文和英文。首次启动跟随系统的首选语言，未支持的语言默认显示英文。在「听屿 → 语言」选择「跟随系统」、English 或简体中文，重新打开应用即可切换。切换语言不会改动曲库、原始标签或播放记录。
+留声湾支持简体中文和英文。首次启动跟随系统的首选语言，未支持的语言默认显示英文。在「留声湾 → 语言」选择「跟随系统」、English 或简体中文，重新打开应用即可切换。切换语言不会改动曲库、原始标签或播放记录。
 
 ## 可以做什么
 
@@ -50,13 +52,13 @@
 
 首次启动使用系统默认输出。点「添加三首试听曲」即可体验 44.1、48 和 96 kHz 的合成 FLAC 样曲。按 ⌘O 选择自己的音乐目录。
 
-**原精度输出和 DoP 会绕过听屿音量。** 开启前先摘下耳机，调低小尾巴或耳放音量。DSD 默认转为 PCM。直通需要手动选定支持 DoP 的 USB 设备，并确认对应载波可用。详见[使用指南中的设备设置与限制](docs/Getting-Started.zh-CN.md)。
+**原精度输出和 DoP 会绕过留声湾音量。** 开启前先摘下耳机，调低小尾巴或耳放音量。DSD 默认转为 PCM。直通需要手动选定支持 DoP 的 USB 设备，并确认对应载波可用。详见[使用指南中的设备设置与限制](docs/Getting-Started.zh-CN.md)。
 
 ## 下载与安装
 
-打开 GitHub 仓库的 **Releases**，下载文件名以 `-macOS-universal.zip` 结尾的通用包。解压后把应用拖入「应用程序」。Apple 芯片与 Intel Mac 使用同一份安装包。每个版本都附有 SHA-256 校验文件、听屿源码和对应的 FFmpeg 源码。
+打开 GitHub 仓库的 **Releases**，下载文件名以 `-macOS-universal.zip` 结尾的通用包。解压后把应用拖入「应用程序」。Apple 芯片与 Intel Mac 使用同一份安装包。每个版本都附有 SHA-256 校验文件、留声湾源码和对应的 FFmpeg 源码。
 
-**从 `听屿.app` 升级到 `Tingyu.app` 时**，请先退出听屿，将旧应用移出「应用程序」，再拖入新版。曲库、歌单和设置会保留。访达中两者都可能显示为「听屿」，请先[核对实际文件名](docs/Getting-Started.zh-CN.md#安装与升级)。
+**从听屿升级时**，请先退出播放器，将 `Tingyu.app` 或 `听屿.app` 移出「应用程序」，再拖入 `PhonoCove.app`。新版沿用已有曲库和设置。[查看升级说明](docs/Getting-Started.zh-CN.md#安装与升级)
 
 应用使用本地临时签名，未经 Apple 公证，首次打开时 macOS 可能显示验证提示。
 
@@ -66,7 +68,7 @@
 
 ```bash
 ./build.sh release
-open build/.release.noindex/Tingyu.app
+open build/.release.noindex/PhonoCove.app
 ```
 
 首次构建会从 [FFmpeg 官网](https://ffmpeg.org/releases/ffmpeg-9.1.tar.xz) 下载 9.1 源码，核对 SHA-256 后编译。已有同一份源码包时可以离线构建。
@@ -75,7 +77,7 @@ open build/.release.noindex/Tingyu.app
 FFMPEG_ARCHIVE="$HOME/Downloads/ffmpeg-9.1.tar.xz" ./build.sh release
 ```
 
-本地构建目录已排除在 Spotlight 搜索之外。要在 Spotlight 中找到听屿，请先退出应用，再运行 `./build.sh install` 安装到「应用程序」。正式版沿用本机已有的曲库。只想试改代码时，可用 `./build.sh debug` 生成数据独立的调试版。
+本地构建目录已排除在 Spotlight 搜索之外。要在 Spotlight 中找到留声湾，请先退出应用，再运行 `./build.sh install` 安装到「应用程序」。正式版沿用本机已有的曲库。只想试改代码时，可用 `./build.sh debug` 生成数据独立的调试版。
 
 ## 开发与测试
 
@@ -92,4 +94,4 @@ python3 Scripts/public_source.py
 
 ## 许可
 
-听屿的原创代码与文档采用 [MIT 许可证](LICENSE)，版权归 Tingyu contributors。应用另行调用独立的 ffmpeg 和 ffprobe 程序，它们按 LGPL 2.1 或后续版本分发。构建参数、源码校验值和分发说明见[第三方声明](ThirdParty/NOTICE.txt)与[构建脚本](ThirdParty/build-codecs.sh)。
+留声湾的原创代码与文档采用 [MIT 许可证](LICENSE)，版权归 Tingyu contributors。应用另行调用独立的 ffmpeg 和 ffprobe 程序，它们按 LGPL 2.1 或后续版本分发。构建参数、源码校验值和分发说明见[第三方声明](ThirdParty/NOTICE.txt)与[构建脚本](ThirdParty/build-codecs.sh)。

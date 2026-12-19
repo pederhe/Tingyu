@@ -142,7 +142,7 @@ final class DiagnosticPanel: NSObject, NSWindowDelegate {
     private var previous = metrics()
     override init() {
         super.init()
-        panel.title = L("advanced.tingyuPlaybackDiagnostics")
+        panel.title = L("advanced.phonocovePlaybackDiagnostics")
         panel.isReleasedWhenClosed = false
         panel.delegate = self
         panel.center()

@@ -109,7 +109,7 @@ extension Player {
         menu.sep()
         let reconnect = menu.option(L("network.reconnectSMBSharesWhenIdle"), settings.reconnect) {
             self.library.setAutoReconnect(!settings.reconnect)
-            self.message(self.library.network.reconnect ? L("network.silentReconnectEnabledTingyuWaits10") : L("network.automaticReconnectDisabled"))
+            self.message(self.library.network.reconnect ? L("network.silentReconnectEnabledPhonoCoveWaits10") : L("network.automaticReconnectDisabled"))
         }
         reconnect.isEnabled = !settings.reconnectable.isEmpty
         reconnect.toolTip = L("network.onlyAddedSMBSharesAreChecked")
@@ -119,7 +119,7 @@ extension Player {
         for minutes in NASOptions.intervals {
             let item = menu.option(titles[minutes] ?? "", settings.minutes == minutes) {
                 self.library.setScanMinutes(minutes)
-                self.message(minutes == 0 ? L("network.scheduledRefreshDisabled") : L("network.tingyuWillCheckForNewMusic"))
+                self.message(minutes == 0 ? L("network.scheduledRefreshDisabled") : L("network.phonocoveWillCheckForNewMusic"))
             }
             item.isEnabled = !library.roots.isEmpty
         }

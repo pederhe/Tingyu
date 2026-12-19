@@ -77,7 +77,7 @@
 
         func testing() -> Bool {
             let env = ProcessInfo.processInfo.environment
-            guard let target = env["TINGYU_TEST"], env["TINGYU_HOME"] != nil else { return false }
+            guard let target = env["PHONOCOVE_TEST"], env["PHONOCOVE_HOME"] != nil else { return false }
             let dir = URL(fileURLWithPath: target, isDirectory: true)
             try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
             func delay(_ t: Double, _ block: @escaping () -> Void) {
@@ -100,10 +100,10 @@
             }
             let t0 = ProcessInfo.processInfo.systemUptime
             print("ready \(t0-began)")
-            if let expected = env["TINGYU_EXPECT_LANGUAGE"] {
+            if let expected = env["PHONOCOVE_EXPECT_LANGUAGE"] {
                 precondition(AppLanguage.current.rawValue == expected)
                 let isEnglish = expected == "en"
-                precondition(window.title == (isEnglish ? "Tingyu" : "听屿"))
+                precondition(window.title == (isEnglish ? "PhonoCove" : "留声湾"))
                 precondition(search.placeholderString == (isEnglish ? "Search" : "搜索"))
                 precondition(views.first == (isEnglish ? "Recently Added" : "最近添加"))
                 precondition(NSApp.mainMenu?.items[1].title == (isEnglish ? "Library" : "曲库"))
@@ -111,6 +111,16 @@
                 print("Verified language", expected)
             }
             checkAlbums()
+            let paths = homeDir.appendingPathComponent("directory-test-" + UUID().uuidString, isDirectory: true)
+            let old = paths.appendingPathComponent("听屿", isDirectory: true)
+            let new = paths.appendingPathComponent("留声湾", isDirectory: true)
+            func chosen() -> URL { playerDirectory(in: paths, current: "留声湾", legacy: "听屿") }
+            precondition(chosen() == new)
+            try! FileManager.default.createDirectory(at: old, withIntermediateDirectories: true)
+            precondition(chosen() == old)
+            try! FileManager.default.createDirectory(at: new, withIntermediateDirectories: true)
+            precondition(chosen() == new)
+            try! FileManager.default.removeItem(at: paths)
             if env["CHECK_LUCKY"] != nil {
                 checkLucky(snap)
                 return true
@@ -308,7 +318,7 @@
                     self.prefs.exclusive = true
                     self.prefs.style = 1
                     self.applyAppearance()
-                    let t = Track(path: "/example/record.dsf", title: "远岸", artist: "听屿试听", album: "潮汐之间",
+                    let t = Track(path: "/example/record.dsf", title: "远岸", artist: "留声湾试听", album: "潮汐之间",
                                   format: "DSD128", rate: 5_644_800, bits: 1, duration: 121)
                     self.now = t
                     self.queue = [t]

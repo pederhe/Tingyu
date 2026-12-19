@@ -5,7 +5,7 @@ import Foundation
 // write access by changing its environment or constructing its own tool list.
 enum MetadataProtocol {
     typealias Object = [String: Any]
-    static let modeKey = "TINGYU_MCP_MODE"
+    static let modeKey = "PHONOCOVE_MCP_MODE"
     static let readMode = "metadata"
     static let proposalMode = "proposals"
     static let fields = ["album", "albumartist", "year", "edition", "genre", "country", "language",

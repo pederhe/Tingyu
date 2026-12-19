@@ -5,7 +5,7 @@ struct MusicSession {
     var loaded = false, loading = false, scheduled = false
     var task: MusicCLI?
     var later = [String: Date]()
-    var worker = DispatchQueue(label: "tingyu.recommendations", qos: .utility)
+    var worker = DispatchQueue(label: "phonocove.recommendations", qos: .utility)
     var file: URL { homeDir.appendingPathComponent("Recommendations.json") }
 }
 

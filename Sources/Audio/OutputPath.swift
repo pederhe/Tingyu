@@ -202,7 +202,7 @@ enum DoPPreflight {
         let reader = try DoPReader(path: track.path, offset: track.start)
         var samples = [UInt16](repeating: 0, count: 2048)
         guard abs(reader.rate * 16 - track.rate) < 0.1, try reader.read(&samples, frames: 1024) > 0 else {
-            throw NSError(domain: "Tingyu.DSD", code: 1, userInfo: [NSLocalizedDescriptionKey: L("output.theFileChangedRefreshYourLibrary")])
+            throw NSError(domain: "PhonoCove.DSD", code: 1, userInfo: [NSLocalizedDescriptionKey: L("output.theFileChangedRefreshYourLibrary")])
         }
         let selected = uid.isEmpty ? nil : AudioEngine.devices().first { $0.uid == uid }
         return (reader.format, selected)

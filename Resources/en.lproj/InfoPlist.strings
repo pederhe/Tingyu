@@ -1,5 +1,5 @@
-"CFBundleDisplayName" = "Tingyu";
-"CFBundleName" = "Tingyu";
+"CFBundleDisplayName" = "PhonoCove";
+"CFBundleName" = "PhonoCove";
 "Music File" = "Music File";
 "NSLocalNetworkUsageDescription" = "Connect to music folders you choose on your local network.";
 "NSNetworkVolumesUsageDescription" = "Read music from selected network shares and keep the index on this Mac.";

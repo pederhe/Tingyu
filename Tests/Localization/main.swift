@@ -11,7 +11,7 @@ for tag in ["en", "en-GB", "fr-FR", "ja", "zh-Hant", "zh-TW", "de", "ko", "ar", 
 let expected = ProcessInfo.processInfo.environment["EXPECTED_LANGUAGE"]!
 precondition(AppLanguage.current.rawValue == expected)
 let english = expected == "en"
-precondition(L("app.name") == (english ? "Tingyu" : "听屿"))
+precondition(L("app.name") == (english ? "PhonoCove" : "留声湾"))
 precondition(L("menu.addMusic") == (english ? "Add Music…" : "添加音乐…"))
 precondition(trackCountText(1) == (english ? "1 track" : "1 首"))
 precondition(trackCountText(2) == (english ? "2 tracks" : "2 首"))

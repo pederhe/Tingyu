@@ -78,6 +78,9 @@ func rpc(_ method: String, _ params: MusicRPC.Object = [:]) throws -> MusicRPC.O
 }
 let handshake = try rpc("initialize", ["protocolVersion": "2025-11-25"])
 precondition((handshake["result"] as? MusicRPC.Object)?["protocolVersion"] as? String == "2025-11-25")
+let identity = (handshake["result"] as? MusicRPC.Object)?["serverInfo"] as? MusicRPC.Object
+precondition(identity?["name"] as? String == "phonocove")
+precondition(MusicBridge.variable == "PHONOCOVE_MUSIC_SESSION" && MetadataProtocol.modeKey == "PHONOCOVE_MCP_MODE")
 let discovery = try rpc("server/discover")
 precondition((discovery["result"] as? MusicRPC.Object)?["resultType"] as? String == "complete")
 let listed = try rpc("tools/list")

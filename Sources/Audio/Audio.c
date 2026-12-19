@@ -1,4 +1,4 @@
-// Tingyu - Core Audio device ownership and output. No Objective-C/Swift or I/O on
+// PhonoCove - Core Audio device ownership and output. No Objective-C/Swift or I/O on
 // the real-time HAL render thread. Single producer, single consumer ring in frames.
 #include "Audio.h"
 #include <CoreAudio/CoreAudio.h>

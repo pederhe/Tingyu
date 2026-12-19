@@ -5,7 +5,7 @@ import Cocoa
 final class ReviewTable: NSObject, NSTableViewDataSource, NSTableViewDelegate {
     let table = NSTableView()
     private var cell: (Int, Int) -> String
-    private let dragType = NSPasteboard.PasteboardType("org.tingyu.review.row")
+    private let dragType = NSPasteboard.PasteboardType("org.phonocove.review.row")
     var order: [Int]
     var selection: [Int] { table.selectedRowIndexes.map { order[$0] } }
 

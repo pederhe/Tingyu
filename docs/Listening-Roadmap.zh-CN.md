@@ -1,4 +1,4 @@
-# 听屿的收听记录、AI 推荐与 MCP 整理里程碑
+# 留声湾的收听记录、AI 推荐与 MCP 整理里程碑
 
 [开发指南](Development.zh-CN.md) · [隐私说明](../PRIVACY.md)
 
@@ -31,7 +31,7 @@
 | MCP | 仅主动授权后注册本地进程间通信。一次查询最多检查 1,024 首、返回 20 首。仅提供元数据、已有音频测量和推断的艺人及流派。退出后重新授权。 | [stdio](../Sources/App/MusicBridge.swift) · [查询](../Sources/Library/MusicQueries.swift) |
 | 整理中心 | 打开后在后台核对版本指纹，跳过未变版本的诊断。提案仅留在内存，最多 500 条，每批请求上限 25 项、8 KiB。人工确认时整批复核，只触发一次索引更新。 | [检查](../Sources/Library/CurationAudit.swift) · [会话](../Sources/Library/Curation.swift) · [权限](../Sources/App/MetadataProtocol.swift) |
 
-自动更新仅支持 Codex 与 agy，Claude Code 每次手动预览。三款工具均使用官方客户端，听屿不读取其登录凭据。3.1.0 的 CLI 回归使用模拟程序，未验证真实订阅的登录状态、计费来源和服务端结果。请在启用前核对所用客户端的账号和授权设置。参考 [Codex 非交互调用](https://developers.openai.com/codex/noninteractive/)、[Antigravity 流式输入](https://antigravity.google/docs/cli/headless/)、[Antigravity 权限](https://antigravity.google/docs/permissions/)、[Claude Code 集成条款](https://code.claude.com/docs/en/legal-and-compliance)。MCP 测试同时覆盖 [initialize](https://modelcontextprotocol.io/specification/2025-11-25/basic/lifecycle) 与 [server/discover](https://modelcontextprotocol.io/specification/2026-07-28/server/discover)。
+自动更新仅支持 Codex 与 agy，Claude Code 每次手动预览。三款工具均使用官方客户端，留声湾不读取其登录凭据。3.1.0 的 CLI 回归使用模拟程序，未验证真实订阅的登录状态、计费来源和服务端结果。请在启用前核对所用客户端的账号和授权设置。参考 [Codex 非交互调用](https://developers.openai.com/codex/noninteractive/)、[Antigravity 流式输入](https://antigravity.google/docs/cli/headless/)、[Antigravity 权限](https://antigravity.google/docs/permissions/)、[Claude Code 集成条款](https://code.claude.com/docs/en/legal-and-compliance)。MCP 测试同时覆盖 [initialize](https://modelcontextprotocol.io/specification/2025-11-25/basic/lifecycle) 与 [server/discover](https://modelcontextprotocol.io/specification/2026-07-28/server/discover)。
 
 ## 验证入口
 

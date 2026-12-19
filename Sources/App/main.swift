@@ -111,7 +111,7 @@ extension Player {
             }
         }
         #if DEBUG
-            if ProcessInfo.processInfo.environment["TINGYU_TEST"] == nil { setupMedia() }
+            if ProcessInfo.processInfo.environment["PHONOCOVE_TEST"] == nil { setupMedia() }
         #else
             setupMedia()
         #endif
@@ -137,7 +137,7 @@ extension Player {
             return nil
         }
         #if DEBUG
-            if ProcessInfo.processInfo.environment["TINGYU_TEST"] == nil { window.makeKeyAndOrderFront(nil) }
+            if ProcessInfo.processInfo.environment["PHONOCOVE_TEST"] == nil { window.makeKeyAndOrderFront(nil) }
         #else
             window.makeKeyAndOrderFront(nil)
         #endif
@@ -247,7 +247,7 @@ extension Player {
             return sub
         }
         let a = group(L("app.name"))
-        a.option(L("menu.aboutTingyu")) {
+        a.option(L("menu.aboutPhonoCove")) {
             let style = NSMutableParagraphStyle()
             style.alignment = .center
             let summary = NSAttributedString(string: L("app.intro"), attributes: [
@@ -259,8 +259,8 @@ extension Player {
         a.option(L("menu.audioOutput"), false, ",") { self.outputs() }
         a.sub(L("language.title"), languageMenu())
         a.sep()
-        a.option(L("menu.hideTingyu"), false, "h") { NSApp.hide(nil) }
-        a.option(L("menu.quitTingyu"), false, "q") { NSApp.terminate(nil) }
+        a.option(L("menu.hidePhonoCove"), false, "h") { NSApp.hide(nil) }
+        a.option(L("menu.quitPhonoCove"), false, "q") { NSApp.terminate(nil) }
         let f = group(L("menu.library"))
         f.option(L("menu.addMusic"), false, "o") { self.addFiles() }
         f.option(L("menu.addNASFolder")) { self.addNAS() }
@@ -326,7 +326,7 @@ extension Player {
         panel.canChooseDirectories = true
         panel.allowsMultipleSelection = true
         panel.prompt = L("menu.addToLibrary")
-        panel.message = L("menu.chooseMusicFilesOrFoldersTingyu")
+        panel.message = L("menu.chooseMusicFilesOrFoldersPhonoCove")
         panel.beginSheetModal(for: window) { [weak self] result in if result == .OK { self?.add(panel.urls) } }
     }
     func add(_ urls: [URL]) {

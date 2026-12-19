@@ -6,7 +6,7 @@ cd "$(dirname "$0")/../.."
 mkdir -p "$PWD/.build/tests"
 tmp=$(mktemp -d "$PWD/.build/tests/bench.XXXXXXXX")
 product=$(mktemp -d "$tmp/.product.XXXXXXXX")
-bundle="$product/.test.noindex/Tingyu.app"
+bundle="$product/.test.noindex/PhonoCove.app"
 cleanup_bench_product() {
     # Running AppKit registers even a bundle excluded from Spotlight indexing.
     local registrar=/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister
@@ -17,20 +17,20 @@ cleanup_bench_product() {
 }
 trap cleanup_bench_product EXIT
 BUILD_DIR="$product" ./build.sh test
-app="$bundle/Contents/MacOS/Tingyu"
-export TINGYU_TEST="$tmp/screenshots"
-export TINGYU_HOME="$tmp/testUI"
+app="$bundle/Contents/MacOS/phonocove"
+export PHONOCOVE_TEST="$tmp/screenshots"
+export PHONOCOVE_HOME="$tmp/testUI"
 # Switch languages on the same fixture to verify that IDs and paths remain stable.
-TINGYU_EXPECT_LANGUAGE=zh-Hans "$app" -AppleLanguages '(zh-Hans)'
-TINGYU_EXPECT_LANGUAGE=en RESTORE=1 "$app" -AppleLanguages '(fr-FR,zh-Hans)'
-TINGYU_EXPECT_LANGUAGE=en CHECK_SMART=1 "$app" -AppleLanguages '(en)'
-TINGYU_HOME="$tmp/en" TINGYU_TEST="$tmp/screenshots/en" TINGYU_EXPECT_LANGUAGE=en "$app" -AppleLanguages '(en)'
+PHONOCOVE_EXPECT_LANGUAGE=zh-Hans "$app" -AppleLanguages '(zh-Hans)'
+PHONOCOVE_EXPECT_LANGUAGE=en RESTORE=1 "$app" -AppleLanguages '(fr-FR,zh-Hans)'
+PHONOCOVE_EXPECT_LANGUAGE=en CHECK_SMART=1 "$app" -AppleLanguages '(en)'
+PHONOCOVE_HOME="$tmp/en" PHONOCOVE_TEST="$tmp/screenshots/en" PHONOCOVE_EXPECT_LANGUAGE=en "$app" -AppleLanguages '(en)'
 for lang in en zh-Hans; do
-    TINGYU_HOME="$tmp/lucky-$lang" TINGYU_TEST="$tmp/screenshots/$lang" TINGYU_EXPECT_LANGUAGE="$lang" CHECK_LUCKY=1 "$app" -AppleLanguages "($lang)"
-    TINGYU_HOME="$tmp/categories-$lang" TINGYU_TEST="$tmp/screenshots/$lang" TINGYU_EXPECT_LANGUAGE="$lang" CHECK_CATEGORIES=1 "$app" -AppleLanguages "($lang)"
-    TINGYU_HOME="$tmp/dop-$lang" TINGYU_TEST="$tmp/screenshots/$lang" TINGYU_EXPECT_LANGUAGE="$lang" DOP_UI=1 "$app" -AppleLanguages "($lang)"
+    PHONOCOVE_HOME="$tmp/lucky-$lang" PHONOCOVE_TEST="$tmp/screenshots/$lang" PHONOCOVE_EXPECT_LANGUAGE="$lang" CHECK_LUCKY=1 "$app" -AppleLanguages "($lang)"
+    PHONOCOVE_HOME="$tmp/categories-$lang" PHONOCOVE_TEST="$tmp/screenshots/$lang" PHONOCOVE_EXPECT_LANGUAGE="$lang" CHECK_CATEGORIES=1 "$app" -AppleLanguages "($lang)"
+    PHONOCOVE_HOME="$tmp/dop-$lang" PHONOCOVE_TEST="$tmp/screenshots/$lang" PHONOCOVE_EXPECT_LANGUAGE="$lang" DOP_UI=1 "$app" -AppleLanguages "($lang)"
 done
-TINGYU_HOME="$tmp/backup" CHECK_BACKUP=1 "$app"
+PHONOCOVE_HOME="$tmp/backup" CHECK_BACKUP=1 "$app"
 fixture="$tmp/1985 - fixture"
 mkdir -p "$fixture"
 python3 - "$fixture" <<'PYTHON'
@@ -41,12 +41,12 @@ with wave.open(path,'wb') as f:
     f.writeframes(b''.join(struct.pack('<h',round(3276.8*math.sin(2*math.pi*i/48)))*2 for i in range(96000)))
 shutil.copy(path,sys.argv[1]+'/副本 2.wav')
 PYTHON
-TINGYU_HOME="$tmp/upgrade" CHECK_UPGRADE="$fixture/音频 #1.wav" "$app"
+PHONOCOVE_HOME="$tmp/upgrade" CHECK_UPGRADE="$fixture/音频 #1.wav" "$app"
 python3 Tests/Bench/artists.py "$tmp/artists"
-TINGYU_HOME="$tmp/artists" CHECK_ARTISTS=4 "$app"
-export TINGYU_HOME="$tmp/bench"
+PHONOCOVE_HOME="$tmp/artists" CHECK_ARTISTS=4 "$app"
+export PHONOCOVE_HOME="$tmp/bench"
 if [ -e /Volumes/BenchmarkMusic ]; then echo "A real volume named BenchmarkMusic is mounted. Skipping the simulated library."; exit 0; fi
-python3 Tests/Bench/index.py "$TINGYU_HOME"
+python3 Tests/Bench/index.py "$PHONOCOVE_HOME"
 BENCH=1 "$app"
 if [ "${1:-}" = "silent" ]; then
     python3 - "$tmp" <<'PYTHON'

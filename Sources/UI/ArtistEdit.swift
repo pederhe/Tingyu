@@ -144,7 +144,7 @@ extension Player {
     }
 
     private func renameArtist(_ card: ArtistCard) {
-        guard let name = askArtistName(title: L("artistEdit.renameArtist"), note: L("artistEdit.onlyTheNameShownInTingyu"),
+        guard let name = askArtistName(title: L("artistEdit.renameArtist"), note: L("artistEdit.onlyTheNameShownInPhonoCove"),
                                        current: card.name, excluding: card.id),
               name != card.name else { return }
         var rules = artistRules

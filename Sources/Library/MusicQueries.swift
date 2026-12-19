@@ -83,7 +83,7 @@ extension Player {
         }
         let config: [String: Any] = ["command": path, "args": ["--music-mcp"],
                                      "env": [MusicBridge.variable: bridge.session.uuidString]]
-        guard let data = try? JSONSerialization.data(withJSONObject: ["mcpServers": ["tingyu": config]],
+        guard let data = try? JSONSerialization.data(withJSONObject: ["mcpServers": ["phonocove": config]],
             options: [.prettyPrinted, .withoutEscapingSlashes]), let text = String(data: data, encoding: .utf8) else { return }
         musicBridge = bridge
         NSPasteboard.general.clearContents()

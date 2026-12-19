@@ -16,19 +16,20 @@ func stop(_ message: String) -> Never {
     exit(1)
 }
 
-func version(_ url: URL) throws -> (release: String, build: Int) {
+func version(_ url: URL, installed: Bool = false) throws -> (release: String, build: Int) {
     let info = try Data(contentsOf: url.appendingPathComponent("Contents/Info.plist"))
     guard let data = try PropertyListSerialization.propertyList(from: info, format: nil) as? [String: Any],
           data["CFBundleIdentifier"] as? String == bundleID,
-          data["CFBundleExecutable"] as? String == "Tingyu",
+          let program = data["CFBundleExecutable"] as? String,
+          program == "phonocove" || (installed && program == "Tingyu"),
           let release = data["CFBundleShortVersionString"] as? String, !release.isEmpty,
           let n = data["CFBundleVersion"] as? String, let build = Int(n),
-          files.isExecutableFile(atPath: url.appendingPathComponent("Contents/MacOS/Tingyu").path)
-    else { stop(message("Couldn’t verify the Tingyu release. Installation stopped.", "无法确认听屿正式版身份，已停止安装。")) }
+          files.isExecutableFile(atPath: url.appendingPathComponent("Contents/MacOS/" + program).path)
+    else { stop(message("Couldn’t verify the PhonoCove release. Installation stopped.", "无法确认留声湾正式版身份，已停止安装。")) }
     return (release, build)
 }
 
-// fileExists follows symlinks and misses dangling links. Neither name is safe
+// fileExists follows symlinks and misses dangling links. No name is safe
 // to install over unless it is absent or a real application directory.
 func hasBundle(_ url: URL) throws -> Bool {
     do {
@@ -44,31 +45,32 @@ func hasBundle(_ url: URL) throws -> Bool {
 }
 
 func install(_ source: URL, in directory: URL) throws {
-    let destination = directory.appendingPathComponent("Tingyu.app", isDirectory: true)
-    let legacy = directory.appendingPathComponent("听屿.app", isDirectory: true)
+    let destination = directory.appendingPathComponent("PhonoCove.app", isDirectory: true)
+    let previous = ["Tingyu.app", "听屿.app"].map { directory.appendingPathComponent($0, isDirectory: true) }
     let new = try version(source)
-    let existing = try [destination, legacy].filter(hasBundle)
+    let existing = try ([destination] + previous).filter(hasBundle)
     guard existing.count < 2 else {
-        stop(message("Found both Tingyu.app and 听屿.app. Check their versions and move one aside before installing.",
-                     "同时存在 Tingyu.app 和 听屿.app。请核对版本，将其中一份移出安装目录后再安装。"))
+        let names = existing.map(\.lastPathComponent).joined(separator: ", ")
+        stop(message("Found multiple copies (\(names)). Keep just one in the installation folder before updating.",
+                     "发现多个应用副本（\(names)）。请核对版本，在安装目录中仅保留一份后再更新。"))
     }
     if let current = existing.first {
-        let old = try version(current)
+        let old = try version(current, installed: true)
         guard new.build >= old.build, new.release.compare(old.release, options: .numeric) != .orderedAscending else {
-            stop(message("Kept the newer installed version of Tingyu \(old.release) (\(old.build)).",
-                         "已安装的听屿版本更高，已保留 \(old.release)（\(old.build)）。"))
+            stop(message("Kept the newer installed version of PhonoCove \(old.release) (\(old.build)).",
+                         "已安装的留声湾版本更高，已保留 \(old.release)（\(old.build)）。"))
         }
         if current == destination && files.contentsEqual(atPath: source.path + "/Contents", andPath: current.path + "/Contents") {
-            print(message("Tingyu \(new.release) (\(new.build)) is already installed.",
-                          "听屿 \(new.release)（\(new.build)）已是当前构建。"))
+            print(message("PhonoCove \(new.release) (\(new.build)) is already installed.",
+                          "留声湾 \(new.release)（\(new.build)）已是当前构建。"))
             return
         }
         guard !NSRunningApplication.runningApplications(withBundleIdentifier: bundleID)
             .contains(where: { $0.bundleURL?.resolvingSymlinksInPath().path == current.resolvingSymlinksInPath().path }) else {
-            stop(message("Quit Tingyu before updating.", "听屿正在运行，请退出后再更新。"))
+            stop(message("Quit \(current.lastPathComponent) before updating.", "\(current.lastPathComponent) 正在运行，请退出后再更新。"))
         }
     }
-    let staged = directory.appendingPathComponent(".Tingyu-" + UUID().uuidString, isDirectory: true)
+    let staged = directory.appendingPathComponent(".PhonoCove-" + UUID().uuidString, isDirectory: true)
     try files.createDirectory(at: staged, withIntermediateDirectories: false)
     defer { try? files.removeItem(at: staged) }
     try files.copyItem(at: source.appendingPathComponent("Contents"), to: staged.appendingPathComponent("Contents"))
@@ -78,18 +80,18 @@ func install(_ source: URL, in directory: URL) throws {
     if let current = existing.first {
         // Rename only after the replacement is ready. Both steps stay on the
         // same volume, so even an interruption leaves a complete app.
-        if current == legacy { try files.moveItem(at: legacy, to: destination) }
+        if current != destination { try files.moveItem(at: current, to: destination) }
         do {
             _ = try files.replaceItemAt(destination, withItemAt: staged, options: .usingNewMetadataOnly)
         } catch {
-            if current == legacy { try files.moveItem(at: destination, to: legacy) }
+            if current != destination { try files.moveItem(at: destination, to: current) }
             throw error
         }
     } else {
         try files.moveItem(at: staged, to: destination)
     }
-    print(message("Installed Tingyu \(new.release) (\(new.build)) in \(destination.path)",
-                  "已安装听屿 \(new.release)（\(new.build)）到 \(destination.path)"))
+    print(message("Installed PhonoCove \(new.release) (\(new.build)) in \(destination.path)",
+                  "已安装留声湾 \(new.release)（\(new.build)）到 \(destination.path)"))
 }
 
 guard CommandLine.arguments.count == 3 else { stop(message("Run ./build.sh install", "请运行 ./build.sh install")) }
@@ -97,5 +99,5 @@ do {
     try install(URL(fileURLWithPath: CommandLine.arguments[1], isDirectory: true),
                 in: URL(fileURLWithPath: CommandLine.arguments[2], isDirectory: true))
 } catch {
-    stop(message("Couldn’t install Tingyu. ", "无法安装听屿。") + error.localizedDescription)
+    stop(message("Couldn’t install PhonoCove. ", "无法安装留声湾。") + error.localizedDescription)
 }

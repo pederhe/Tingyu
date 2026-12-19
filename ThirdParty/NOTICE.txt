@@ -4,12 +4,12 @@ https://ffmpeg.org/
 ffmpeg  Copyright (c) 2000–2026 the FFmpeg developers
 ffprobe Copyright (c) 2007–2026 the FFmpeg developers
 
-听屿以独立程序运行 ffmpeg 和 ffprobe，读取 APE、DSF、DFF 的音频和歌曲资料。
+留声湾以独立程序运行 ffmpeg 和 ffprobe，读取 APE、DSF、DFF 的音频和歌曲资料。
 这两个程序基于未修改的 FFmpeg 9.1 源码构建，按 GNU 宽通用公共许可证
 第 2.1 版或任何后续版本（LGPL 2.1+）发布。您可以依照该许可复制、修改、
 重新构建和替换它们。许可证全文见 COPYING.LGPLv2.1。
 
-听屿的源码仓库提供 ThirdParty/build-codecs.sh。构建脚本获取并校验下列原版源码，
+留声湾的源码仓库提供 ThirdParty/build-codecs.sh。构建脚本获取并校验下列原版源码，
 也可通过 FFMPEG_ARCHIVE 指定本地文件。两个通用可执行文件生成在 .build/codecs。
 使用自编译组件时可在应用副本的 Contents/Helpers 中替换并重新签名。
 原始发布包见 https://ffmpeg.org/releases/ffmpeg-9.1.tar.xz
@@ -26,7 +26,7 @@ FOR A PARTICULAR PURPOSE. See COPYING.LGPLv2.1 for details.
 
 The build script in ThirdParty/build-codecs.sh uses the unmodified source
 archive identified above. Distribute the matching ffmpeg-9.1.tar.xz alongside
-the application and the Tingyu source, including this build script.
+the application and the PhonoCove source, including this build script.
 The two tools run as separate, replaceable programs. Both are built without
 GPL or nonfree components. Additional notices are in FFmpeg-LICENSE.md and
 the individual source files in the archive.

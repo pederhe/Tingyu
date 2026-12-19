@@ -15,7 +15,7 @@ final class ExtraDecoder {
     }
 
     private static func failure(_ message: String) -> NSError {
-        NSError(domain: "Tingyu.ExtraDecoder", code: 1, userInfo: [NSLocalizedDescriptionKey: message])
+        NSError(domain: "PhonoCove.ExtraDecoder", code: 1, userInfo: [NSLocalizedDescriptionKey: message])
     }
 
     init(path: String, offset: Double, duration: Double, rate: Double) throws {

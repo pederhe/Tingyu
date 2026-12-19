@@ -207,7 +207,7 @@ private func fixture() -> Data {
 try identityChecks()
 schedulerChecks()
 let test = URL(fileURLWithPath: CommandLine.arguments[1], isDirectory: true).standardizedFileURL.resolvingSymlinksInPath()
-precondition(test.lastPathComponent.hasPrefix("tingyu-network."))
+precondition(test.lastPathComponent.hasPrefix("phonocove-network."))
 let volume = test.appendingPathComponent("随便取名", isDirectory: true)
 try FileManager.default.createDirectory(at: volume, withIntermediateDirectories: false)
 try fixture().write(to: volume.appendingPathComponent("one.wav"))

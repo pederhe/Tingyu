@@ -158,7 +158,7 @@ extension Player {
         let fields = Self.editableFields
         let alert = NSAlert()
         alert.messageText = items.count == 1 ? first.title : L("collection.batchEdit", items.count)
-        alert.informativeText = L("collection.editsApplyOnlyInTingyuLeave") +
+        alert.informativeText = L("collection.editsApplyOnlyInPhonoCoveLeave") +
             (first.suggestedYear.map { L("collection.suggestedYearFromFirstTracksFolder", $0) } ?? "")
         let view = NSView(frame: R(x: 0, y: 0, width: 622, height: 390))
         var inputs = [(String, NSTextField, String)]()

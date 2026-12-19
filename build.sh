@@ -11,7 +11,7 @@ case "$mode" in
 esac
 # Keep the exclusion on the parent. A copied or installed app stays searchable.
 BUILDDIR="${BUILD_DIR:-$PWD/build}/.$mode.noindex"
-APP="$BUILDDIR/Tingyu.app"
+APP="$BUILDDIR/PhonoCove.app"
 # Only package project resources, even if the local tree contains more files.
 export COPYFILE_DISABLE=1
 ./ThirdParty/build-codecs.sh --if-needed
@@ -23,8 +23,8 @@ CONT="$STAGE/Contents"
 mkdir -p "$CONT"/{MacOS,Resources,Helpers}
 cp Resources/Info.plist "$CONT"
 # A tagged release sets its marketing version on the staged copy before signing.
-if [[ "$mode" == release && -n "${TINGYU_RELEASE_VERSION:-}" ]]; then
-    plutil -replace CFBundleShortVersionString -string "$TINGYU_RELEASE_VERSION" "$CONT/Info.plist"
+if [[ "$mode" == release && -n "${PHONOCOVE_RELEASE_VERSION:-}" ]]; then
+    plutil -replace CFBundleShortVersionString -string "$PHONOCOVE_RELEASE_VERSION" "$CONT/Info.plist"
 fi
 for lang in en zh-Hans; do
     mkdir -p "$CONT/Resources/$lang.lproj"
@@ -38,9 +38,9 @@ if [[ "$mode" == test || "$mode" == debug ]]; then
     plutil -replace CFBundleIdentifier -string "app.tingyu.privateplayer.$mode" "$CONT/Info.plist"
     # Keep the unlocalized bundle name in sync with the filename in every mode.
     for lang in en zh-Hans; do
-        display="Tingyu ($mode)"
+        display="PhonoCove ($mode)"
         if [[ "$lang" == zh-Hans ]]; then
-            if [[ "$mode" == test ]]; then display="听屿测试"; else display="听屿调试"; fi
+            if [[ "$mode" == test ]]; then display="留声湾测试"; else display="留声湾调试"; fi
         fi
         for key in CFBundleName CFBundleDisplayName; do
             plutil -replace "$key" -string "$display" "$CONT/Resources/$lang.lproj/InfoPlist.strings"
@@ -74,15 +74,15 @@ for arch in "${archs[@]}"; do
         -framework Cocoa -framework CoreAudio -framework AudioToolbox -framework AudioUnit \
         -framework MediaPlayer -framework AVFoundation -framework NetFS \
         -import-objc-header Sources/Audio/Audio.h "${sources[@]}" \
-        "$BUILDDIR/$arch.o" "$BUILDDIR/meter-$arch.o" -o "$BUILDDIR/Tingyu-$arch"
-    binaries+=("$BUILDDIR/Tingyu-$arch")
+        "$BUILDDIR/$arch.o" "$BUILDDIR/meter-$arch.o" -o "$BUILDDIR/phonocove-$arch"
+    binaries+=("$BUILDDIR/phonocove-$arch")
 done
-lipo -create "${binaries[@]}" -output "$CONT/MacOS/Tingyu"
+lipo -create "${binaries[@]}" -output "$CONT/MacOS/phonocove"
 codesign --force --sign - "$STAGE"
 codesign --verify --deep --strict "$STAGE"
 if [[ "$mode" == install ]]; then
     swift Tools/Install.swift "$STAGE" /Applications
-    codesign --verify --deep --strict /Applications/Tingyu.app
+    codesign --verify --deep --strict /Applications/PhonoCove.app
     exit 0
 fi
 mkdir -p "$APP"

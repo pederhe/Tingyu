@@ -159,7 +159,7 @@ final class ListeningDatabase {
 }
 
 final class ListeningJournal {
-    private let worker = DispatchQueue(label: "tingyu.listens", qos: .utility)
+    private let worker = DispatchQueue(label: "phonocove.listens", qos: .utility)
     private let store: ListeningDatabase
     private var pending = [Listen]()
     private var scheduled = false

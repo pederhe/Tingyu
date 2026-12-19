@@ -39,7 +39,7 @@ def release_version(tag, base):
 def release_notes(changelog, version, minimum, app_zip):
     # Include only this version. Avoid commit authors, email addresses and old release entries.
     heading = re.search(rf"^## {re.escape(version)}(?: — (.+))?$", changelog, re.M)
-    title = f"Tingyu {version}"
+    title = f"PhonoCove {version}"
     body = ""
     if heading:
         if heading[1]:
@@ -47,15 +47,15 @@ def release_notes(changelog, version, minimum, app_zip):
         body = re.split(r"^## ", changelog[heading.end():], maxsplit=1, flags=re.M)[0].strip()
     notes = f"""**{app_zip}** · macOS {minimum}+ · Apple silicon & Intel
 
-Quit Tingyu, unzip the archive and drag `Tingyu.app` to Applications. If your previous copy is named `听屿.app`, move it out of Applications first. Your library and settings stay in place. The app is ad hoc signed and has not been notarized by Apple.
+Quit the player. If you have `Tingyu.app` or `听屿.app`, move it out of Applications first. Unzip the archive and drag `PhonoCove.app` to Applications. Your library and settings stay in place. The app is ad hoc signed and has not been notarized by Apple.
 
-退出听屿，解压后将 `Tingyu.app` 拖入「应用程序」。如果旧版文件名为 `听屿.app`，请先将旧版移出「应用程序」。曲库和设置会保留。应用使用本地临时签名，未经 Apple 公证。
+请先退出播放器。如有 `Tingyu.app` 或 `听屿.app`，请先将旧版移出「应用程序」。解压后将 `PhonoCove.app` 拖入「应用程序」。曲库和设置会保留。应用使用本地临时签名，未经 Apple 公证。
 
 {body}
 
-The matching Tingyu and FFmpeg sources are attached. Check your downloads with SHA256SUMS.txt.
+The matching PhonoCove and FFmpeg sources are attached. Check your downloads with SHA256SUMS.txt.
 
-附件包含听屿与 FFmpeg 对应源码，可用 SHA256SUMS.txt 校验下载文件。
+附件包含留声湾与 FFmpeg 对应源码，可用 SHA256SUMS.txt 校验下载文件。
 """
     return title, notes
 
@@ -77,7 +77,7 @@ def verify_app(app, version, source_info):
     info = plistlib.loads((contents / "Info.plist").read_bytes())
     if info != dict(source_info, CFBundleShortVersionString=version):
         raise ValueError("Packaged Info.plist does not match the release")
-    if app.name != "Tingyu.app" or info["CFBundleDisplayName"] != app.stem:
+    if app.name != "PhonoCove.app" or info["CFBundleDisplayName"] != app.stem or info["CFBundleExecutable"] != "phonocove":
         raise ValueError("App filename and default display name must match")
     for lang in info["CFBundleLocalizations"]:
         resources = contents / "Resources" / (lang + ".lproj")
@@ -87,7 +87,7 @@ def verify_app(app, version, source_info):
         title = plistlib.loads((resources / "Localizable.strings").read_bytes())["app.name"]
         if names["CFBundleName"] != title or names["CFBundleDisplayName"] != title:
             raise ValueError(f"App and menu names differ in {lang}")
-    for exe in ("MacOS/Tingyu", "Helpers/ffmpeg", "Helpers/ffprobe"):
+    for exe in ("MacOS/phonocove", "Helpers/ffmpeg", "Helpers/ffprobe"):
         path = contents / exe
         arches = subprocess.check_output(["lipo", "-archs", path], text=True).split()
         if set(arches) != {"arm64", "x86_64"}:
@@ -105,21 +105,21 @@ def package(tag, output):
         raise FileExistsError("Choose a fresh release output directory")
     output.parent.mkdir(parents=True, exist_ok=True)
     # Both the build and the verification unzip must stay out of Spotlight.
-    with tempfile.TemporaryDirectory(dir=output.parent, prefix=".tingyu-", suffix=".noindex") as scratch:
+    with tempfile.TemporaryDirectory(dir=output.parent, prefix=".phonocove-", suffix=".noindex") as scratch:
         work = Path(scratch).resolve()
-        env = dict(os.environ, TINGYU_RELEASE_VERSION=version, BUILD_DIR=str(work / "build"),
+        env = dict(os.environ, PHONOCOVE_RELEASE_VERSION=version, BUILD_DIR=str(work / "build"),
                    COPYFILE_DISABLE="1")
         subprocess.run(["./build.sh", "release"], cwd=ROOT, env=env, check=True)
-        app = work / "build/.release.noindex/Tingyu.app"
+        app = work / "build/.release.noindex/PhonoCove.app"
         files = work / "release"
         files.mkdir()
-        binary = files / f"Tingyu-{version}-macOS-universal.zip"
+        binary = files / f"phonocove-{version}-macOS-universal.zip"
         subprocess.run(["ditto", "-c", "-k", "--norsrc", "--noextattr", "--keepParent", app, binary],
                        env=env, check=True)
         subprocess.run(["ditto", "-x", "-k", binary, work / "check"], env=env, check=True)
         verify_app(work / "check" / app.name, version, info)
 
-        source = files / f"Tingyu-{version}-source.zip"
+        source = files / f"phonocove-{version}-source.zip"
         public_source.archive(source, entries)
         notice = (ROOT / "ThirdParty/NOTICE.txt").read_text(encoding="utf-8")
         ffmpeg = ffmpeg_source(notice, ROOT / ".build/downloads")
@@ -132,7 +132,7 @@ def package(tag, output):
         (files / "title.txt").write_text(title + "\n", encoding="utf-8")
         (files / "notes.md").write_text(notes, encoding="utf-8")
         files.rename(output)
-    print(f"Verified Tingyu {version} for arm64 and x86_64")
+    print(f"Verified PhonoCove {version} for arm64 and x86_64")
 
 
 if __name__ == "__main__":

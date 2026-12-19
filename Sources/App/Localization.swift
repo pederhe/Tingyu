@@ -18,7 +18,7 @@ enum AppLanguage: String, CaseIterable {
     static let current = resolve(UserDefaults.standard.stringArray(forKey: "AppleLanguages") ?? Locale.preferredLanguages)
 
     private var resources: Bundle? {
-        #if TINGYU_CLI
+        #if PHONOCOVE_CLI
             let root = URL(fileURLWithPath: FileManager.default.currentDirectoryPath).appendingPathComponent("Resources")
         #else
             guard let root = Bundle.main.resourceURL else { return nil }

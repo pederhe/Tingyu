@@ -128,8 +128,11 @@ private enum BackupError: LocalizedError {
 // SHA-256 over all preceding bytes. v2 shares the JPEG table between album and
 // artist images. A v1 reader must not silently discard artist data or counts.
 private struct LibraryBackup {
-    static let suffix = "tingyubackup"
+    static let suffix = "phonocovebackup"
     static let type = UTType(filenameExtension: suffix, conformingTo: .data) ?? .data
+    static let legacySuffix = "tingyubackup"
+    static let importTypes = [type, UTType(filenameExtension: legacySuffix, conformingTo: .data) ?? .data]
+    // The filename changed. Preserve the on-disk format and read all previous versions.
     private static let magic = Data("TingyuLibrary/3\n".utf8)
     private static let secondMagic = Data("TingyuLibrary/2\n".utf8)
     private static let legacyMagic = Data("TingyuLibrary/1\n".utf8)
@@ -336,11 +339,11 @@ extension Player {
         guard window.attachedSheet == nil else { return }
         guard !playing, !library.scanning else { backupFailure(BackupError.busy); return }
         let panel = NSOpenPanel()
-        panel.allowedContentTypes = [LibraryBackup.type]
+        panel.allowedContentTypes = LibraryBackup.importTypes
         panel.canChooseDirectories = false
         panel.allowsMultipleSelection = false
         panel.prompt = L("backup.checkBackup")
-        panel.message = L("backup.chooseATingyuBackupReviewIts")
+        panel.message = L("backup.chooseAPhonoCoveBackupReviewIts")
         panel.beginSheetModal(for: window) { [weak self] choice in
             guard let self, choice == .OK, let url = panel.url else { return }
             let tracks = self.library.indexedTracks
@@ -364,7 +367,7 @@ extension Player {
         if let artists = incoming.artistRules, let counts = incoming.playCounts {
             extra = L("backup.artistGroupsPhotosAndPlayCounts", Set(artists.photos.values).count, counts.count)
         } else {
-            extra = L("backup.thisTingyu16BackupWill")
+            extra = L("backup.thisPhonoCove16BackupWill")
         }
         alert.informativeText = L("backup.restoreSummary", incoming.lists.count, incoming.liked.count, incoming.hidden.count, Set(incoming.organization.covers.values).count, extra, missingCount > 0 ? L("backup.unmatchedTracksPressOTo", missingCount) : L("backup.allTracksMatched"))
         if let saved = incoming.categories {
@@ -425,7 +428,7 @@ extension Player {
             let receipt = NSAlert()
             receipt.messageText = L("backup.libraryRestored")
             receipt.informativeText = (missingCount > 0 ? L("backup.unmatchedTracksPressOToLabel", missingCount) : "")
-                + L("backup.theRollbackCopyIsInTingyus")
+                + L("backup.theRollbackCopyIsInPhonoCoves")
             receipt.addButton(withTitle: L("backup.done"))
             receipt.addButton(withTitle: L("backup.showCopyInFinder"))
             if receipt.runModal() == .alertSecondButtonReturn {
@@ -479,11 +482,12 @@ extension Player {
 
 #if DEBUG
 extension Player {
-    // Only for the isolated TINGYU_HOME fixture. No output, transport, or NAS access.
+    // Only for the isolated PHONOCOVE_HOME fixture. No output, transport, or NAS access.
     func checkBackup() {
         let env = ProcessInfo.processInfo.environment
-        precondition(env["TINGYU_TEST"] != nil && env["TINGYU_HOME"] != nil && library.roots.isEmpty && !playing)
-        precondition(LibraryBackup.type.preferredFilenameExtension == LibraryBackup.suffix)
+        precondition(env["PHONOCOVE_TEST"] != nil && env["PHONOCOVE_HOME"] != nil && library.roots.isEmpty && !playing)
+        precondition(Set(LibraryBackup.importTypes.compactMap(\.preferredFilenameExtension)) ==
+            [LibraryBackup.suffix, LibraryBackup.legacySuffix])
         let original = prefs
         let root = "/unmounted-test/Album"
         let one = root + "/01.wav", two = root + "/02.dsf"
@@ -509,9 +513,9 @@ extension Player {
         org.joined["a"] = ["a", "b"]
         from.organization = org
         var artists = ArtistRules()
-        let artistID = "artist:听屿"
-        artists.overrides = ["聽嶼": artistID]
-        artists.names = [artistID: "听屿"]
+        let artistID = "artist:留声湾"
+        artists.overrides = ["留聲灣": artistID]
+        artists.names = [artistID: "留声湾"]
         artists.photos = [artistID: portrait, "artist:远岸": custom]
         from.artistRules = artists
         from.playCounts = [one: 37, two: 0, root + "/03.flac": 6]
@@ -522,14 +526,14 @@ extension Player {
         let snapshot = LibrarySnapshot(from, roots: [root], hidden: [two])
         let url = homeDir.appendingPathComponent("test.\(LibraryBackup.suffix)")
         let rollback = homeDir.appendingPathComponent("before.\(LibraryBackup.suffix)")
-        let oldURL = homeDir.appendingPathComponent("old.\(LibraryBackup.suffix)")
+        let oldURL = homeDir.appendingPathComponent("old.\(LibraryBackup.legacySuffix)")
         let rich = homeDir.appendingPathComponent("rich.\(LibraryBackup.suffix)")
         do {
             try LibraryBackup.write(backupSnapshot, to: rollback)
             try LibraryBackup.write(snapshot, to: url)
             let incoming = try LibraryBackup(url)
             precondition(incoming.snapshot.missingCount(in: []) == 3 && incoming.images.count == 2)
-            let fixture = Track(path: one, title: "测试", artist: "听屿", album: "测试", format: "WAV",
+            let fixture = Track(path: one, title: "测试", artist: "留声湾", album: "测试", format: "WAV",
                                 rate: 44100, bits: 16, duration: 11)
             precondition(incoming.snapshot.missingCount(in: [fixture]) == 2)
             let (staged, urls) = try incoming.stage()

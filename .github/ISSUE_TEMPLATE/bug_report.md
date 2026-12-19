@@ -16,7 +16,7 @@ Please omit full logs, personal paths, network addresses, device IDs, backups an
 
 ### Environment · 环境
 
-- Tingyu and macOS versions, Apple silicon or Intel · 听屿版本、macOS 版本、Apple 芯片或 Intel
+- PhonoCove and macOS versions, Apple silicon or Intel · 留声湾版本、macOS 版本、Apple 芯片或 Intel
 - Reproducible with the demo tracks? · 能否用内置试听曲复现
 - Playback format, sample rate, output mode and connection · 音频格式、采样率、输出模式和连接类型
 - First build error with personal information removed · 构建时已脱敏的第一条错误

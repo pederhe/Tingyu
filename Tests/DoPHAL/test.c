@@ -408,7 +408,7 @@ static void soak(int hours) {
     printf("Accelerated PCM simulation: %d hours of stereo frames at 176400 Hz, all samples matched. No hardware.\n", hours);
 }
 int main(void) {
-    const char *stress=getenv("TINGYU_STRESS_HOURS");
+    const char *stress=getenv("PHONOCOVE_STRESS_HOURS");
     if (stress && atoi(stress)>0 && atoi(stress)<=24) soak(atoi(stress));
     outputInfoTest(); integerTest();
     const struct statfs mounts[]={

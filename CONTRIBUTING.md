@@ -1,6 +1,6 @@
-# Contributing to Tingyu
+# Contributing to PhonoCove
 
-[简体中文](#参与听屿)
+[简体中文](#参与留声湾)
 
 We welcome reproducible bug reports, documentation fixes and focused changes. Follow the [code of conduct](CODE_OF_CONDUCT.md) and [report security issues privately](SECURITY.md).
 
@@ -32,7 +32,7 @@ python3 Tests/Privacy/test.py
 
 The `--tracked` option compares the manifest and files with the Git index. Omit it in an extracted source archive. Check the diff manually for information the scanner may miss. Submit original work under the [MIT License](LICENSE) and identify the source and license of any third-party material.
 
-## 参与听屿
+## 参与留声湾
 
 欢迎提交可复现的问题、文档修正和小范围的功能改进。请遵守[社区行为准则](CODE_OF_CONDUCT.md)。安全问题请按[安全报告说明](SECURITY.md)私下反馈。
 
