@@ -438,6 +438,7 @@ extension Player {
     // preference snapshot and authorized roots survive a failure in either.
     private func commitBackup(_ snapshot: LibrarySnapshot) throws {
         guard !playing, !library.scanning else { throw BackupError.busy }
+        if lucky.original != nil || lucky.pending != nil { restoreLucky(resume: false) }
         var merged = snapshot.applying(to: prefs)
         _ = merged.shelf.capture(library.indexedTracks)
         try replaceStoredSettings(merged, hidden: snapshot.hidden)

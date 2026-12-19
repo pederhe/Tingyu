@@ -198,6 +198,7 @@ extension Player {
         guard songs.count == 2, songs[0].id != songs[1].id, strictDevice == nil, songs.allSatisfy({ !$0.isDSD }),
               let a = prefs.shelf.measurements[songs[0].id], let b = prefs.shelf.measurements[songs[1].id],
               min(a.lufs,b.lufs) > -70 else { message(L("analysis.chooseTwoAnalyzedNonSilentPCM")); return }
+        if lucky.original != nil || lucky.pending != nil { restoreLucky(resume: false) }
         if savedComparison == nil {
             savedComparison = (queue, cursor, elapsed, prefs.queueOrder, prefs.visited)
         }

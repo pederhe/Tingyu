@@ -505,6 +505,34 @@
 "libraryTools.yearAvailableFromFolder" = "Year Available from Folder";
 
 /* menu */
+"lucky.albumHint" = "Play an album in order, then pick another. Recent plays come up less often.";
+"lucky.albums" = "Random Album";
+"lucky.days" = "Last played %1$@ days ago";
+"lucky.empty" = "Add some music to get started.";
+"lucky.end" = "End Session";
+"lucky.first" = "First listen in Tingyu";
+"lucky.forgotten" = "Rediscover";
+"lucky.forgottenHint" = "Revisit albums you’ve played, favoring those you haven’t heard in a while.";
+"lucky.inScope" = "Surprise me within these results";
+"lucky.nextSong" = "Another Song";
+"lucky.noForgotten" = "No previously played albums available here. Try Random Album.";
+"lucky.noUnopened" = "No unplayed albums available here. Try another mode.";
+"lucky.noneAvailable" = "No music available here. Check your sources or filters.";
+"lucky.picking" = "Picking…";
+"lucky.played" = "Back in rotation";
+"lucky.reroll" = "Another Album";
+"lucky.restore" = "Restore Queue";
+"lucky.songHint" = "Play a continuous mix of songs from your collection.";
+"lucky.songs" = "Track Radio";
+"lucky.title" = "Surprise Me";
+"lucky.today" = "Played earlier today";
+"lucky.todayPick" = "Today’s pick";
+"lucky.tryAgain" = "Try Again";
+"lucky.unopened" = "Unplayed";
+"lucky.unopenedHint" = "Only albums with no recorded plays across their editions.";
+"lucky.wholeLibrary" = "Pick from Library";
+"lucky.yesterday" = "Last played yesterday";
+"lucky.noOther" = "No other picks available here. Try another mode or a wider selection.";
 "menu.aboutTingyu" = "About Tingyu";
 "menu.addDemoTracks" = "Add Demo Tracks";
 "menu.addDemoTracksLabel" = "Add Demo Tracks";

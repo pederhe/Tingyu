@@ -1,5 +1,13 @@
 # Changelog · 更新记录
 
+## 2.4.0 — Surprise Me
+
+- Start an album or a song from your library, category or folder. Rediscover older plays and try unplayed albums. Skip offline sources and return to your previous queue and position.
+
+### 简体中文
+
+- 新增「随便听听」，支持随机专辑、遗忘的唱片、未拆封和单曲漫游。可以从全库、分类或文件夹中抽取，跳过离线来源，并随时恢复原队列与进度。
+
 ## 2.3.0 — Library Categories and Folder Browsing
 
 - Browse cover grids by folder, genre, decade, region, language, composer or tags. Pin folders and save categories that combine paths and metadata across sources. Search, filter and play music within each category.

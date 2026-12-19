@@ -14,10 +14,6 @@ extension Player {
               let item = prefs.browsing.saved.first(where: { $0.id.uuidString == scope.value }) else { return false }
         return item.gaps == .artwork || item.gaps == .either
     }
-    var sidebarExtra: CGFloat {
-        let n = prefs.browsing.saved.count
-        return 32 + (n == 0 ? 0 : 39 + CGFloat(n) * 32)
-    }
     var shelfKey: String {
         if section == 4 { return "tree:" + folder }
         return shelfRequest.category?.key ?? "groups:" + prefs.browsing.group.rawValue
@@ -258,7 +254,13 @@ extension Player {
                 let play = R(x: end - 34, y: 42, width: 34, height: 34)
                 box(play, 17, buttonFill)
                 c.button("play.fill", play, 13, .white, L("artistEdit.playAll")) { self.play(self.selected, 0) }
-                end -= 34
+                end -= 78
+                let dice = R(x: end, y: 42, width: 34, height: 34)
+                box(dice, 17, c.hover == c.hits.count ? selectionFill : soft, edge)
+                icon("dice", dice, 16, linkBlue)
+                c.tap(dice, L("lucky.inScope"), menu: { self.luckyMenu(scope: self.luckyScope).show() }) {
+                    self.startLucky(scope: self.luckyScope)
+                }
             }
         }
         let title = shelfRequest.artist?.name ?? scope?.name ?? L("category.title")

@@ -24,6 +24,7 @@ struct Settings: Codable {
     var playProgress: PlayProgress?
     var recentGrid: Bool?
     var categoryOptions: CategoryOptions?
+    var luckyMode: String?
     var gain: Float = 0.25
     var gainBeforeMute: Float?
     var outputProfiles: [String: OutputProfile]?
@@ -55,11 +56,12 @@ struct Catalog {
     var categoryIndex: CategoryIndex?
     var folderTree: FolderTree?
 }
-let views = [L("library.recentlyAdded"), L("library.albums"), L("library.artists"), L("library.songs"), L("library.folders"), L("player.favorites"), L("player.recentlyPlayed"), L("player.playQueue"), L("category.title")]
+let views = [L("library.recentlyAdded"), L("library.albums"), L("library.artists"), L("library.songs"), L("library.folders"), L("player.favorites"), L("player.recentlyPlayed"), L("player.playQueue"), L("category.title"), L("lucky.title")]
 let categorySection = 8
+let luckySection = 9
 let playlistStart = views.count
 let symbols = [
-    "clock", "square.stack", "music.mic", "music.note", "folder", "heart", "clock.arrow.circlepath", "list.bullet", "square.grid.2x2",
+    "clock", "square.stack", "music.mic", "music.note", "folder", "heart", "clock.arrow.circlepath", "list.bullet", "square.grid.2x2", "dice",
 ]
 let sorts = [L("library.recentlyAdded"), L("player.byName"), L("player.byArtist"), L("player.byYear")]
 func leaf(_ s: String) -> String { (s as NSString).lastPathComponent }
@@ -114,6 +116,10 @@ final class Player: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSearchF
     lazy var recordStore = RecordStore(settingsURL)
     var registryRevision: UInt64 = 0
     var prefs = Settings(), catalog = Catalog()
+    var lucky = LuckySession()
+    #if DEBUG
+        var simulatePlayback = false
+    #endif
     var position = 0.0, actualRate = 0.0, starting = false, buffering = false, realHog = false
     var playing = false { didSet { analysis?.pause(playing) } }
     var strictDevice: String?, lastAudioError: String?, diagnostics: DiagnosticPanel?
@@ -150,7 +156,7 @@ final class Player: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSearchF
     var oldCount = -1, pendingRestore = true, revision = 0
     var photos: [NSImage] = []
     var title: String {
-        section >= playlistStart && prefs.lists.indices.contains(section - playlistStart) ? prefs.lists[section - playlistStart].name : views[min(section, categorySection)]
+        section >= playlistStart && prefs.lists.indices.contains(section - playlistStart) ? prefs.lists[section - playlistStart].name : views[min(section, views.count - 1)]
     }
     let customArt: NSCache<NSString, NSImage> = {
         let cache = NSCache<NSString, NSImage>()
@@ -179,10 +185,13 @@ final class Player: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSearchF
                 s.prefs.queueCursor = s.cursor
                 s.prefs.seconds = s.elapsed
             }
-            let state = s.prefs
+            var state = s.prefs
+            // The temporary queue never replaces the normal relaunch checkpoint.
+            s.lucky.original?.apply(to: &state)
+            let snapshot = state
             let store = s.recordStore, generation = s.registryRevision
             s.writer.async {
-                do { try store.write(state, revision: generation) }
+                do { try store.write(snapshot, revision: generation) }
                 catch { DispatchQueue.main.async { s.message(L("player.couldntSaveTheLibraryCheckYour")) } }
             }
         }
@@ -273,6 +282,7 @@ final class Player: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSearchF
             if mode == 5 { list = data.filter { state.liked.contains($0.id) } }
             if mode == 6 { list = state.history.compactMap { result.byID[$0] } }
             if mode == 7 { list = play }
+            if mode == luckySection { list = [] }
             if mode >= playlistStart && state.lists.indices.contains(mode - playlistStart) {
                 let playlist = state.lists[mode - playlistStart]
                 list = playlist.rule?.select(result.byID, liked: state.liked, state: state)
@@ -512,6 +522,7 @@ final class Player: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSearchF
     func play(_ list: [Track], _ at: Int) {
         guard list.indices.contains(at) else { return }
         pendingRestore = false
+        endLucky()
         endComparison()
         prepareQueue(list, at: at)
         start(list[at])
@@ -519,6 +530,7 @@ final class Player: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSearchF
     }
     func start(_ t: Track, _ from: Double = 0, continuing: Bool = false) {
         guard !confirmingDoP else { return }
+        lucky.pending = nil
         preparePlayCount(t, continuing: continuing)
         guard library.canAccess(t.path) else {
             pause()
@@ -568,6 +580,14 @@ final class Player: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSearchF
         actualRate = 0
         banner = ""
         gradientKey = ""
+        #if DEBUG
+            if simulatePlayback {
+                starting = false
+                beginPlayCount(t, from: from)
+                started(t)
+                return
+            }
+        #endif
         library.playing = true
         engine.play(
             t, from: from, uid: prefs.uid, exclusive: prefs.exclusive, match: prefs.match, dop: direct,
@@ -590,6 +610,10 @@ final class Player: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSearchF
                     if direct { s.dopConfirmed = false }
                     if strict { s.strictDevice = nil }
                     s.lastAudioError = err
+                    if s.lucky.original != nil && !s.luckyAvailable(t) {
+                        s.rollLucky()
+                        return
+                    }
                     s.message(err, seconds: 10)
                     s.save()
                 } else {
@@ -634,6 +658,7 @@ final class Player: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSearchF
         redraw()
     }
     func pause() {
+        lucky.pending = nil
         guard playing else { return }
         samplePlayCount()
         position = elapsed
@@ -643,14 +668,22 @@ final class Player: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSearchF
     }
     func next(auto: Bool = false) {
         guard !queue.isEmpty else { return }
+        if auto && lucky.pending != nil { return }
         if prefs.loop == 2 && auto {
             start(queue[cursor])
             return
         }
         if cursor + 1 < queue.count {
+            if lucky.original != nil && !luckyAvailable(queue[cursor + 1]) {
+                rollLucky()
+                return
+            }
             consumePriority()
             rememberCurrent()
             cursor += 1
+        } else if lucky.original != nil && prefs.loop != 1 {
+            if lucky.pending == nil { rollLucky() }
+            return
         } else if !auto || prefs.loop == 1 {
             rememberCurrent()
             wrapQueue()
@@ -674,7 +707,7 @@ final class Player: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSearchF
         if prefs.loop == 2 { next = now }
         else if cursor + 1 < queue.count { next = queue[cursor + 1] }
         else { next = prefs.loop == 1 ? queue[prefs.shuffle ? roundOrder()[0] : 0] : nil }
-        guard let t = next, library.canAccess(t.path) else { return nil }
+        guard let t = next, lucky.original == nil ? library.canAccess(t.path) : luckyAvailable(t) else { return nil }
         return t
     }
     func enqueue(_ list: [Track], next: Bool = false) {
@@ -724,6 +757,9 @@ final class Player: NSObject, NSApplicationDelegate, NSWindowDelegate, NSSearchF
         refreshVolumePopover()
     }
     func mediaInfo() {
+        #if DEBUG
+            if simulatePlayback { return }
+        #endif
         guard let t = now, !pendingRestore else { return }
         let c = MPNowPlayingInfoCenter.default()
         c.nowPlayingInfo = [

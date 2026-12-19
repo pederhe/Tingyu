@@ -58,6 +58,7 @@ text Sources/Library/RecordStore.swift
 text Sources/Library/Relink.swift
 text Sources/Library/SearchIndex.swift
 text Sources/Library/Smart.swift
+text Sources/Playback/Lucky.swift
 text Sources/Playback/PlayCounts.swift
 text Sources/Playback/Queue.swift
 text Sources/UI/ArtistEdit.swift
@@ -68,6 +69,7 @@ text Sources/UI/CategoryEditor.swift
 text Sources/UI/CategoryView.swift
 text Sources/UI/Drawing.swift
 text Sources/UI/LibraryTools.swift
+text Sources/UI/LuckyView.swift
 text Sources/UI/Menus.swift
 text Sources/UI/NetworkMenu.swift
 text Sources/UI/Outputs.swift
@@ -80,6 +82,7 @@ exec Tests/Audio/run.sh
 text Tests/Bench/ArtistTests.swift
 text Tests/Bench/CategoryTests.swift
 text Tests/Bench/CollectionTests.swift
+text Tests/Bench/LuckyTests.swift
 text Tests/Bench/PerformanceTest.swift
 text Tests/Bench/Tests.swift
 text Tests/Bench/UpgradeTests.swift

@@ -53,6 +53,11 @@ extension Player {
                 self.layout()
             }
         }
+        if section == luckySection {
+            luckyHeader(c)
+            if !banner.isEmpty { notice(c, 83) }
+            return
+        }
         if inShelf && !welcome && detail == nil {
             shelfHeader(c, w)
             if !banner.isEmpty { notice(c, 83) }
@@ -148,19 +153,29 @@ extension Player {
             self.redraw()
         }
     }
+    // Keep the first playlist row visible in a minimum-height window.
+    private var groupGap: CGFloat { min(20, max(6, floor((rail.bounds.height - 391) / 2))) }
+    private var myMusicTop: CGFloat { 21 + 7 * 32 + groupGap }
+    private var myCategoriesTop: CGFloat { myMusicTop + 21 + 2 * 32 + groupGap }
+    var playlistsTop: CGFloat {
+        let count = prefs.browsing.saved.count
+        return myCategoriesTop + (count == 0 ? 0 : 39 + CGFloat(count) * 32)
+    }
+
     func paintSide(_ c: Surface) {
         let active = window.isMainWindow || !window.isVisible
+        let rowWidth = min(180, rail.contentSize.width - 4)
         let tint = active ? sidebarGlyph : ink.withAlphaComponent(0.28)
         let fg = active ? sidebarLabel : pale
         func caption(_ s: String, _ y: CGFloat) {
             label(s, R(x: 8, y: y, width: 138, height: 21), 11, sidebarHeading, .medium)
         }
         caption(L("sidebar.library"), 0)
-        caption(L("browse.myMusic"), 233)
-        caption(L("browse.playlists"), 306 + sidebarExtra)
-        c.button("plus", R(x: 146, y: 302 + sidebarExtra, width: 31, height: 28), 12, pale, L("sidebar.addPlaylist")) { self.newPlaylistMenu() }
+        caption(L("browse.myMusic"), myMusicTop)
+        caption(L("browse.playlists"), playlistsTop)
+        c.button("plus", R(x: rowWidth - 34, y: playlistsTop - 4, width: 31, height: 28), 12, pale, L("sidebar.addPlaylist")) { self.newPlaylistMenu() }
         func entry(_ n: Int, _ y: CGFloat, _ name: String, _ sym: String, _ menu: (() -> Void)? = nil) {
-            let r = R(x: 2, y: y, width: 180, height: 32)
+            let r = R(x: 2, y: y, width: rowWidth, height: 32)
             guard r.intersects(c.visibleRect) else { return }
             let current = section == n && (n != categorySection || shelfRequest.category?.kind != .custom)
             if current {
@@ -174,39 +189,47 @@ extension Player {
             } else {
                 icon(sym, ir, 16, tint, .regular)
             }
-            label(name, R(x: 47, y: y, width: 127, height: 32), 13, fg, current ? .medium : .regular)
-            c.tap(r, name, menu: menu) { self.navigate(n) }
+            let activeDraw = n == luckySection && lucky.original != nil
+            let available = rowWidth - (activeDraw ? 74 : 53)
+            label(name, R(x: 47, y: y, width: available, height: 32), 13, fg, current ? .medium : .regular)
+            c.tap(r, name, menu: menu) {
+                if n == luckySection { self.showLucky() } else { self.navigate(n) }
+            }
+            if activeDraw {
+                icon(playing ? "waveform" : "pause.fill", R(x: rowWidth - 27, y: y, width: 20, height: 32), 11, tint)
+            }
         }
         for (row, i) in [0, 1, 2, categorySection, 3, 4].enumerated() {
             entry(i, 21 + CGFloat(row) * 32, views[i], symbols[i])
         }
-        for i in 5..<7 { entry(i, 254 + CGFloat(i - 5) * 32, views[i], symbols[i]) }
+        entry(luckySection, 213, views[luckySection], symbols[luckySection]) { self.luckyMenu().show() }
+        for i in 5..<7 { entry(i, myMusicTop + 21 + CGFloat(i - 5) * 32, views[i], symbols[i]) }
         let saved = prefs.browsing.saved
         if !saved.isEmpty {
-            caption(L("category.mine"), 338)
-            c.button("plus", R(x: 146, y: 334, width: 31, height: 28), 12, pale, L("category.create")) { self.editCategory() }
-            for i in rows(c, 359, 32, saved.count) {
+            caption(L("category.mine"), myCategoriesTop)
+            c.button("plus", R(x: rowWidth - 34, y: myCategoriesTop - 4, width: 31, height: 28), 12, pale, L("category.create")) { self.editCategory() }
+            for i in rows(c, myCategoriesTop + 21, 32, saved.count) {
                 let item = saved[i], scope = CategoryScope.custom(item)
-                let y = 359 + CGFloat(i) * 32
-                let r = R(x: 2, y: y, width: 180, height: 32)
+                let y = myCategoriesTop + 21 + CGFloat(i) * 32
+                let r = R(x: 2, y: y, width: rowWidth, height: 32)
                 let current = section == categorySection && shelfRequest.category == scope
                 if current { box(r, 8, active ? selectionFill : soft) }
                 else if c.hover == c.hits.count { box(r, 8, ink.withAlphaComponent(0.042)) }
                 icon(item.folders.isEmpty ? "tag" : "folder.badge.plus", R(x: 18, y: y + 6, width: 24, height: 20), 15, tint)
-                label(item.name, R(x: 47, y: y, width: 128, height: 32), 13, fg, current ? .medium : .regular)
+                label(item.name, R(x: 47, y: y, width: rowWidth - 52, height: 32), 13, fg, current ? .medium : .regular)
                 c.tap(r, item.name, menu: { self.categoryMenu(scope).show() }) {
                     self.navigate(categorySection, category: scope)
                 }
             }
         }
         for (i, p) in prefs.lists.enumerated() {
-            entry(playlistStart + i, 327 + sidebarExtra + CGFloat(i) * 32, p.name, p.rule == nil ? "music.note.list" : "sparkles", { self.editList(i) })
+            entry(playlistStart + i, playlistsTop + 21 + CGFloat(i) * 32, p.name, p.rule == nil ? "music.note.list" : "sparkles", { self.editList(i) })
         }
         if prefs.lists.isEmpty {
-            let a = R(x: 2, y: 327 + sidebarExtra, width: 180, height: 32)
+            let a = R(x: 2, y: playlistsTop + 21, width: rowWidth, height: 32)
             if c.hover == c.hits.count { box(a, 8, soft) }
-            icon("music.note.list", R(x: 18, y: 333 + sidebarExtra, width: 24, height: 20), 16, tint, .regular)
-            label(L("browse.newPlaylist"), R(x: 47, y: 327 + sidebarExtra, width: 128, height: 32), 13, fg)
+            icon("music.note.list", R(x: 18, y: a.minY + 6, width: 24, height: 20), 16, tint, .regular)
+            label(L("browse.newPlaylist"), R(x: 47, y: a.minY, width: rowWidth - 52, height: 32), 13, fg)
             c.tap(a, L("sidebar.addPlaylist")) { self.newPlaylistMenu() }
         }
     }
@@ -242,6 +265,7 @@ extension Player {
         c.tap(a, L("browse.addLocalDemoTracksWithoutStarting")) { self.demo() }
     }
     func paintPage(_ c: Surface) {
+        if section == luckySection { luckyPage(c); return }
         if welcome {
             welcomePage(c)
             return

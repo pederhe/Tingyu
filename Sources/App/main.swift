@@ -151,6 +151,8 @@ extension Player {
             scroll.reflectScrolledClipView(scroll.contentView)
         } else if inShelf {
             shelfBack()
+        } else if section == luckySection {
+            restoreLucky()
         } else if section == 2 && artistID != nil {
             if quality != .any { applyQuality(.any) } else { returnToPeople() }
         } else if section == 7 {
@@ -258,6 +260,7 @@ extension Player {
         p.option(L("menu.playOrPause")) { self.toggle() }
         p.option(L("menu.previousTrack"), false, "\u{F702}") { self.prev() }
         p.option(L("menu.nextTrack"), false, "\u{F703}") { self.next() }
+        p.option(L("lucky.title"), false, "d") { self.showLucky() }.keyEquivalentModifierMask = [.command, .shift]
         p.option(L("menu.toggleFavorite"), false, "l") { if let t = self.now { self.like(t) } }
         p.option(L("menu.clearQueue")) { self.clearQueue() }
         p.option(L("player.playQueue"), false, "j") { self.showQueue() }
@@ -320,6 +323,7 @@ extension Player {
         layout()
     }
     func returnFromQueue() {
+        if previous == luckySection && lucky.original == nil { previous = 1 }
         let scope = previous == categorySection ? shelfRequest.category : nil
         if let scope, scope.kind == .custom, !prefs.browsing.saved.contains(where: { $0.id.uuidString == scope.value }) {
             navigate(categorySection)
@@ -387,7 +391,7 @@ extension Player {
             search.frame = R(x: 10, y: 52, width: 180, height: 32)
             rail.frame = R(x: 8, y: 100, width: 184, height: max(1, h - 213))
             side.frame = R(
-                x: 0, y: 0, width: 184, height: max(rail.bounds.height, 344 + sidebarExtra + CGFloat(max(prefs.lists.count, 1)) * 32))
+                x: 0, y: 0, width: 184, height: max(rail.bounds.height, playlistsTop + 29 + CGFloat(max(prefs.lists.count, 1)) * 32))
             let sy: CGFloat = 112
             let sh = max(1, h - sy - 86)
             tree.frame = R(x: left, y: sy, width: max(1, treeW - 20), height: sh)

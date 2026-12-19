@@ -163,6 +163,7 @@ extension Player {
     }
     func relink(_ input: [LinkCandidate]) {
         guard !playing, !library.scanning, !input.isEmpty else { return }
+        if lucky.original != nil || lucky.pending != nil { restoreLucky(resume: false) }
         let tracks = Dictionary(library.indexedTracks.map { ($0.id,$0) }, uniquingKeysWith: { a,_ in a })
         var used = prefs.liked.union(library.hiddenIDs).union(prefs.history).union(prefs.queue)
         for list in prefs.lists { used.formUnion(list.ids) }

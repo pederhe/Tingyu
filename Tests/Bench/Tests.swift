@@ -111,6 +111,10 @@
                 print("Verified language", expected)
             }
             checkAlbums()
+            if env["CHECK_LUCKY"] != nil {
+                checkLucky(snap)
+                return true
+            }
             if env["CHECK_CATEGORIES"] != nil {
                 checkCategories(snap)
                 return true
@@ -419,6 +423,11 @@
             if env["BENCH"] != nil {
                 wait({ self.catalog.albums.count == 5000 }) {
                     print("loaded", ProcessInfo.processInfo.systemUptime - t0, self.catalog.display.count)
+                    let drawStart = ProcessInfo.processInfo.systemUptime
+                    let pool = LuckyPool(albums: self.catalog.albums, revision: self.revision, rules: self.albumRules)
+                    precondition(pool.draw(.albums, state: self.prefs, seen: [], avoiding: nil, offline: [])?.songs.count == 10)
+                    precondition(pool.draw(.songs, state: self.prefs, seen: [], avoiding: nil, offline: [])?.song != nil)
+                    print("50k album and song draws", ProcessInfo.processInfo.systemUptime - drawStart)
                     delay(0.35) {
                         let s = ProcessInfo.processInfo.systemUptime
                         self.search.stringValue = "远岸"

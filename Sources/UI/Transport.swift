@@ -281,7 +281,9 @@ extension Player {
         label(library.network.protected.isEmpty ? L("transport.nasNoSources") : "NAS · " + nasStatus, R(x: x + 32, y: fy + 17, width: 220, height: 33), 13, dim)
         let up = queueNext()
         label(
-            up.map { L("transport.upNext") + $0.title } ?? L("transport.endOfQueue"),
+            up.map { L("transport.upNext") + $0.title } ?? (lucky.original != nil && lucky.problem == nil
+                ? L("transport.upNext") + (luckyMode == .songs ? L("lucky.nextSong") : L("lucky.reroll"))
+                : L("transport.endOfQueue")),
             R(x: w * 0.36, y: fy + 17, width: w * 0.32, height: 33), 14, dim, .medium, .center)
         if volumeLocked {
             label(L("transport.adjustVolumeOnYourAmp"), R(x: w - x - 156, y: fy + 17, width: 117, height: 33), 13, dim, .medium, .right)

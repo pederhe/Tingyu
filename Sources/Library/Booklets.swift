@@ -72,12 +72,15 @@ extension Player {
         if smartIndex != nil || inCustomShelf { recompute() }
         redraw()
     }
+    func toggleAlbumFavorite(_ key: String) {
+        if !prefs.shelf.favorites.insert(key).inserted { prefs.shelf.favorites.remove(key) }
+        collectionChanged()
+    }
     func albumCollection(_ album: Album, _ menu: NSMenu) {
         let key = album.first.albumID
         let favorite = prefs.shelf.favorites.contains(key)
         menu.option(favorite ? L("booklets.removeAlbumFromFavorites") : L("booklets.addAlbumToFavorites")) {
-            if favorite { self.prefs.shelf.favorites.remove(key) } else { self.prefs.shelf.favorites.insert(key) }
-            self.collectionChanged()
+            self.toggleAlbumFavorite(key)
         }
         menu.sub(L("booklets.albumRating"), ratingMenu(key, album: true))
         let pages = NSMenu()

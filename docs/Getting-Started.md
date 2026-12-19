@@ -2,7 +2,7 @@
 
 [English home](../README.md) · [简体中文使用指南](Getting-Started.zh-CN.md)
 
-Tingyu 2.3.0 runs on macOS 14 or later. The same universal build supports Apple silicon and Intel Macs. [Build the app](../README.md#build-and-run) and open it to get started.
+Tingyu 2.4.0 runs on macOS 14 or later. The same universal build supports Apple silicon and Intel Macs. [Build the app](../README.md#build-and-run) and open it to get started.
 
 ## Install or update
 
@@ -24,6 +24,19 @@ Choose **Tingyu → Language → System Default**, **English** or **简体中文
 4. Press **⌘O** to add music files or folders. To refresh the index, press **⌘R**. Use **⌘F** to search by song, artist or album.
 
 ![Tingyu’s Albums view with three built-in samples](images/albums-en.png)
+
+## Surprise Me
+
+Click **Surprise Me** in the sidebar or press **⇧⌘D** to start listening. **Another Album** draws a new pick. The heart saves the whole album. Albums play in track order and the next pick starts automatically. Multiple editions get one chance per album. Tingyu prefers your default edition and skips offline sources.
+
+Use the mode selector or right-click the sidebar entry. Tingyu remembers the last mode.
+
+- **Random Album** gives less weight to recent plays.
+- **Rediscover** favors albums you played a long time ago.
+- **Unplayed** picks albums with no playback records across editions in scope and stops when none remain.
+- **Track Radio** picks individual songs. The heart saves the current song.
+
+In a category or folder, click the dice beside Play All to draw from the current results, including search and quality filters. Browse freely and click **Surprise Me** again to return to the current pick. Click **Restore Queue** or press Esc on that page to return to your earlier queue and position. Quitting the app preserves that queue too. Starting a different selection or clearing the queue ends the session and replaces the queue.
 
 ## Browse categories and folders
 

@@ -505,6 +505,34 @@
 "libraryTools.yearAvailableFromFolder" = "可补目录年份";
 
 /* menu */
+"lucky.albumHint" = "按曲序听完一张，再抽下一张。最近听过的专辑会少出现。";
+"lucky.albums" = "随机专辑";
+"lucky.days" = "已经 %1$@ 天没听了";
+"lucky.empty" = "添加音乐后，就可以随便听听了。";
+"lucky.end" = "结束随便听听";
+"lucky.first" = "第一次在听屿听到";
+"lucky.forgotten" = "遗忘的唱片";
+"lucky.forgottenHint" = "从听过的专辑里抽，越久没听越容易遇见。";
+"lucky.inScope" = "在当前范围随便听听";
+"lucky.nextSong" = "换一首";
+"lucky.noForgotten" = "这里还没有听过且可播放的专辑，试试随机专辑。";
+"lucky.noUnopened" = "这里没有可播放的未拆封专辑，试试其他模式。";
+"lucky.noneAvailable" = "当前范围没有可播放的音乐，请检查来源或筛选条件。";
+"lucky.picking" = "抽取中…";
+"lucky.played" = "再听一次";
+"lucky.reroll" = "换一张";
+"lucky.restore" = "恢复原队列";
+"lucky.songHint" = "从当前范围随机挑歌，一首接一首。";
+"lucky.songs" = "单曲漫游";
+"lucky.title" = "随便听听";
+"lucky.today" = "今天听过";
+"lucky.todayPick" = "今日手气";
+"lucky.tryAgain" = "再试一次";
+"lucky.unopened" = "未拆封";
+"lucky.unopenedHint" = "只听各个版本都没有播放记录的专辑。";
+"lucky.wholeLibrary" = "从全库抽取";
+"lucky.yesterday" = "昨天听过";
+"lucky.noOther" = "这里没有其他可抽取的音乐了，试试切换模式或扩大范围。";
 "menu.aboutTingyu" = "关于听屿";
 "menu.addDemoTracks" = "添加三首试听曲";
 "menu.addDemoTracksLabel" = "添加试听曲";

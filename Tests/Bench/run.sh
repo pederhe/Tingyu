@@ -26,6 +26,7 @@ TINGYU_EXPECT_LANGUAGE=en RESTORE=1 "$app" -AppleLanguages '(fr-FR,zh-Hans)'
 TINGYU_EXPECT_LANGUAGE=en CHECK_SMART=1 "$app" -AppleLanguages '(en)'
 TINGYU_HOME="$tmp/en" TINGYU_TEST="$tmp/screenshots/en" TINGYU_EXPECT_LANGUAGE=en "$app" -AppleLanguages '(en)'
 for lang in en zh-Hans; do
+    TINGYU_HOME="$tmp/lucky-$lang" TINGYU_TEST="$tmp/screenshots/$lang" TINGYU_EXPECT_LANGUAGE="$lang" CHECK_LUCKY=1 "$app" -AppleLanguages "($lang)"
     TINGYU_HOME="$tmp/categories-$lang" TINGYU_TEST="$tmp/screenshots/$lang" TINGYU_EXPECT_LANGUAGE="$lang" CHECK_CATEGORIES=1 "$app" -AppleLanguages "($lang)"
     TINGYU_HOME="$tmp/dop-$lang" TINGYU_TEST="$tmp/screenshots/$lang" TINGYU_EXPECT_LANGUAGE="$lang" DOP_UI=1 "$app" -AppleLanguages "($lang)"
 done
